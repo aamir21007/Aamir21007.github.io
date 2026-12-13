@@ -29,6 +29,8 @@
     }
   })();
 
+  // sample points along the ball's route, nearest the seam first (where walls show up)
+  var SEAM_S = [0.47, 0.36, 0.24, 0.12, 0.0];
   function key(x, y, z) { return (x + 64) | ((y + 64) << 7) | ((z + 64) << 14); }
 
   function World(cells) {
@@ -41,6 +43,8 @@
       if (c[1] < my) my = c[1];
     }
     this.minY = my === 1e9 ? 0 : my;
+    var mY = 0; for (var j = 0; j < cells.length; j++) if (cells[j][1] > mY) mY = cells[j][1];
+    this.maxY = mY;
     this.cells = cells;
     this._tiles = null;
     this._vis = new Map();
@@ -65,6 +69,44 @@
     return i === undefined ? -1 : i;
   };
   // Is the top face of tile (x,y,z) visible from magic view v?
+  // Is the ball's whole route across an illusion visible from view v?
+  // The ball rolls from the centre of tile A to its edge, then (on screen
+  // seamlessly) from the matching edge of tile B to B's centre. Nothing may be
+  // drawn in front of it on the way, otherwise it would seem to pass through a
+  // wall. We cast rays towards the camera from points along the ball's path,
+  // from the surface up to the top of the ball.
+  World.prototype.seamClear = function (ax, ay, az, dIdx, bx, by, bz, v) {
+    var ck = key(ax, ay, az) + '|' + dIdx + '|' + key(bx, by, bz) + '|' + v;
+    if (!this._seam) this._seam = new Map();
+    var cached = this._seam.get(ck);
+    if (cached !== undefined) return cached;
+    var d = VIEWS[v], h = DIRS[dIdx], w = DIRS[(dIdx + 1) & 3];
+    var len = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    var dx = d[0] / len, dy = d[1] / len, dz = d[2] / len;
+    var ok = true;
+    var sides = [[ax, ay, az, 1], [bx, by, bz, -1]];
+    for (var si = 0; si < 2 && ok; si++) {
+      var T = sides[si], sg = T[3];
+      for (var si2 = 0; si2 < SEAM_S.length && ok; si2++) {
+        var s = SEAM_S[si2];
+        for (var lat = -0.18; lat <= 0.181 && ok; lat += 0.18) {
+          for (var hg = 0.03; hg <= 0.44 && ok; hg += 0.2) {
+            var px = T[0] + 0.5 + h[0] * s * sg + w[0] * lat;
+            var py = T[1] + 1 + hg;
+            var pz = T[2] + 0.5 + h[2] * s * sg + w[2] * lat;
+            for (var t = 0.02; t < 16; t += 0.08) {
+              var cy = Math.floor(py + dy * t);
+              if (cy > this.maxY) break;
+              if (this.get(Math.floor(px + dx * t), cy, Math.floor(pz + dz * t)) !== 0) { ok = false; break; }
+            }
+          }
+        }
+      }
+    }
+    this._seam.set(ck, ok);
+    return ok;
+  };
+
   World.prototype.visible = function (x, y, z, v) {
     var kk = key(x, y, z) * 16 + v;
     var cached = this._vis.get(kk);
@@ -121,7 +163,7 @@
       for (var i = 0; i < ks.length; i++) {
         var k = ks[i];
         var bx = nx + k * d[0], by = y + k * d[1], bz = nz + k * d[2];
-        if (this.isTile(bx, by, bz) && this.visible(bx, by, bz, v)) {
+        if (this.isTile(bx, by, bz) && this.visible(bx, by, bz, v) && this.seamClear(x, y, z, dIdx, bx, by, bz, v)) {
           return { type: 'illusion', to: [bx, by, bz], dir: dIdx, ghost: [nx, y, nz], k: k, view: v };
         }
       }

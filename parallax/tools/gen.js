@@ -48,6 +48,16 @@ function generate(seed, P) {
     }
   };
 
+  // keep the rays from the ball's route to the camera empty, so later pieces can't block the view
+  const reserveSeam = (A, hIdx, Bc, v) => {
+    const d = VIEWS[v], l = Math.hypot(d[0], d[1], d[2]), hh = DIRS[hIdx], ww = DIRS[(hIdx + 1) & 3];
+    for (const [T, sg] of [[A, 1], [Bc, -1]]) {
+      for (let s = 0; s <= 0.48; s += 0.12) for (const lat of [-0.18, 0, 0.18]) for (const hg of [0.03, 0.23, 0.43]) {
+        const px = T[0] + 0.5 + hh[0] * s * sg + ww[0] * lat, py = T[1] + 1 + hg, pz = T[2] + 0.5 + hh[2] * s * sg + ww[2] * lat;
+        for (let t = 0.02; t < 10; t += 0.1) reserved.add(K(Math.floor(px + d[0] / l * t), Math.floor(py + d[1] / l * t), Math.floor(pz + d[2] / l * t)));
+      }
+    }
+  };
   const KS = (v) => v === 0 ? [2, 3, 4] : [-3, -2, -1, 1, 2, 3];
   const reserveGap = (gx, gy, gz, exV) => {
     for (let v = 0; v < VIEWS.length; v++) {
@@ -163,6 +173,15 @@ function generate(seed, P) {
       // the continuation after B must also be possible
       const nb = [Bc[0] + d[0], Bc[1], Bc[2] + d[2]];
       if (!canTile(...nb)) { recent = savedRecent; continue; }
+      // the crossing must look clean on screen: no wall in front of the ball's route
+      {
+        const cells = [];
+        for (const [kk2, t2] of occ) cells.push([(kk2 & 127) - 64, ((kk2 >> 7) & 127) - 64, ((kk2 >> 14) & 127) - 64, t2]);
+        cells.push([Bc[0], Bc[1], Bc[2], 1], [nb[0], nb[1], nb[2], 1]);
+        const TW = new PX.World(cells);
+        if (!TW.seamClear(pos[0], pos[1], pos[2], h, Bc[0], Bc[1], Bc[2], v)) { recent = savedRecent; continue; }
+      }
+      reserveSeam(pos, h, Bc, v);
       reserved.add(K(...N)); reserved.add(K(N[0], N[1] + 1, N[2])); reserveColumn(...N);
       reserveRay(Bc[0], Bc[1], Bc[2], v);
       reserveRay(N[0], N[1], N[2], v);

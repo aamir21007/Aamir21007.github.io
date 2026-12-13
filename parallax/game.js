@@ -451,7 +451,7 @@
     var axis = new THREE.Vector3(mv.dir.z, 0, -mv.dir.x);
     ballMesh.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, step / BALL_R));
     // illusion: draw the ball on top while it crosses the seam
-    var seam = mv.illusion && u > 0.3 && u < 0.7;
+    var seam = mv.illusion && u > 0.44 && u < 0.56;
     ballMesh.material.depthTest = !seam;
     if (mv.illusion && !mv.chimed && u >= 0.5) { mv.chimed = true; SFX.illusion(); if (navigator.vibrate) navigator.vibrate(8); }
     var sp = mv.surf(u);
