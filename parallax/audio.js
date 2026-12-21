@@ -103,6 +103,13 @@
       [523.3, 659.3, 784.0, 1046.5].forEach(function (f, i) { tone('triangle', f, f, 0.5, 0.12, 0.2 + i * 0.09); });
     },
     hint: function () { tone('sine', 784, 784, 0.3, 0.08); tone('sine', 1175, 1175, 0.35, 0.06, 0.1); },
+    // a turning platform: a short mechanical clack and a sliding hum
+    rotate: function () { noise(0.05, 1800, 2, 0.35); tone('triangle', 180, 240, 0.26, 0.09); noise(0.06, 900, 2, 0.3, 0.24); },
+    blocked: function () { tone('square', 150, 120, 0.09, 0.05); tone('square', 150, 120, 0.09, 0.04, 0.11); },
+    press: function () { tone('square', 900, 600, 0.04, 0.05); tone('sine', 300, 180, 0.12, 0.25); },
+    gem: function () { [1318.5, 1568, 2093].forEach(function (f, i) { tone('sine', f, f * 1.01, 0.35, 0.07, i * 0.05); }); },
+    open: function () { tone('sine', 392, 784, 0.5, 0.08); tone('triangle', 587, 1175, 0.55, 0.05, 0.08); noise(0.4, 1200, 0.7, 0.18); },
+    rise: function () { tone('sine', 196, 392, 0.45, 0.12); tone('triangle', 294, 588, 0.5, 0.05, 0.05); },
     ending: function () {
       if (!ac) return;
       var t = ac.currentTime;

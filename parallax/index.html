@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Parallax</title>
-<meta name="claude:search" content="Parallax is a 3D impossible-geometry puzzle game with 1000 levels. Drag to rotate a floating sculpture of yellow beams and ramps until separate paths line up on screen, then roll a red ball across the illusion to knock over a bowling pin. It has hints, level packs, sound and a special ending, in the style of optical-illusion puzzle games.">
+<meta name="claude:search" content="Parallax is a 3D impossible-geometry puzzle game with 1000 levels that get harder one by one. Drag to rotate a floating sculpture of beams and ramps until separate paths line up on screen, then roll a red ball across the illusion to knock over a bowling pin. Later levels add turning platforms, buttons that open gates or raise bridges, drops and gems. It has hints, level packs, sound and a special ending.">
 
 <meta name="theme-color" content="#cac49a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -27,6 +27,9 @@
   #lvlbox { line-height: 1.05; }
   #lvlnum { font-size: 26px; font-weight: 800; letter-spacing: .04em; }
   #lvlsub { font-size: 12px; font-weight: 600; opacity: .6; letter-spacing: .08em; text-transform: uppercase; margin-top: 4px; }
+  #gems { display: none; margin-top: 8px; font-size: 15px; font-weight: 800; letter-spacing: .04em; align-items: center; gap: 6px; }
+  #gems.on { display: flex; }
+  #gems i { width: 11px; height: 11px; background: var(--gem, #d8327f); transform: rotate(45deg); border-radius: 2px; display: inline-block; }
   .row { display: flex; gap: 10px; }
   .btn { width: 48px; height: 48px; border-radius: 15px; border: none; background: var(--card); color: var(--ink);
          display: grid; place-items: center; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.12); transition: transform .12s; padding: 0; }
@@ -112,6 +115,7 @@
   <div id="lvlbox">
     <div id="lvlnum">LEVEL 1</div>
     <div id="lvlsub">Pack 1 · 1–100</div>
+    <div id="gems"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn" id="bSound" aria-label="Sound"></button>
     </div>

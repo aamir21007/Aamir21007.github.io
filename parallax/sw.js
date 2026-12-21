@@ -1,5 +1,5 @@
 /* Offline support: cache the whole game on first visit. */
-var CACHE = 'parallax-v1';
+var CACHE = 'parallax-v2';
 var FILES = ['./', './index.html', './three.min.js', './engine.js', './levels.js', './audio.js', './game.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'];
 self.addEventListener('install', function (e) {
