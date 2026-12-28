@@ -109,11 +109,29 @@ class Critter(
     private var lofty = false
 
     private fun run(to: State, body: suspend Flow.() -> Unit) {
-        state = to; lofty = false
+        state = to; lofty = false; bound = Float.NaN
         puppet.stride = 0f; puppet.speed = 0f; puppet.sleepy = false; puppet.carrying = dolls.art.Prop.NONE; puppet.watch = 0f
         if (to != State.AIR) puppet.tumble = 0f
         if (to != State.ASLEEP) undress()
         script = iterator(body)
+    }
+
+    // ---- Personal space ------------------------------------------------------------------------------
+
+    private var bound = Float.NaN
+    /** Where it is, or where it is walking to. */
+    val place get() = if (bound.isNaN()) x else bound
+    /** From [at] to the nearest other doll on the ground. */
+    private fun room(at: Float): Float {
+        var r = 999f; val all = world.crowd
+        for (i in all.indices) { val o = all.getOrNull(i) ?: continue; if (o !== this && o.state != State.LEAVING && o.y < world.floor + 50f) r = min(r, abs(o.place - at)) }
+        return r
+    }
+    /** The free spot closest to [want]: nobody likes to stand in front of somebody else. */
+    private fun free(want: Float): Float {
+        var best = inside(want); var top = room(best); if (top >= SPACE) return best
+        for (k in 1..24) for (s in SIDES) { val t = want + s * k * 9f; if (t != inside(t)) continue; val r = room(t); if (r >= SPACE) return t; if (r > top) { top = r; best = t } }
+        return best
     }
 
     // ---- Script vocabulary ---------------------------------------------------------------------------
@@ -127,7 +145,7 @@ class Critter(
         val goal = inside(to); val far = abs(goal - x)
         if (far < 3f) return
         val dir = if (goal > x) 1f else -1f
-        puppet.face(dir)
+        puppet.face(dir); bound = goal
         val n = max(1, (far / soul.stride).roundToInt()); val step = far / n
         val top = soul.pace / soul.stride * (if (run) 1.6f else dice.range(0.85f, 1.1f))
         val from = x; var phase = 0f; var rate = top * 0.35f
@@ -140,7 +158,7 @@ class Critter(
             if (phase >= n) x = goal
             yield(Unit)
         }
-        puppet.stride = 0f; puppet.speed = 0f
+        puppet.stride = 0f; puppet.speed = 0f; bound = Float.NaN
         energy -= far / world.w * 0.10f
     }
 
@@ -216,6 +234,7 @@ class Critter(
         energy = clamp01(energy)
         if (edge != 0) { perch(); return }
         if (!habits.gravity && y > floorY + 6f) { idleAloft(); return }
+        if (y <= floorY + 3f && room(x) < SPACE * 0.72f && dice.chance(0.85f)) { val to = free(x); if (room(to) > room(x) + 5f) { run(State.FREE) { travel(to); act(Clip.STAND, dice.range(0.7f, 1.8f)) }; return } }
         val tired = energy < 0.16f || alone > habits.napAfter
         if (tired && !senses.music && dice.chance(if (senses.night) 0.75f else if (habits.roam == Roam.ZOOM) 0.22f else 0.42f)) { nap(); return }
         if (thought <= 0f && habits.thinksAloud && alone > 12f) {
@@ -241,9 +260,14 @@ class Critter(
     }
 
     private fun near(range: Float) = inside(home * world.w + dice.range(-range, range))
-    private fun spot(): Float = when (habits.roam) {
-        Roam.HOME -> near(34f)
-        else -> { var s: Float; var tries = 0; do { s = dice.range(margin, max(margin + 1f, world.w - margin)); tries++ } while (abs(s - x) < 40f && tries < 6); s }
+    /** Somewhere else to be, preferably where nobody is yet. */
+    private fun spot(): Float {
+        var best = x; var top = -1f
+        repeat(8) { n ->
+            val s = if (habits.roam == Roam.HOME) near(34f + n * 5f) else dice.range(margin, max(margin + 1f, world.w - margin))
+            if (habits.roam == Roam.HOME || abs(s - x) >= 40f) { val r = min(room(s), SPACE); if (r > top) { top = r; best = s }; if (r >= SPACE) return s }
+        }
+        return best
     }
 
     private fun ideas(): List<Idea> {
@@ -318,7 +342,7 @@ class Critter(
             if (dice.chance(0.5f)) stage.sound(this@Critter, Sound.GIGGLE)
             pause(2.6f); slide(out, 0.3f); pause(dice.range(0.6f, 1.6f))
         }
-        x = out; val back = inside(if (right) world.w - dice.range(30f, 70f) else dice.range(30f, 70f))
+        x = out; val back = free(if (right) world.w - dice.range(30f, 70f) else dice.range(30f, 70f))
         leap(back, floorY, 26f); act(Clip.JOY)
     }
 
@@ -385,7 +409,8 @@ class Critter(
 
     private fun nap() = run(State.FREE) {
         stage.sound(this@Critter, Sound.YAWN); act(Clip.YAWN)
-        if (edge == 0 && habits.roam != Roam.HOME && dice.chance(0.6f)) travel(if (dice.chance(0.5f)) margin + dice.range(0f, 26f) else world.w - margin - dice.range(0f, 26f))
+        if (edge == 0 && habits.roam != Roam.HOME && dice.chance(0.6f)) travel(free(if (dice.chance(0.5f)) margin + dice.range(0f, 26f) else world.w - margin - dice.range(0f, 26f)))
+        else if (edge == 0 && y <= floorY + 3f && room(x) < SPACE * 0.9f) travel(free(x))
         if (dice.chance(0.4f)) stage.say(this@Critter, Topic.SLEEPY)
         act(Clip.DOZE_OFF)
         state = State.ASLEEP; dress()
@@ -572,7 +597,7 @@ class Critter(
 
     /** Pops up out of the floor with a hop. */
     fun enter(at: Float) {
-        x = inside(at * world.w); y = floorY - 70f; home = at
+        x = free(at * world.w); y = floorY - 70f; home = clamp01(x / world.w)
         run(State.LEAVING) {
             lofty = true; val x0 = x
             leap(x0, floorY, 46f, land = false); lofty = false; touchDown(); state = State.FREE
@@ -608,6 +633,9 @@ class Critter(
 
     companion object {
         const val GRAVITY = 620f
+        /** Side by side without covering each other. */
+        const val SPACE = 40f
+        private val SIDES = floatArrayOf(1f, -1f)
         private val REACTIONS = listOf(
             Clip.GIGGLE, Clip.GIGGLE, Clip.JOY, Clip.JOY, Clip.WAVE, Clip.WINK, Clip.LOVE, Clip.SPIN, Clip.PROUD, Clip.SHRUG, Clip.SCARED, Clip.FLIP, Clip.CLAP, Clip.NOD, Clip.BOW, Clip.SALUTE, Clip.SIGNATURE,
         )

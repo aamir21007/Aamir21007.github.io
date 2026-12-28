@@ -9,6 +9,7 @@ import kotlin.math.abs
 class Troupe(val world: World, seed: Long = System.nanoTime()) {
     private val dice = Dice(seed)
     val dolls = ArrayList<Critter>()
+    init { world.crowd = dolls }
     private var nextMeeting = dice.range(14f, 30f)
 
     fun update(dt: Float) {

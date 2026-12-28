@@ -247,6 +247,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     override fun say(doll: Critter, topic: Topic, to: Critter?) {
         if (store.silent || !visible || watch != null && balloons[doll.model.id]?.state?.speech === watch) return
+        // On pages of our own app that are there to be read, nobody speaks unless spoken to.
+        if (world.tidy && world.floor < 150f && topic in ALOUD) return
         if (topic == Topic.TAP && !store.toldHush) voice.muffled()?.let { store.toldHush = true; speak(doll, it); return }
         val text = chatter.line(topic, doll.model.id, to?.model?.id, LocalDateTime.now().hour, senses.battery) ?: return
         speak(doll, text, topic == Topic.REPLY || topic == Topic.MEET)
@@ -258,6 +260,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         Buzz.go(context, strength)
     }
 
+    private val ALOUD = setOf(Topic.THOUGHT, Topic.MEET, Topic.REPLY, Topic.SLEEPY, Topic.HIDING)
     private fun balloon(c: Critter) = balloons.getOrPut(c.model.id) { Balloon(context, wm, owner, store, { service.dark() }) { tapBubble(c) } }
     private val closers = HashMap<String, Runnable>()
     private fun show(c: Critter, s: Speech, seconds: Float = 0f) {

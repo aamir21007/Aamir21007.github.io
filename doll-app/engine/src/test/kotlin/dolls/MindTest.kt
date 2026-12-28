@@ -101,6 +101,24 @@ class MindTest {
         assertTrue((log.topics[Topic.MEET] ?: 0) > 3)
     }
 
+    /** Share of the time in which some doll stands or naps in front of another one, out of the way of walks and games. */
+    private fun crowding(width: Float, count: Int, seed: Long, minutes: Int, tidy: Boolean = false): Float {
+        val w = World(width).also { it.tidy = tidy }; val t = Troupe(w, seed); val h = Habits(); val s = Senses(); var hidden = 0; var all = 0
+        for (m in Cast.all.take(count)) { val c = Critter(m, Look(), w, h, s, seed = seed + m.id.hashCode()); t.dolls += c; c.enter(0.5f) }
+        repeat(minutes * 60 * 30) { n ->
+            t.update(1 / 30f); if (n < 200 || n % 10 != 0) return@repeat
+            val still = t.dolls.filter { (it.state == Critter.State.FREE || it.state == Critter.State.ASLEEP) && it.y < 3f && it.place == it.x }
+            all++; if (still.any { a -> still.any { b -> a !== b && kotlin.math.abs(a.x - b.x) < 22f } }) hidden++
+        }
+        return hidden / all.toFloat()
+    }
+
+    @Test fun `dolls make room for each other`() {
+        val wide = (1..4).map { crowding(270f, 5, it * 77L, 5) }.average(); val home = (1..4).map { crowding(270f, 4, it * 31L, 5, true) }.average(); val narrow = (1..4).map { crowding(190f, 4, it * 13L, 5) }.average()
+        println("standing in front of each other: five dolls %.0f %%, in the app %.0f %%, small screen %.0f %%".format(wide * 100, home * 100, narrow * 100))
+        assertTrue(wide < 0.20 && home < 0.20 && narrow < 0.30, "$wide $home $narrow")
+    }
+
     @Test fun `leaving calls back once it is out of sight`() {
         val w = World(); val c = Critter(Cast.dot, Look(), w, Habits(), Senses(), seed = 2); var gone = false
         c.enter(0.3f); repeat(60 * 4) { c.update(1 / 60f) }

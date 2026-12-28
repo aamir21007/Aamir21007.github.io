@@ -8,6 +8,8 @@ class World(var w: Float = 270f, var h: Float = 560f) {
     var floor = 0f
     /** Best behaviour, for example inside our own app: everyone stays on the floor, away from the buttons. */
     var tidy = false
+    /** Everyone in here, so that dolls can find a free spot. */
+    var crowd: List<Critter> = emptyList()
 }
 
 enum class Roam(val label: String, val blurb: String) {
