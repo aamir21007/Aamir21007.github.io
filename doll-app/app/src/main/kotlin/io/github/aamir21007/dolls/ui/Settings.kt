@@ -49,7 +49,7 @@ fun Settings() {
         }
         Section("Listening", "Speech is turned into text by your phone’s own speech service. Everything after that happens in this app, which has no access to the internet.") {
             Switch("Tap to talk", if (store.tapListens) "A tap listens, holding gets a chat" else "Now: a tap gets a chat, holding listens", "mic", t.persimmon, store.tapListens) { store.tapListens = it }; Rule()
-            Switch("Keep listening", "Ears stay open while dolls are out. Uses more battery.", "sound", teal, store.keepListening) { store.keepListening = it }; Rule()
+            Switch("Keep listening", "Say a name first: “${store.doll(store.lead).name}, open the camera.” Uses more battery.", "sound", teal, store.keepListening) { store.keepListening = it }; Rule()
             Switch("Only on this phone", "Never use online speech recognition. Needs the offline language pack.", "shield", olive, store.onPhone) { store.onPhone = it }; Rule()
             Switch("Wait before calls and messages", "A few seconds to change your mind", "clock", t.sun, store.asks) { store.asks = it }
         }

@@ -100,8 +100,10 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                 p.scale = scale
             }
         }
+        if (store.keepListening && !keeping && ear.allowed && !service.canHear()) service.needEars { overhear() }; keeping = store.keepListening; if (!keeping && loop && ear.open) stopListening()
         roll(); service.refresh()
     }
+    private var keeping = false
     private fun drop(id: String) { panes.remove(id)?.close(); balloons.remove(id)?.drop(); playing.remove(id); troupe.dolls.removeAll { it.model.id == id } }
 
     private fun scaleFor(): Int { val d = context.resources.displayMetrics.density; return (d * floatArrayOf(1.05f, 1.45f, 1.95f)[store.size.coerceIn(0, 2)]).roundToInt().coerceAtLeast(2) }
@@ -179,7 +181,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             main.removeCallbacks(this); if (asleep) return
             val hour = LocalDateTime.now().hour; senses.night = hour >= 22 || hour < 6
             senses.music = audio.isMusicActive
-            val h = Hands.now; keys = h?.keyboard; lift()
+            val h = Hands.now; keys = h?.keyboard; lift(); overhear()
             if (beat++ % 300 == 299) scope.launch { refreshBook() }
             main.postDelayed(this, if (h != null) 400 else 1500)
         }
@@ -244,7 +246,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun tap(p: Pane) {
         menu?.close()
         if (ringing != null) { stopRinging(); return }
-        if (listener === p.doll && ear.open) { ear.finish(); return }
+        if (listener === p.doll && ear.open && !loop) { ear.finish(); return }
         if (store.tapListens) listen(p.doll, false) else p.doll.poke()
     }
     override fun doubleTap(p: Pane) { hush(p.doll); voice.hush(); openMenu(p) }
@@ -295,27 +297,29 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private var loop = false
     private fun stopListening() { ear.close(); val c = listener ?: return; listener = null; hush(c); if (c.state == Critter.State.SERVING) c.release() }
 
-    override fun partial(text: String) { val c = listener ?: return; (balloons[c.model.id]?.state?.speech as? Speech.Hearing)?.words = text }
-    override fun level(value: Float) { val c = listener ?: return; c.puppet.level = value; (balloons[c.model.id]?.state?.speech as? Speech.Hearing)?.level = value }
+    override fun partial(text: String) { val c = listener ?: return; if (loop) return; (balloons[c.model.id]?.state?.speech as? Speech.Hearing)?.words = text }
+    override fun level(value: Float) { val c = listener ?: return; if (loop) return; c.puppet.level = value; (balloons[c.model.id]?.state?.speech as? Speech.Hearing)?.level = value }
     override fun done(guesses: List<String>) { val c = listener ?: return; listener = null; c.puppet.level = 0f; hear(c, guesses, loop) }
     override fun trouble(what: Ear.Trouble) {
         val c = listener ?: return; listener = null; c.puppet.level = 0f
-        if (loop) { hush(c); c.release(); again(c); return }
+        if (loop) { again(when (what) { Ear.Trouble.NOTHING -> 700; Ear.Trouble.NETWORK, Ear.Trouble.BUSY -> 6000; else -> 45_000 }); return }
         when (what) {
             Ear.Trouble.NOTHING -> { hum(c, Sound.NOPE); if (store.silent) { hush(c); c.succeed(Clip.SHRUG) } else { c.succeed(Clip.SHRUG); speak(c, chatter.pick(Lines.nothing)) } }
             Ear.Trouble.MIC -> { c.fail(); speak(c, "Something else is using the *microphone.*") }
             Ear.Trouble.NETWORK -> { c.fail(); speak(c, "The speech service wants the *internet.*| Offline listening is in my settings!", hold = 7f) }
             Ear.Trouble.NONE -> { c.fail(); speak(c, "This phone has no *speech service.*") }
+            Ear.Trouble.OFFLINE -> { c.fail(); speak(c, "I have no *offline ears* for this yet.| Use the phone's usual ones?", chips = listOf(Chip("Yes, do", true) { store.onPhone = false; listen(c, false) }, Chip("No") { hush(c); c.release() }), hold = 12f) }
             Ear.Trouble.BUSY -> { c.fail(); speak(c, "My ears are *busy.*| Try once more?") }
         }
     }
 
-    /** "Keep listening": opens the ears again after each command until it is switched off. */
-    private fun again(c: Critter) {
-        if (!store.keepListening) return
-        main.postDelayed({ if (store.keepListening && visible && listener == null && ringing == null && job?.isActive != true && !ear.open && ear.allowed && service.canHear() && panes.containsKey(c.model.id)) { loop = true; listener = c; ear.start() } else if (store.keepListening && visible) again(c) }, 700)
+    /** "Keep listening": the ears open again by themselves until it is switched off. Only sentences with a name count. */
+    private var rest = 0L
+    private fun again(pause: Long = 700) { if (!store.keepListening) return; rest = System.currentTimeMillis() + pause; main.postDelayed({ overhear() }, pause + 20) }
+    private fun overhear() {
+        if (!store.keepListening || !visible || listener != null || ringing != null || menu != null || job?.isActive == true || ear.open || !ear.allowed || !service.canHear() || System.currentTimeMillis() < rest) return
+        val c = leader() ?: return; loop = true; listener = c; ear.start(casual = true)
     }
-    fun keepListening() { leader()?.let(::again) }
 
     // ---- Doing ---------------------------------------------------------------------------------------
 
@@ -329,11 +333,15 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         job?.cancel()
         job = scope.launch {
             // "Miso, dance!" is for Miso.
-            val said = Phrase(guesses[0]).line.split(' '); val named = store.out.firstOrNull { d -> listOf(d.name, d.model.name).any { n -> n.lowercase() in said.take(3) || n.lowercase() == said.lastOrNull() } }
-            val c = named?.let { panes[it.id]?.doll } ?: first; if (c !== first) { hush(first); first.release() }
+            val names = store.out.associate { it.id to listOf(it.name, it.model.name).distinct() }
+            val called = guesses.take(4).firstNotNullOfOrNull { Names.called(it, names, loose = casual) }
+            if (casual && called == null) { again(); return@launch }
+            val c = called?.let { panes[it.id]?.doll } ?: first; if (c !== first && !casual) { hush(first); first.release() }
+            if (casual && called?.bare == true) { main.post { listen(c, false) }; return@launch }
+            val said = if (casual) listOf(called!!.text) else guesses
             withTimeoutOrNull(5000) { loaded.await() }
-            val plan = withContext(Dispatchers.Default) { runCatching { brain.understand(guesses) }.getOrNull() }
-            if (casual && (plan == null || plan.score < 0.9f || (named == null && plan.steps.any { it.careful }))) { hush(first); first.release(); again(first); return@launch }
+            val plan = withContext(Dispatchers.Default) { runCatching { brain.understand(said) }.getOrNull() }
+            if (casual && plan == null) { again(); return@launch }
             if (plan == null) {
                 before = guesses; c.succeed(Clip.SHRUG); hum(c, Sound.HMM)
                 val text = chatter.pick(Lines.unknown).replace("{said}", guesses[0])
@@ -342,7 +350,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                 if (plan.steps.none { it is Act.Again }) before = guesses
                 perform(c, plan)
             }
-            if (loop || store.keepListening) again(c)
+            again()
         }
     }
 

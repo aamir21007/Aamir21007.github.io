@@ -22,7 +22,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 class Pretend(private val store: Store) : Outside {
     override var access by mutableStateOf(Access()); override val canPress = true; override var out by mutableStateOf(false); override val version = "1.0"; override var trouble: String? = null
     override fun ask(n: Need) {}; override fun send(out: Boolean) { store.on = out }; override fun say(text: String) {}; override fun talk() {}
-    override fun mumble(c: Critter, s: Sound, words: Int, question: Boolean, pitch: Float) {}; override fun mumble(id: String, s: Sound, words: Int, question: Boolean) {}; override fun mouth(id: String) = 0f
+    override fun mumble(c: Critter, s: Sound, words: Int, question: Boolean, pitch: Float) {}; override fun mumble(id: String, s: Sound, words: Int, question: Boolean) {}; override fun muffled(): String? = null; override fun ledge(px: Int?) {}; override fun shade(dark: Boolean) {}
+    override fun mouth(id: String) = 0f
     override fun wear(name: String, icon: String) {}; override fun pin(label: String, art: IntArray) {}; override suspend fun understands(text: String) = true; override fun clock(at: Long) = "Tomorrow at 9:00"; override fun copy(text: String) {}; override fun forgetTrouble() {}; override fun cancel(later: Int) {}; override fun open(link: String) {}
 }
 

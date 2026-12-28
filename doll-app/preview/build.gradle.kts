@@ -8,3 +8,5 @@ dependencies {
 }
 sourceSets.main { kotlin.srcDir("../app/src/main/kotlin"); kotlin.include("Shots.kt", "Stand.kt", "**/dolls/ui/**", "**/dolls/core/**") }
 tasks.register("cp") { val c = configurations.runtimeClasspath; dependsOn("classes"); doLast { println((listOf(file("build/classes/kotlin/main")) + c.get().files).joinToString(":")) } }
+// gradle -p preview shots --args="<folder> home-day dress-day …" (no names: every picture)
+tasks.register<JavaExec>("shots") { classpath = sourceSets.main.get().runtimeClasspath; mainClass = "ShotsKt"; systemProperty("java.awt.headless", "true"); systemProperty("fonts", file("../app/src/main/res/font").path) }

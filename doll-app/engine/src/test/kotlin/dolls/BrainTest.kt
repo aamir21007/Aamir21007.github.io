@@ -180,6 +180,17 @@ class BrainTest {
         "everybody go to sleep" to Act.Nap(true), "wake up everyone" to Act.Nap(false), "go to sleep" to Act.Nap(true),
     )
 
+    @Test fun `who is being spoken to`() {
+        val out = mapOf("pom" to listOf("Pom"), "miso" to listOf("Captain Fluff", "Miso"), "coral" to listOf("Coral"))
+        fun who(t: String, loose: Boolean = false) = Names.called(t, out, loose)?.let { "${it.id}|${it.text}|${it.bare}" }
+        assertEquals("pom|Pom open the camera|false", who("Hey Pom, open the camera")); assertEquals("pom|dance Pom|false", who("dance Pom!")); assertEquals("pom|Pom|true", who("Pom?"))
+        assertEquals("miso|Captain Fluff turn on the light|false", who("captain fluff turn on the light")); assertEquals("miso|Miso go home|false", who("miso go home"))
+        assertEquals(null, who("open the camera")); assertEquals(null, who("palm open the camera")); assertEquals("pom|Pom open the camera|false", who("palm open the camera", true))
+        assertEquals("miso|Captain Fluff dance|false", who("me so dance", true)); assertEquals("coral|Coral dance|false", who("carol dance", true)); assertEquals(null, who("put my palm on it", true))
+        // A corrected name still works as a command.
+        val p = brain().understand(listOf(Names.called("palm set a timer for five minutes", out, true)!!.text), now); assertEquals(300, (p?.steps?.single() as? Act.Timer)?.seconds)
+    }
+
     @Test fun `calendar entries with the day at the end`() = check(
         "Put dentist in my calendar for Friday at 3" to Act.Event("Dentist", LocalDateTime.of(2026, 3, 13, 15, 0)), "add lunch with Sam to my calendar tomorrow at noon" to Act.Event("Lunch with Sam", LocalDateTime.of(2026, 3, 12, 12, 0)),
         "how full is my battery" to Act.Tell(Fact.BATTERY),
