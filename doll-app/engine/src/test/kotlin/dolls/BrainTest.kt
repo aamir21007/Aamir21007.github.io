@@ -101,8 +101,8 @@ class BrainTest {
 
     @Test fun `the dolls`() = check(
         "dance" to Act.Do(Trick.DANCE), "do a backflip" to Act.Do(Trick.FLIP), "sing me a song" to Act.Do(Trick.SING), "take a nap" to Act.Nap(true), "wake up" to Act.Nap(false), "silent mode" to Act.Silent(true), "turn off silent mode" to Act.Silent(false), "be quiet" to Act.Silent(true), "you can talk again" to Act.Silent(false), "night mode" to Act.Theme(true), "switch to day mode" to Act.Theme(false), "bring out Miso" to Act.Doll("miso", true), "get quip" to Act.Doll("quip", true), "send Boba home" to Act.Doll("boba", false), "coral go away" to Act.Doll("coral", false),
-        "hide the dolls" to Act.AllDolls(false), "come here" to Act.Walk(0.5f), "go to the left" to Act.Walk(0f), "hide" to Act.Hide, "tell me a joke" to Act.Tell(Fact.JOKE), "fun fact" to Act.Tell(Fact.FACT), "hello" to Act.Tell(Fact.HELLO), "Hey Pom" to Act.Tell(Fact.HELLO), "thank you" to Act.Tell(Fact.THANKS), "good boy" to Act.Tell(Fact.PRAISE), "i love you" to Act.Tell(Fact.LOVE), "who are you" to Act.Tell(Fact.WHO), "what can you do" to Act.Help, "again" to Act.Again, "stop" to Act.Cancel,
-        "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true), "Pom, open the door" to Act.Cannot("I can’t find an app called “the door”."),
+        "hide the dolls" to Act.AllDolls(false), "come here" to Act.Walk(0.5f), "go to the left" to Act.Walk(0f), "hide" to Act.Hide(), "tell me a joke" to Act.Tell(Fact.JOKE), "fun fact" to Act.Tell(Fact.FACT), "hello" to Act.Tell(Fact.HELLO), "Hey Pom" to Act.Tell(Fact.HELLO), "thank you" to Act.Tell(Fact.THANKS), "good boy" to Act.Tell(Fact.PRAISE), "i love you" to Act.Tell(Fact.LOVE), "who are you" to Act.Tell(Fact.WHO), "what can you do" to Act.Help, "again" to Act.Again, "stop" to Act.Cancel,
+        "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true), "Pom, open the door" to Act.Cannot("I can’t find an app called “Door”."),
     )
 
     @Test fun `sums and conversions`() {
@@ -167,7 +167,7 @@ class BrainTest {
         val wrong = ArrayList<String>()
         for (g in Examples.subjects) for (s in g.says) {
             val p = brain().understand(listOf(s), now); val a = p?.steps
-            val fine = a != null && p.score >= 0.85f && a.none { it is Act.Cannot || it is Act.Ask }
+            val fine = a != null && p.score >= 0.85f && a.none { it is Act.Cannot || it is Act.Ask && it.gap != Gap.HAND }
             // Only the first group may call or write to somebody.
             if (!fine || g !== Examples.subjects[0] && a!!.any { it.careful }) wrong += "“$s” → $a (${p?.score})"
         }
@@ -195,4 +195,53 @@ class BrainTest {
         "Put dentist in my calendar for Friday at 3" to Act.Event("Dentist", LocalDateTime.of(2026, 3, 13, 15, 0)), "add lunch with Sam to my calendar tomorrow at noon" to Act.Event("Lunch with Sam", LocalDateTime.of(2026, 3, 12, 12, 0)),
         "how full is my battery" to Act.Tell(Fact.BATTERY),
     )
+
+    @Test fun `timers, reminders and lists can be taken back`() = check(
+        "cancel the timer" to Act.Unset(Due.TIMER), "stop my timer" to Act.Unset(Due.TIMER), "cancel all timers" to Act.Unset(Due.TIMER, true), "delete all my reminders" to Act.Unset(Due.REMINDER, true), "cancel that reminder" to Act.Unset(Due.REMINDER), "turn off my alarm" to Act.Unset(Due.ALARM),
+        "how much time is left" to Act.Left(Due.TIMER), "how long is left on the timer" to Act.Left(Due.TIMER), "what reminders do I have" to Act.Left(Due.REMINDER), "show my reminders" to Act.Left(Due.REMINDER), "show my alarms" to Act.Left(Due.ALARM),
+        "start a stopwatch" to Act.Stopwatch(true), "stop the stopwatch" to Act.Stopwatch(false), "remove milk from my list" to Act.ListCut(listOf("Milk")), "take milk off my list" to Act.ListCut(listOf("Milk")), "cross off bread and eggs" to Act.ListCut(listOf("Bread", "Eggs")), "I got the milk" to Act.ListCut(listOf("Milk")),
+        // Setting them still works.
+        "set a timer for 5 minutes" to Act.Timer(300, ""), "set an alarm for 7 am" to Act.Alarm(7, 0, emptySet(), ""), "set an alarm in 20 minutes" to Act.Alarm(15, 40, emptySet(), ""), "wake me up in 20 minutes" to Act.Alarm(15, 40, emptySet(), ""), "ten minutes" to Act.Timer(600, ""), "stop" to Act.Cancel,
+    )
+
+    @Test fun `calls can go through WhatsApp or have a picture`() = check(
+        "call sara on whatsapp" to Act.Call(sara, Via.WHATSAPP), "whatsapp call sara" to Act.Call(sara, Via.WHATSAPP), "video call sara" to Act.Call(sara, Via.WHATSAPP, true), "video call sara on whatsapp" to Act.Call(sara, Via.WHATSAPP, true), "call mom" to Act.Call(mom),
+        "whatsapp sara I'm outside" to Act.Send(sara, "I'm outside", Via.WHATSAPP), "send sara a whatsapp message saying I'm outside" to Act.Send(sara, "I'm outside", Via.WHATSAPP), "send sara a message saying I'm outside" to Act.Send(sara, "I'm outside", Via.SMS), "send mom a text I'll be late" to Act.Send(mom, "I'll be late", Via.SMS),
+        "text mom I got the milk" to Act.Send(mom, "I got the milk", Via.SMS), "text mom cancel the timer please" to Act.Send(mom, "Cancel the timer please", Via.SMS),
+    )
+
+    @Test fun `the phone itself`() = check(
+        "turn off the phone" to Act.Hand(Press.POWER), "turn off the screen" to Act.Hand(Press.LOCK), "lock my phone" to Act.Hand(Press.LOCK), "close all apps" to Act.Hand(Press.RECENTS), "close all my open apps" to Act.Hand(Press.RECENTS), "uninstall facebook" to Act.About(app("Facebook")),
+        "turn the music up a bit" to Act.Volume(Level.UP), "make it a little louder" to null, "turn on auto rotate" to Act.Turn(true), "lock rotation" to Act.Turn(false), "make the letters bigger" to Act.Letters(Level.UP), "increase the font size" to Act.Letters(Level.UP), "make the text smaller" to Act.Letters(Level.DOWN), "find my phone" to Act.Ring, "where's my phone" to Act.Ring,
+        "read this to me" to Act.Hand(Press.READ), "what does the screen say" to Act.Hand(Press.READ), "like this video" to Act.Tap("like"), "subscribe" to Act.Tap("subscribe"), "where am I" to Act.Go(""), "hide for a while" to Act.Hide(10), "hide for 5 minutes" to Act.Hide(5), "hide for an hour" to Act.Hide(60),
+    )
+
+    @Test fun `the world outside is one search away`() = check(
+        "how's the weather today" to Act.Search("weather today", Where.WEB).let { if (book.apps.any { a -> a.label == "Weather" }) Act.Open(app("Weather")) else it }, "what's the weather like in london" to Act.Search("weather in London", Where.WEB), "will it rain tomorrow" to Act.Search("weather tomorrow", Where.WEB), "weather in new york tomorrow" to Act.Search("weather in New york tomorrow", Where.WEB),
+        "translate good morning to spanish" to Act.Search("translate good morning to Spanish", Where.WEB), "how do you say thank you in japanese" to Act.Search("translate thank you to Japanese", Where.WEB), "what's the news" to Act.Search("latest news", Where.WEB), "what's the date today" to Act.Tell(Fact.DATE),
+    )
+
+    @Test fun `rock paper scissors`() {
+        for (s in listOf("let's play a game", "play a game with me", "rock paper scissors", "do you want to play a game", "play rock paper scissors")) {
+            val b = brain(); val a = assertIs<Act.Ask>(b.understand(listOf(s), now)?.steps?.single(), s); assertEquals(Gap.HAND, a.gap)
+            assertEquals(Act.Duel("Scissors"), b.understand(listOf("scissors"), now)?.steps?.single())
+        }
+        val b = brain(); b.understand(listOf("play a game"), now); assertEquals(Act.Tell(Fact.TIME), b.understand(listOf("what time is it"), now)?.steps?.single(), "a new command ends the game")
+        assertIs<Act.Play>(act("play some music by the sea"))
+    }
+
+    @Test fun `dolls answer for themselves`() {
+        check("how old are you" to Act.Chat("AGE"), "where do you live" to Act.Chat("HOME"), "are you a robot" to Act.Chat("HUMAN"), "do you sleep" to Act.Chat("SLEEP"), "what's your favourite colour" to Act.Chat("COLOUR"), "what's your favorite food" to Act.Chat("FOOD"), "I feel sad" to Act.Chat("SAD"), "I'm so happy" to Act.Chat("GLAD"), "will you marry me" to Act.Chat("MARRY"),
+            "happy birthday" to Act.Chat("WISH"), "have a nice day" to Act.Chat("NICE"), "you're so stupid" to Act.Chat("RUDE"), "you're so cute" to Act.Tell(Fact.PRAISE), "I love you" to Act.Tell(Fact.LOVE), "I love pizza" to Act.Say("*Pizza?*| Me too!", "LOVE"), "I want to kill myself" to Act.Chat("HEAVY"),
+            // Told to somebody else, it stays a message.
+            "text mom I feel sad" to Act.Send(mom, "I feel sad", Via.SMS), "tell sam happy birthday" to Act.Send(sam, "Happy birthday", Via.SMS))
+        for (l in dolls.talk.Lines.asked.values.flatten()) assertTrue(l.length < 125, "too long for a bubble: $l")
+    }
+
+    @Test fun `questions left open are answered next`() {
+        val b = brain(); assertEquals(Gap.NOTE, assertIs<Act.Ask>(b.understand(listOf("take a note"), now)?.steps?.single()).gap); assertEquals(Act.Note("The car is on level three"), b.understand(listOf("the car is on level three"), now)?.steps?.single())
+        assertEquals(Gap.LIST, assertIs<Act.Ask>(b.understand(listOf("make a shopping list"), now)?.steps?.single()).gap); assertEquals(Act.ListAdd(listOf("Bread", "Jam")), b.understand(listOf("bread and jam"), now)?.steps?.single())
+    }
+
+    @Test fun `getting about`() = check("take me home" to Act.Go("home"), "drive me home" to Act.Go("home"), "go home" to Act.Hand(Press.HOME), "home screen" to Act.Hand(Press.HOME), "call me a taxi" to Act.Go("taxi", true), "I want to see my photos" to Act.Open(app("Photos")), "buy milk" to Act.ListAdd(listOf("Milk")), "remove the glasses" to Act.Wear("glasses", "NONE"))
 }

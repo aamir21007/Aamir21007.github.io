@@ -97,6 +97,11 @@ private fun Inside(s: Speech, state: BubbleState, pixel: Boolean) {
         }
         is Speech.Busy -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Txt(s.what, Type.BODY, pixel = pixel, lines = 2, modifier = Modifier.widthIn(max = 210.dp)); Dots() }
         is Speech.Careful -> Careful(s, pixel)
+        is Speech.Watch -> Column(Modifier.widthIn(min = 116.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            var now by remember(s) { mutableStateOf(s.text) }
+            LaunchedEffect(s, s.going) { now = s.text; while (s.going) { kotlinx.coroutines.delay(if (s.until == null) 100 else 250); now = s.text } }
+            if (s.title.isNotBlank()) Txt(s.title, Type.NOTE, t.soft, lines = 1); Txt(now, Type.TITLE, pixel = pixel, lines = 1); Chips(s.chips(s))
+        }
         is Speech.Paper -> Column(Modifier.width(220.dp), Arrangement.spacedBy(4.dp)) {
             Txt(s.title, Type.HEAD, pixel = pixel); for (l in s.lines.take(8)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.size(5.dp).drawBehind { drawRect(t.persimmon) }); Txt(l, Type.BODY, lines = 1, pixel = pixel) }
             if (s.lines.size > 8) Txt("and ${s.lines.size - 8} more", Type.NOTE, t.soft); Chips(s.chips)

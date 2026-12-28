@@ -62,6 +62,17 @@ object Phone {
             .map { App(it.loadLabel(pm).toString(), "${it.activityInfo.packageName}/${it.activityInfo.name}") }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
     }
 
+    /** WhatsApp leaves an entry for calls with everyone it knows in the address book; opening it starts the call. */
+    fun chatCall(c: Context, pack: String, number: String, video: Boolean): Intent? {
+        if (!contacts(c) || !calls(c)) return null
+        val kind = "vnd.android.cursor.item/vnd.$pack.${if (video) "video" else "voip"}.call"; val end = number.filter { it.isDigit() }.takeLast(9); if (end.length < 6) return null
+        return runCatching {
+            c.contentResolver.query(ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data._ID, ContactsContract.Data.DATA1), "${ContactsContract.Data.MIMETYPE} = ?", arrayOf(kind), null)?.use { q ->
+                var hit: Long? = null; while (hit == null && q.moveToNext()) if (q.getString(1).orEmpty().substringBefore('@').filter { it.isDigit() }.endsWith(end)) hit = q.getLong(0); hit
+            }
+        }.getOrNull()?.let { Intent(Intent.ACTION_VIEW).setDataAndType(android.content.ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, it), kind).setPackage(pack) }
+    }
+
     private fun people(c: Context): List<Person> {
         val out = ArrayList<Person>(); val seen = HashSet<String>(); val p = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val columns = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.LABEL, ContactsContract.CommonDataKinds.Phone.CONTACT_ID)

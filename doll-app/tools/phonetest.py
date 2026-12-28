@@ -40,10 +40,18 @@ def emit(name, im, width=400, q=80):
 def shot(name, wait=0.0): time.sleep(wait); emit(name, cap())
 
 def nodes():
-    for _ in range(3):
+    for _ in range(5):
         sh("uiautomator", "dump", "/sdcard/u.xml", t=40); x = sh("cat", "/sdcard/u.xml")
-        try: return [n.attrib for n in ET.fromstring(x[x.index("<?xml"):]).iter("node")]
-        except Exception: time.sleep(0.7)
+        try: out = [n.attrib for n in ET.fromstring(x[x.index("<?xml"):]).iter("node")]
+        except Exception: time.sleep(0.7); continue
+        stuck = next((n["text"] for n in out if re.search(r"(isn.t responding|keeps stopping|has stopped)", n.get("text", ""))), None)
+        if not stuck: return out
+        # Emulators freeze their own launcher now and then. That is not our business, unless it says our name.
+        say("the phone says:", stuck)
+        if "Dollop" in stuck: check(False, "never stuck: " + stuck)
+        for want in ("Close app", "Wait", "OK"):
+            b = next((box(n) for n in out if n.get("text") == want), None)
+            if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(2.5); break
     return []
 def box(n): return list(map(int, re.findall(r"-?\d+", n["bounds"])))
 def find(text, exact=False):
@@ -78,13 +86,20 @@ def doll():
         time.sleep(0.4)
     return None
 def running(): return "DollService" in sh("dumpsys", "activity", "services", PKG)
-def order(text): return sh("am", "start-foreground-service", "-n", f"{PKG}/.stage.DollService", "-a", "say", "--ez", "seen", "true", "--es", "text", f"'{text}'")
+def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollService -a say --ez seen true --es text '{text}'"
+def order(text): return sh(ordering(text))
+def front(): return sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower()
 def crashes(): return adb("logcat", "-d", "-b", "crash", t=30)
-def strip(name, n=6, gap=0.25, width=230, region=None):
-    """Several moments side by side, to see movement."""
+def strip(name, n=6, gap=0.25, width=230, first=None):
+    """Several moments side by side, evenly spaced: the phone takes them itself. [first] is a command that sets things off."""
+    sh((f"({first}) >/dev/null 2>&1 & " if first else "") + f"i=0; while [ $i -lt {n} ]; do screencap /data/local/tmp/b$i.raw & i=$((i+1)); sleep {gap}; done; wait")
     ims = []
-    for _ in range(n):
-        im = cap(); im = im.crop(region) if region else im; ims.append(im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)); time.sleep(gap)
+    for i in range(n):
+        b = adb("exec-out", "cat", f"/data/local/tmp/b{i}.raw", raw=True, t=30)
+        try: w, h = int.from_bytes(b[0:4], "little"), int.from_bytes(b[4:8], "little"); im = Image.frombytes("RGBX", (w, h), b[len(b) - w * h * 4:]).convert("RGB")
+        except Exception as e: say("no picture:", e); im = Image.new("RGB", (W, H))
+        ims.append(im.resize((width, round(im.height * width / im.width)), Image.LANCZOS))
+    sh("rm -f /data/local/tmp/b*.raw")
     o = Image.new("RGB", (width * n + 4 * (n - 1), ims[0].height)); [o.paste(i, (k * (width + 4), 0)) for k, i in enumerate(ims)]; emit(name, o, width=o.width)
 def rest(): return [int(x) for x in re.findall(r"TOTAL(?: PSS)?:?\s+(\d+)", sh("dumpsys", "meminfo", PKG))[:1]]
 def cpu(what, seconds=4):
@@ -132,16 +147,16 @@ check(running(), "dolls are out after the welcome")
 sh("input", "keyevent", "3"); time.sleep(2.5); shot("out-1"); say("windows", windows()); cpu("one doll about")
 b = doll()
 if check(b is not None, "a doll is standing on the home screen"):
-    tap((b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3); time.sleep(0.5); strip("tap", 6, 0.12); say("windows", windows()); time.sleep(5)
+    strip("tap", 6, 0.35, first=f"input tap {int((b[0] + b[2]) / 2)} {int(b[3] - (b[3] - b[1]) * 0.3)}"); say("windows", windows()); time.sleep(5)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
-    sh("input", "swipe", str(int(x)), str(int(y)), str(int(W * 0.5)), str(int(H * 0.35)), "500"); strip("thrown", 6, 0.02); time.sleep(3); shot("after-throw")
+    strip("thrown", 6, 0.35, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 500"); time.sleep(3); shot("after-throw")
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(1.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(y)), "700"); time.sleep(0.7); shot("listening"); time.sleep(6); shot("listening-after")
 
 # ---- Commands --------------------------------------------------------------------------------------------
-for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6)]):
+for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4), ("how old are you", 1.4), ("start a stopwatch", 2.2), ("rock paper scissors", 1.6), ("rock", 2.8), ("take milk off my list", 1.4), ("find my phone", 1.5), ("stop", 1.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6)]):
     r = order(what)
     if "Error" in r or "Exception" in r: say(r.strip()[-300:])
     time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); time.sleep(3.5 if "timer" not in what else 7); 
@@ -152,11 +167,14 @@ order("open settings"); time.sleep(4); shot("do-open-settings"); check("settings
 if not BRIEF:
     sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
     check("HandsService" in sh("dumpsys", "accessibility"), "the hands service runs")
-    order("show numbers"); time.sleep(2.2); shot("hands-numbers"); order("tap display"); strip("hands-tap", 5, 0.1); time.sleep(3); shot("hands-tapped")
+    order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.4, first=ordering("tap display")); time.sleep(3); shot("hands-tapped")
     order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
     check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
     # A message from start to finish: shown first, then written, then sent by pressing the button.
-    order("text 5551234 I am running late"); strip("hands-text", 6, 1.0); time.sleep(3); strip("hands-text-sent", 4, 1.2)
+    sh("input", "keyevent", "3"); time.sleep(1.5); strip("hands-text", 6, 1.0, first=ordering("text 5551234 I am running late")); strip("hands-text-sent", 6, 1.0)
+    check("messaging" in front(), "the message went to the messages app")
+    # The same once more, but stopped in time.
+    sh("input", "keyevent", "3"); time.sleep(2); order("text 5551234 do not send this"); time.sleep(1.6); shot("careful"); b = doll(); order("stop"); time.sleep(5); shot("careful-stopped"); check("messaging" not in front(), "a message can still be stopped")
     sh("input", "keyevent", "3"); time.sleep(1); sh("am", "start", "-a", "android.intent.action.SENDTO", "-d", "sms:5557777"); time.sleep(4)
     b = find("Text message") or find("SMS") or find("Message"); 
     if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
@@ -176,7 +194,7 @@ if not BRIEF:
     sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(4); check(running(), "the tile calls them out again"); shot("back-out")
 
 # ---- A party, naps and wandering -------------------------------------------------------------------------
-sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.3)
+sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.5)
 order("go to sleep"); time.sleep(5); shot("naps"); cpu("all asleep")
 order("wake up"); time.sleep(4)
 if not BRIEF:
@@ -209,7 +227,7 @@ if not BRIEF:
     check(running(), "dolls come back after a restart"); sh("input", "keyevent", "3"); shot("after-boot", 4)
 else: before = ""
 
-sh("input", "keyevent", "3"); time.sleep(2); order("everyone go home"); strip("goodbye", 6, 0.1)
+sh("input", "keyevent", "3"); time.sleep(2); strip("goodbye", 6, 0.45, first=ordering("everyone go home"))
 c = before + crashes(); print("===CRASHES"); print(c[-9000:]); print("===WARNINGS")
 print("\n".join([l for l in adb("logcat", "-d", "-v", "brief", t=40).split("\n") if re.search(r"DollService|dolls\b.*(Exception|denied|leak)|WindowLeaked|ForegroundService|StrictMode|ANR in", l)][-60:]))
 check(PKG not in c, "no crash"); check("ANR in " + PKG not in sh("logcat", "-d", "-b", "all", t=60), "never stuck")

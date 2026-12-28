@@ -191,7 +191,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** On the first day a doll explains itself, one small thing at a time, and waits until each has been tried. */
     private fun teach() {
         val now = System.currentTimeMillis(); val n = store.lesson
-        if (n > 3 || now < next || store.silent || !visible || world.tidy || ringing != null || menu != null || listener != null || job?.isActive == true || balloons.values.any { it.open }) return
+        // Inside the app only where they stand high on the glass, so that nothing to read is covered.
+        if (n > 3 || now < next || store.silent || !visible || world.tidy && world.floor < 150f || ringing != null || menu != null || listener != null || job?.isActive == true || balloons.values.any { it.open }) return
         val c = leader() ?: return; if (c.state != Critter.State.FREE) return
         if (next == 0L) { next = now + 3500; return }
         // Nobody wants to be told a fourth time.
@@ -211,6 +212,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             val hour = LocalDateTime.now().hour; senses.night = hour >= 22 || hour < 6
             senses.music = audio.isMusicActive; thrifty = power.isPowerSaveMode
             val h = Hands.now; keys = h?.keyboard; lift(); overhear(); teach()
+            watch?.let { w -> if (visible && listener == null && ringing == null && menu == null && job?.isActive != true && balloons.values.none { it.open }) leader()?.let { show(it, w) } }
             if (beat++ % 300 == 299) scope.launch { refreshBook() }
             main.postDelayed(this, if (h != null) 400 else 1500)
         }
@@ -238,7 +240,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     override fun say(doll: Critter, topic: Topic, to: Critter?) {
-        if (store.silent || !visible) return
+        if (store.silent || !visible || watch != null && balloons[doll.model.id]?.state?.speech === watch) return
         if (topic == Topic.TAP && !store.toldHush) voice.muffled()?.let { store.toldHush = true; speak(doll, it); return }
         val text = chatter.line(topic, doll.model.id, to?.model?.id, LocalDateTime.now().hour, senses.battery) ?: return
         speak(doll, text, topic == Topic.REPLY || topic == Topic.MEET)
@@ -405,7 +407,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** Shows what is about to happen and leaves a moment to stop it. */
     private suspend fun confirm(c: Critter, a: Act): Boolean {
         val answer = CompletableDeferred<Boolean>()
-        val (title, text) = when (a) { is Act.Call -> "Call ${a.who.name}?" to a.who.number; is Act.Send -> "To ${a.who.name}" to a.body; else -> "Sure?" to "" }
+        val (title, text) = when (a) { is Act.Call -> (if (a.video) "Video call ${a.who.name}?" else "Call ${a.who.name}?") to (if (a.via == Via.WHATSAPP) "with WhatsApp" else a.who.number); is Act.Send -> "To ${a.who.name}" to a.body; else -> "Sure?" to "" }
         c.wait(Clip.THINK); hum(c, Sound.HMM)
         show(c, Speech.Careful(title, text, 4.5f, { answer.complete(true) }, { answer.complete(false) }))
         return withTimeoutOrNull(4500) { answer.await() } ?: true
@@ -423,7 +425,14 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         is Act.Doll -> { val d = store.doll(a.id); d.out = a.on; Outcome(true, if (a.on) "*${d.name}!*| Come out!" else "Bye bye, ${d.name}!", if (a.on) Clip.CLAP else Clip.WAVE).also { if (!a.on && d.id == c.model.id) { hush(c); return Outcome(true, stop = true) } } }
         is Act.AllDolls -> { if (a.on) { store.change { dolls.filter { !it.out }.shuffled().take((4 - out.size).coerceAtLeast(0)).forEach { it.out = true } }; Outcome(true, "*Party!*", Clip.JOY) } else { hush(c); main.postDelayed({ service.end() }, 100); Outcome(true, stop = true) } }
         is Act.Nap -> { hush(c); if (a.on) panes.values.forEach { it.doll.sleepNow() } else panes.values.forEach { it.doll.wakeUp() }; Outcome(true, stop = true) }
-        is Act.Hide -> { hush(c); c.succeed(Clip.WAVE); delay(900); hideFor(10); Outcome(true, stop = true) }
+        is Act.Hide -> { hush(c); c.succeed(Clip.WAVE); delay(900); hideFor(a.minutes); Outcome(true, stop = true) }
+        is Act.Ring -> { main.post { ring(Later(0, 0, "", true), "*Over here!*| I'm right here!") }; Outcome(true, stop = true) }
+        // Nothing to joke about: stay, and make it easy to reach somebody.
+        is Act.Chat -> if (a.about == "HEAVY") { c.succeed(Clip.LOVE); show(c, Speech.Line(Lines.asked.getValue(a.about)[0], listOf(Chip("Find someone to talk to", true) { order("search the web for crisis helpline") }, Chip("Okay") { hush(c) })), 45f); Outcome(true, stop = true) } else Outcome(true, chatter.pick(Lines.asked.getValue(a.about)), when (a.about) { "SAD", "MARRY" -> Clip.LOVE; "GLAD", "WISH" -> Clip.JOY; "RUDE" -> Clip.GRUMPY; "SMART", "BEST", "SIZE" -> Clip.PROUD; "SLEEP" -> Clip.YAWN; "HEAR", "NICE" -> Clip.WAVE; else -> Clip.THINK })
+        is Act.Duel -> { duel(c, a.hand); Outcome(true, stop = true) }
+        is Act.Stopwatch -> { stopwatch(c, a.on); Outcome(true, stop = true) }
+        is Act.Unset -> if (a.what == Due.ALARM) null else unset(a)
+        is Act.Left -> if (a.what == Due.ALARM) null else left(c, a.what)
         is Act.Wear -> { wear(c, a); Outcome(true, clip = Clip.PROUD, say = "How do I look?") }
         is Act.Count -> { for (n in a.from downTo 1) { hum(c, Sound.HUH); c.wait(if (n % 2 == 0) Clip.NOD else Clip.STAND); show(c, Speech.Line("*$n*")); delay(1000) }; Outcome(true, "*GO!*", Clip.JOY) }
         is Act.Tell -> if (a.fact in listOf(Fact.TIME, Fact.DATE, Fact.BATTERY, Fact.STORAGE)) null else Outcome(true, chatter.tell(a.fact, c.model.id, mine(c).name), when (a.fact) { Fact.JOKE -> Clip.GIGGLE; Fact.FACT, Fact.THOUGHT -> Clip.THINK; Fact.LOVE -> Clip.LOVE; Fact.PRAISE -> Clip.PROUD; Fact.THANKS -> Clip.BOW; Fact.NIGHT -> Clip.YAWN; else -> Clip.WAVE }, quiet = a.fact != Fact.JOKE && a.fact != Fact.FACT && a.fact != Fact.THOUGHT)
@@ -436,6 +445,49 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         else -> null
     }
     private var freshTimer = 0
+
+    // ---- A clock in the bubble -----------------------------------------------------------------------
+
+    private var watch: Speech.Watch? = null
+    private fun stopwatch(c: Critter, on: Boolean) {
+        val old = watch; c.succeed(Clip.SALUTE)
+        if (on) { hum(c, Sound.YES); watch = Speech.Watch("") { w -> if (w.going) listOf(Chip("Stop", true) { w.stop() }) else listOf(Chip("Go on") { w.go() }, Chip("Done", true) { watch = null; hush(c) }) } } else if (old == null) { speak(c, "There's no *stopwatch* running."); return } else { old.stop(); hum(c, Sound.DING) }
+        watch?.let { show(c, it) }
+    }
+
+    /** Calls off a timer or a reminder. */
+    private fun unset(a: Act.Unset): Outcome {
+        val timer = a.what == Due.TIMER; val all = store.later.filter { it.timer == timer }
+        if (all.isEmpty()) return Outcome(true, if (timer) "There's no *timer* running." else "I have *nothing* to remind you of.", Clip.SHRUG, quiet = false)
+        val gone = if (a.all) all else listOf(all.maxBy { it.id }); gone.forEach { Laters.cancel(context, it.id) }
+        val rest = all.size - gone.size
+        return Outcome(true, (if (gone.size > 1) "*All ${gone.size}* called off." else if (gone[0].what.isBlank()) "The timer is *off.*" else "*${gone[0].what}*: called off.") + (if (rest > 0) "| ${if (rest == 1) "One is" else "$rest are"} still on." else ""), Clip.NOD)
+    }
+
+    /** What is still running or planned. */
+    private fun left(c: Critter, what: Due): Outcome {
+        val timer = what == Due.TIMER; val all = store.later.filter { it.timer == timer }.sortedBy { it.at }
+        if (all.isEmpty()) return Outcome(true, if (timer) "There's no *timer* running." else "*Nothing* planned.| Suspiciously free!", Clip.SHRUG, quiet = false)
+        c.succeed(Clip.READ)
+        fun off() { all.forEach { Laters.cancel(context, it.id) }; hush(c); c.succeed(Clip.NOD) }
+        if (timer && all.size == 1) show(c, Speech.Watch(all[0].what, all[0].at) { listOf(Chip("Stop it") { off() }, Chip("Fine", true) { hush(c) }) }, 9f)
+        else show(c, Speech.Paper(if (timer) "Timers" else "Coming up", all.map { l ->
+            val at = java.time.Instant.ofEpochMilli(l.at).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime(); val h24 = android.text.format.DateFormat.is24HourFormat(context)
+            (if (at.toLocalDate() == LocalDateTime.now().toLocalDate()) "" else dolls.brain.Times.day(at.toLocalDate(), LocalDateTime.now().toLocalDate()).replaceFirstChar { it.uppercase() } + ", ") + dolls.brain.Times.clock(at.toLocalTime(), h24) + if (l.what.isBlank()) "" else "  ${l.what}"
+        }, listOf(Chip("Clear all") { off() }, Chip("Fine", true) { hush(c) })), 16f)
+        return Outcome(true, stop = true)
+    }
+
+    // ---- Rock, paper, scissors -----------------------------------------------------------------------
+
+    private var won = 0; private var lost = 0
+    private suspend fun duel(c: Critter, yours: String) {
+        c.wait(Clip.CLAP)
+        for (w in listOf("Rock…", "paper…", "*scissors!*")) { hum(c, Sound.HUH); haptic(c, 0.4f); show(c, Speech.Line(w)); delay(560) }
+        val all = listOf("Rock", "Paper", "Scissors"); val mine = all.random()
+        val line = when ((all.indexOf(yours) - all.indexOf(mine) + 3) % 3) { 0 -> { c.succeed(Clip.GIGGLE); Lines.even } 1 -> { won++; c.succeed(Clip.CLAP); Lines.beaten } else -> { lost++; c.succeed(Clip.JOY); Lines.winning } }
+        speak(c, chatter.pick(line).replace("{mine}", mine) + if (won + lost > 1) "| _You $won, me $lost._" else "", chips = listOf(Chip("Again", true) { order("let's play a game") }, Chip("Enough") { hush(c); c.succeed(Clip.BOW) }), hold = 14f)
+    }
 
     private fun wear(c: Critter, a: Act.Wear) {
         val d = mine(c); val l = d.look
@@ -456,13 +508,13 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     private var ringing: Critter? = null
     /** Rings a bell for a timer or holds up a sign for a reminder. False if no doll is around to do it. */
-    fun ring(l: Later): Boolean {
+    fun ring(l: Later, words: String? = null): Boolean {
         if (asleep || panes.isEmpty()) return false
         away = 0; if (!visible) return false
         val c = leader() ?: return false
         stopListening(); job?.cancel(); ringing = c; c.alert(if (l.timer) Clip.RING else Clip.HOLD_SIGN)
-        val text = if (l.timer) (if (l.what.isBlank()) "*Time's up!*" else "*${l.what}* is ready!") else "^Don't forget!^| ${l.what}"
-        show(c, Speech.Line(text, listOf(Chip("+5 min") { stopRinging(); Laters.add(context, System.currentTimeMillis() + 300_000, l.what, l.timer) }, Chip(if (l.timer) "Stop" else "Done", true) { stopRinging() })))
+        val text = words ?: if (l.timer) (if (l.what.isBlank()) "*Time's up!*" else "*${l.what}* is ready!") else "^Don't forget!^| ${l.what}"
+        show(c, Speech.Line(text, if (words != null) listOf(Chip("Found you!", true) { stopRinging() }) else listOf(Chip("+5 min") { stopRinging(); Laters.add(context, System.currentTimeMillis() + 300_000, l.what, l.timer) }, Chip(if (l.timer) "Stop" else "Done", true) { stopRinging() })))
         var n = 0
         val again = object : Runnable { override fun run() { if (ringing !== c) return; if (n++ > (if (l.timer) 24 else 6)) { stopRinging(); return }; hum(c, if (l.timer) Sound.BELL else Sound.DING, alarm = l.timer || !store.silent); haptic(c, 1f); main.postDelayed(this, if (l.timer) 2400 else 5000) } }
         again.run(); return true

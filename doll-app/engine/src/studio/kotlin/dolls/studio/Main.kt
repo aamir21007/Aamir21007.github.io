@@ -16,6 +16,7 @@ fun main(args: Array<String>) {
         "icons" -> icons(args[1], args[2])
         "speed" -> speed()
         "effort" -> effort()
+        "ask" -> ask(File(args[1]))
         "life" -> life(args[1], args[2], args[3].toLong(), args[4])
         else -> println("cast <file>")
     }
@@ -42,6 +43,14 @@ fun effort() {
         }
         println("$id: %.1f pictures a second, %.1f of them new  ".format(drawn / total.toFloat(), fresh / total.toFloat()) + by.entries.sortedByDescending { it.value[0] }.joinToString { "${it.key} ${it.value[0] / total.toFloat()}/${it.value[1] / total.toFloat()}" })
     }
+}
+
+/** What the dolls make of each line of a file, for trying out phrases. Below 0.72 they ask back instead of doing it. */
+fun ask(file: File) {
+    val book = dolls.brain.Book(
+        listOf("YouTube", "YouTube Music", "WhatsApp", "Chrome", "Gmail", "Google Maps", "Camera", "Instagram", "Facebook", "Spotify", "Settings", "Calculator", "Clock", "Calendar", "Photos", "Files", "Play Store", "Netflix", "Telegram", "Snapchat", "TikTok", "X", "Messenger", "PUBG MOBILE", "Free Fire", "Phone", "Contacts", "Messages").map { dolls.brain.App(it, it) },
+        listOf("Mom", "Dad", "Sam Carter", "Sara Khan", "Ali Raza", "Ahmed", "Uncle Bilal", "Dr. Smith").map { dolls.brain.Person(it, "+1555010" + it.length) }, Cast.all.associate { it.id to listOf(it.name) })
+    for (l in file.readLines().filter { it.isNotBlank() }) { val p = dolls.brain.Brain(book).understand(listOf(l), java.time.LocalDateTime.of(2026, 3, 11, 15, 20)); println((if (p == null) "----" else "%.2f".format(p.score) + if (p.score < 0.72f) "?" else " ") + "  $l   →   " + (p?.steps?.joinToString(" + ") ?: "nothing")) }
 }
 
 const val CW = 84

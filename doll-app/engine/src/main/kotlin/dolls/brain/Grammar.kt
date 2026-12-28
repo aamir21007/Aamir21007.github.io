@@ -47,7 +47,7 @@ internal object Grammar {
     }
 
     /** One person, a question about which one, or a number. */
-    private fun Context.resolve(said: String, via: Via, body: String, call: Boolean): Any {
+    private fun Context.resolve(said: String, via: Via, body: String, call: Boolean, video: Boolean = false): Any {
         Numbers.phone(said)?.let { return Person(it, it) }
         val found = people(said, book)
         if (found.isEmpty()) { fit = 0.9f; return Act.Cannot("I can’t find “$said” in your contacts.") }
@@ -55,7 +55,7 @@ internal object Grammar {
         val same = found.filter { it.second >= top.second - 0.02f }.map { it.first }.distinctBy { it.number.filter(Char::isDigit).takeLast(9) }
         if (same.size > 1) {
             val names = same.map { it.name }.distinct()
-            return Act.Ask(if (names.size > 1) "Which one?" else "Which number for ${names[0]}?", Gap.WHICH, same.take(6).map { p -> if (names.size > 1) p.name else p.kind.ifEmpty { p.number } }, same.take(6), via, body, call)
+            return Act.Ask(if (names.size > 1) "Which one?" else "Which number for ${names[0]}?", Gap.WHICH, same.take(6).map { p -> if (names.size > 1) p.name else p.kind.ifEmpty { p.number } }, same.take(6), via, body, call, video)
         }
         return top.first
     }
@@ -99,7 +99,7 @@ internal object Grammar {
         // ---- Stop, yes, again ------------------------------------------------------------------------
         fixed(Act.Cancel, "(cancel|never mind|nevermind|stop|forget it|abort|dont|no stop) [it|that|this|listening|everything]", "(stop|cancel) (that|it|everything) [now]")
         fixed(Act.Again, "(again|repeat [that|it]|do (it|that) again|one more time|once more|same again)")
-        fixed(Act.Help, "(help|help me|what can you do|what can i say|commands|what do you do|show [me] [the|all] commands)")
+        fixed(Act.Help, "(help|help me|i need help|can you help me|how (do you|does this) work|how do i use (you|this)|what can you do|what can i say|commands|what do you do|show [me] [the|all] commands)")
 
         // ---- Silent mode and the dolls themselves ----------------------------------------------------
         fixed(Act.Silent(true), "[turn on|go into|switch to|enter|start|enable] (silent|quiet) mode [on]", "(be quiet|be silent|hush|shush|shut up|stop talking|no talking|quiet|silence)", "dont (talk|speak|say anything)")
@@ -114,7 +114,10 @@ internal object Grammar {
         rule("(send|put|turn off|hide|dismiss|remove) {who} [home|away|off|back]", "{who} (go home|go away|leave|get out)", "(goodbye|bye) {who}") { m -> doll(m["who"], 0.80f)?.let { Act.Doll(it, false) } }
         fixed(Act.Nap(true), "[everyone|everybody] (go to (sleep|bed)|take a nap|sleep|have a nap|nap time|time (to|for) (sleep|bed)|get some (sleep|rest)|sleep now|rest)")
         fixed(Act.Nap(false), "[everyone|everybody] (wake up|good morning wake up|wakey wakey|get up)", "wake up (everyone|everybody)")
-        fixed(Act.Hide, "(hide|peek|go hide|play hide and seek|hide and seek|move aside|get out of the way|move out of the way|move|step aside|out of the way)")
+        fixed(Act.Hide(), "(hide|peek|go hide|play hide and seek|hide and seek|move aside|get out of the way|move out of the way|move|step aside|out of the way)")
+        rule("(hide|go away|leave|leave me alone|disappear|get lost|go hide) for {span}") { m -> Act.Hide(((Times.span(m["span"]) ?: 600) / 60).coerceIn(1, 600)) }
+        fixed(Act.Ring, "(find|ring|locate) (my|the) (phone|mobile|cell|cellphone)", "(wheres|where is) my (phone|mobile|cell|cellphone)", "i (cant find|lost|cannot find) my (phone|mobile|cell|cellphone)", "(where are you|wheres the phone|make a noise)")
+        fixed(Act.Ask("*Rock, paper or scissors?*", Gap.HAND, listOf("Rock", "Paper", "Scissors")), "(lets|can we|shall we|do you want to|wanna|want to|i want to) play [with (me|you)|together|again]", "play with me", "[lets|can we|shall we|do you want to|wanna|want to|i want to] play [a (game|round) of] (a game|some games|games|a round|rock paper scissors|rock paper scissor|scissors paper rock) [with (me|you)|together|again]", "(rock paper scissors|rock paper scissor|scissors paper rock|a game|games)", "[lets] (play|have) (a|another) (game|round|match) [with (me|you)]", sure = 1f)
         fixed(Act.Walk(0f), "(go|walk|run|move|step) [to|over to] [the] left [side]", "left side"); fixed(Act.Walk(1f), "(go|walk|run|move|step) [to|over to] [the] right [side]", "right side"); fixed(Act.Walk(0.5f), "(come|come here|come to me|come over|go to the (middle|center|centre)|walk to the (middle|center|centre)|over here|here boy|here girl)")
 
         val tricks = mapOf(
@@ -128,7 +131,7 @@ internal object Grammar {
         for ((t, w) in tricks) fixed(Act.Do(t), "($w)", "(can you|do you know how to) ($w)", sure = 0.99f)
 
         rule("(put on|wear|try [on]) {what}", "dress up (as|with|in) {what}") { m -> wear(m["what"].removePrefix("the ").removePrefix("a ").removePrefix("an ").removePrefix("your ").removePrefix("some ")) }
-        rule("take off [your|the] {what}", "take [your|the] {what} off", "remove your {what}") { m -> slot(m["what"])?.let { Act.Wear(it, "NONE") } ?: wear(m["what"])?.let { Act.Wear((it as Act.Wear).slot, "NONE") } }
+        rule("take off [your|the] {what}", "take [your|the] {what} off", "remove (your|the) {what}") { m -> slot(m["what"])?.let { Act.Wear(it, "NONE") } ?: wear(m["what"])?.let { Act.Wear((it as Act.Wear).slot, "NONE") } }
 
         // ---- Small talk ------------------------------------------------------------------------------
         fixed(Act.Tell(Fact.JOKE), "(tell|give|say|crack) [me|us] [a|another|one more] [funny|good|new] joke", "(another|one more) joke", "(joke|make me laugh|say something funny|be funny|tell me something funny)")
@@ -142,9 +145,25 @@ internal object Grammar {
         fixed(Act.Tell(Fact.SORRY), "(sorry|im sorry|i am sorry|my bad|apologies)"); fixed(Act.Tell(Fact.BYE), "(bye|goodbye|bye bye|see you|see you later|see ya|later|catch you later|allah hafiz|khuda hafiz)")
         fixed(Act.Tell(Fact.WHO), "(who are you|what are you|whats your name|what is your name|introduce yourself|tell me about yourself|which doll are you)"); fixed(Act.Tell(Fact.HOW), "(how are you|how are you doing|hows it going|how are things|are you ok|are you okay|how do you feel|how was your day)")
 
+        val asked = mapOf(
+            "AGE" to "how old are you|whats your age|when (is|was) your birthday|when were you born", "HOME" to "where do you live|where are you from|where do you come from|wheres your (home|house)|where do you sleep",
+            "REAL" to "are you (real|alive)|do you have feelings", "HUMAN" to "are you (a [real] (robot|bot|human|person|man|woman|boy|girl|doll)|an ai|ai|human)", "SLEEP" to "do you (sleep|dream)|what do you dream about|are you (tired|sleepy)|did you sleep well",
+            "COLOUR" to "whats your (favorite|favourite) (color|colour)", "FOOD" to "whats your (favorite|favourite) (food|snack|meal|drink)|what do you (eat|like to eat)", "SONG" to "whats your (favorite|favourite) (song|music|band)|what music do you like", "THING" to "whats your (favorite|favourite) (thing|game|movie|film|animal|book|place|day|season|number|word|hobby)|what do you like [to do]|what are your hobbies",
+            "FRIENDS" to "(do you have|have you got) [any|a] (friends|friend|family)|whos your best friend|who are your friends", "MAKER" to "who (made|created|built|drew|designed) you|where were you made", "RUDE" to "(youre|you are) [so|very|really] (stupid|dumb|ugly|annoying|useless|bad|boring|silly|weird|lazy)|i (hate|dont like) you|bad (doll|boy|girl)",
+            "SAD" to "(im|i am|i feel|im feeling|i am feeling) [so|very|really|a bit] (sad|lonely|stressed|tired|down|upset|angry|anxious|nervous|scared|unhappy|sick|exhausted|awful|terrible)|i had a (bad|terrible|rough|hard|long) day|i miss (him|her|them|someone|my friend)|cheer me up",
+            "HEAVY" to "i (want|wanna) to die|i want to (kill|hurt|harm) myself|im (suicidal|going to kill myself)|i (dont|do not) want to (live|be here) [anymore|any more]|kill myself",
+            "GLAD" to "(im|i am|i feel) [so|very|really] (happy|excited|great|proud)|i (passed|won|did it|made it|got the job|got it)|great news|good news|i have (good|great) news|today was a good day", "DOING" to "what are you (doing|up to)|what do you do all day", "HEAR" to "can you hear me|are you (there|listening|awake)|anybody (there|home)|do you hear me",
+            "MARRY" to "will you marry me|marry me|do you have a (boyfriend|girlfriend)", "WISH" to "(happy|merry) (birthday|christmas|xmas|new year|easter|halloween|holidays|diwali|holi|anniversary) [to (me|you)]|(eid mubarak|happy eid|ramadan mubarak|happy ramadan)|its my birthday [today]", "NICE" to "have a (nice|good|great|lovely) (day|night|evening|weekend|one)|enjoy your day|take care",
+            "SMART" to "are you (smart|clever|intelligent)|how smart are you|whats your iq", "BEST" to "are you better than {them}|do you know {them} assistant", "SIZE" to "how (tall|big|small) are you|how much do you weigh", "RICH" to "(can you )?(lend|give) me [some] money|are you rich",
+        )
+        for ((k, w) in asked) for (one in top(w)) fixed(Act.Chat(k), one.replace("(can you )?", "[can you] "), sure = 0.985f)
+        fixed(Act.Do(Trick.SELFIE), "(say cheese|cheese)"); fixed(Act.Do(Trick.DANCE), "i (like|love) this (song|track|tune|beat)", "this (song|track) is (great|good|awesome|amazing|a banger)")
+        rule("i (love|like|adore) {it}", sure = 0.8f, free = true) { m -> Act.Say("*${tidy(clean(m.raw("it")))}?*| Me too!", "LOVE") }
+        rule("(say|repeat after me|repeat after me and say|can you say) {text}", sure = 0.8f, free = true) { m -> Act.Say(tidy(m.raw("text").filter { it !in "*_^~|" }.take(120)), "GIGGLE") }
+
         // ---- Clock -----------------------------------------------------------------------------------
-        fixed(Act.Tell(Fact.TIME), "(what time is it|whats the time|what is the time|tell me the time|time|the time|current time|time please|do you know what time it is|do you have the time)")
-        fixed(Act.Tell(Fact.DATE), "(what day is it|whats the date|what is the date|whats todays date|what is todays date|what day is today|whats today|date|todays date|what is today|which day is it|what date is it)")
+        fixed(Act.Tell(Fact.TIME), "(what time is it|whats the time|what is the time|tell me the time|time|the time|current time|time please|tell me what time it is|whats the current time|do you know what time it is|do you have the time)")
+        fixed(Act.Tell(Fact.DATE), "(what day is it|whats the date|what is the date|whats the day|what is the day|tell me the date|what month is it|what year is it|whats todays date|what is todays date|what day is today|whats today|date|todays date|what is today|which day is it|what date is it) [today]")
         fixed(Act.Tell(Fact.BATTERY), "(battery|battery (level|percentage|status)|hows [the|my] battery|how (full|empty|charged) is [the|my] (battery|phone)|how much battery [do i have|is left|have i got|do we have] [left]|whats [the|my] battery [level|percentage|at]|what is [the|my] battery [level|percentage]|how much charge [is left|do i have|do i have left]|check [the|my] battery)")
         fixed(Act.Tell(Fact.STORAGE), "(storage left|how much (storage|space) [do i have|is left|have i got] [left|free]|free space|check [the|my] storage|how much free space [do i have|is left])")
 
@@ -155,10 +174,22 @@ internal object Grammar {
                 val p = m.phrase("span"); (1 until p.size).firstNotNullOfOrNull { i -> if (p.word(i) in setOf("for", "called", "named", "to")) Times.span(p.part(0, i).line)?.let { Act.Timer(it, tidy(clean(p.part(i + 1).text))) } else null }
             }
         }
+        val off = "(cancel|stop|delete|remove|turn off|clear|dismiss|end|kill|call off|forget|switch off)"; val mine = "[the|my|that|this|a]"
+        for ((d, w) in listOf(Due.TIMER to "(timer|countdown)", Due.REMINDER to "reminder", Due.ALARM to "alarm")) {
+            fixed(Act.Unset(d), "$off $mine $w", "$w off", "turn $mine $w off", sure = 1f)
+            fixed(Act.Unset(d, true), "$off [all|every] [of] [the|my] (${d.label}s|every ${d.label})", "$off (all|every) [the|my] ${d.label}")
+            fixed(Act.Left(d), "(show|whats on|what are|open|list|check|see|read) [me] [the|my|all|all my] (${d.label}|${d.label}s)", "(what|which|any|how many) ${d.label}s [do i have|have i got|are (there|set|running|on)] [set|today|left|coming up]", "my ${d.label}s", "is there (a|an|any) ${d.label} (set|running|on)")
+        }
+        fixed(Act.Left(Due.TIMER), "how (much time|long|much longer) [is|do i have|have i got|until] [left|remaining|to go] [on|in|for] [the|my] [timer|countdown]", "[how much] time (left|remaining) [on (the|my) timer]", "whats left on (the|my) timer")
+        rule("how (much time|long) is left (on|in|for) (the|my) {name} timer", "how (much time|long) (until|till) {name} [is (ready|done)]", sure = 0.98f) { if (it["name"].split(' ').size <= 3) Act.Left(Due.TIMER) else null }
+        fixed(Act.Left(Due.REMINDER), "(what did i ask you to remind me [about|of]|whats coming up|what do i have (planned|coming up))")
+        fixed(Act.Stopwatch(true), "[start|open|begin|run|launch|turn on] [a|the|my] (stopwatch|stop watch)", "(time me|start timing [me])"); fixed(Act.Stopwatch(false), "(stop|end|finish|pause|reset) [the|my] (stopwatch|stop watch)", "stop timing [me]")
         rule("[set|start|make|create] [a|an|the] timer") { Act.Ask("For how long?", Gap.TIMER, listOf("1 minute", "5 minutes", "10 minutes", "30 minutes")) }
         rule("(remind|notify|tell) me (every|each) {span} [to|about|that] {what}", "remind me [to|about|that] {what} (every|each) {span}", sure = 0.99f, free = true) { m -> val every = m["span"].let { if (it in setOf("hour", "minute", "day", "week")) "1 $it" else it }; Times.span(every)?.takeIf { it >= 60 }?.let { Act.Remind(now.plusSeconds(it.toLong()), tidy(clean(m.raw("what"))), emptySet(), it) } }
         rule("(remind|notify) me {rest}", "[set|add|create|make] [a|an] reminder [to|for|about|that] {rest}", "dont let me forget [to|about|that] {rest}", "ping me {rest}", free = true) { m -> remind(m.phrase("rest"), now).also { if (it is Act.Ask) fit = 0.97f } }
         rule("[set|add|create|make] [a|an] reminder", "remind me [of|about] something", "remind me") { Act.Ask("What should I remind you about?", Gap.REMIND_WHAT) }
+        rule("(set|create|make|put|start) [an|the|a|my] alarm (in|for|after) {span}", "alarm in {span}") { m -> Times.span(m["span"])?.let { if (it < 300) Act.Timer(it, "") else alarm("in ${m["span"]}", now, true) } }
+        rule("{span}", sure = 0.76f) { m -> Times.span(m["span"])?.let { Act.Timer(it, "") } }
         rule("(wake me up|wake me|get me up) [at|for|by|in|on] {when}", "wake me up {when}") { m -> alarm(m["when"], now, true) }
         rule("(set|create|add|make|put|start|turn on) [an|the|a|my|new] alarm [for|at|on|in|to] {when}", "[an|the] alarm [for|at|on|in] {when}", "(set|create|add) [an|a|the] {when} alarm") { m -> alarm(m["when"], now, true) }
         rule("(set|create|add|make|put) [an|the|a|new] alarm", "wake me up") { Act.Ask("For what time?", Gap.ALARM, listOf("6:30 AM", "7 AM", "8 AM")) }
@@ -196,16 +227,22 @@ internal object Grammar {
         fixed(Act.Shoot("photo"), "(take|snap|capture|click) [a|an|another|the|my] (photo|picture|pic|photograph)", "open [the] camera [app]", "camera"); fixed(Act.Shoot("selfie"), "(take|snap|capture|click) [a|another|my] selfie", "open [the] (front|selfie) camera", "selfie"); fixed(Act.Shoot("video"), "(record|take|shoot|film|make) [a|another] (video|clip|movie)", "start recording [a video]")
 
         // ---- Hands on the screen ---------------------------------------------------------------------
-        fixed(Act.Hand(Press.BACK), "(go|move|take me|head) back [a page|one page]", "back", "previous (page|screen)"); fixed(Act.Hand(Press.HOME), "(go|take me|back|return) [to] [the] home [screen|page]", "home [screen]", "(go to|show) [the|my] home screen", "show me the (desktop|home screen)")
-        fixed(Act.Hand(Press.RECENTS), "[open|show] [the|my] (recent apps|recents|recent|open apps|app switcher|running apps)", "switch apps", "(what|which) apps are open"); fixed(Act.Hand(Press.NOTIFICATIONS), "[open|show|check|pull down|read] [me] [the|my] (notifications|notification shade|notification bar)", "[do i have|any] [new] notifications"); fixed(Act.Hand(Press.QUICK), "[open|show|pull down] [the|my] (quick settings|control center|control centre|control panel)")
-        fixed(Act.Hand(Press.SHOT), "[take|capture|grab|make] [a|another] (screenshot|screen shot|screen capture|screen grab)", "(capture|screenshot) (the|my|this) [screen|page]"); fixed(Act.Hand(Press.LOCK), "(lock|turn off) (the|my) (phone|screen|device)", "(lock (it|screen|phone)|lock|screen off)"); fixed(Act.Hand(Press.POWER), "[open|show] [the] power menu", "(restart|reboot|power off|shut down|turn off|switch off) (my|the) (phone|device)", "(restart|reboot|power off|shut down)"); fixed(Act.Hand(Press.SPLIT), "[go to|open|turn on|use] split screen [mode]")
+        fixed(Act.Hand(Press.BACK), "(go|move|take me|head) back [a page|one page]", "back", "previous (page|screen)"); fixed(Act.Hand(Press.HOME), "(go|back|return) [to] [the] home [screen|page]", "take me to the home (screen|page)", "home [screen]", "(go to|show) [the|my] home screen", "show me the (desktop|home screen)")
+        fixed(Act.Hand(Press.RECENTS), "[open|show] [the|my] (recent apps|recents|recent|open apps|app switcher|running apps)", "(close|clear|quit|exit|kill) (all|every|all my|all the|the|my) [open|running|recent|background] (apps|app|applications)", "switch apps", "(what|which) apps are open"); fixed(Act.Hand(Press.NOTIFICATIONS), "[open|show|check|pull down|read] [me] [the|my] (notifications|notification shade|notification bar)", "[do i have|any] [new] notifications"); fixed(Act.Hand(Press.QUICK), "[open|show|pull down] [the|my] (quick settings|control center|control centre|control panel)")
+        fixed(Act.Hand(Press.SHOT), "[take|capture|grab|make] [a|another] (screenshot|screen shot|screen capture|screen grab)", "(capture|screenshot) (the|my|this) [screen|page]"); fixed(Act.Hand(Press.LOCK), "lock (the|my) (phone|screen|device)", "(turn|switch) off (the|my) (screen|display)", "(turn|switch) (the|my) (screen|display) off", "(lock (it|screen|phone)|lock|screen off)"); fixed(Act.Hand(Press.POWER), "[open|show] [the] power menu", "(restart|reboot|power off|shut down|turn off|switch off) (my|the) (phone|device|mobile)", "(turn|switch|shut) (my|the) (phone|device|mobile) (off|down)", "(restart|reboot|power off|shut down)"); fixed(Act.Hand(Press.SPLIT), "[go to|open|turn on|use] split screen [mode]")
         fixed(Act.Hand(Press.ENTER), "(press|hit|tap|push) (enter|return|search|go|done)", "(submit|enter|submit it|send it)"); fixed(Act.Hand(Press.CLOSE), "(close|exit|quit|leave|kill) [the|this|that] [app|application|window|page]", "close (it|this)")
-        fixed(Act.Hand(Press.NUMBERS), "[show|display|turn on|put] [me] [the|some] (numbers|labels) [on|on (the|my) screen]", "number everything"); fixed(Act.Hand(Press.NUMBERS_OFF), "(hide|remove|turn off|clear) [the] (numbers|labels)"); fixed(Act.Hand(Press.READ), "(read|whats on) [me] [the|my|this] (screen|page|message|text)", "what does [it|this|that] say")
+        fixed(Act.Hand(Press.NUMBERS), "[show|display|turn on|put] [me] [the|some] (numbers|labels) [on|on (the|my) screen]", "number everything"); fixed(Act.Hand(Press.NUMBERS_OFF), "(hide|remove|turn off|clear) [the] (numbers|labels)"); fixed(Act.Hand(Press.READ), "(read|whats on) [me] [the|my|this] (screen|page|message|text)", "what does (it|this|that|the (screen|page|message)|this (page|message)) say", "read (this|it|that|this page|the screen|this message) [to me|for me|out|out loud|aloud]")
+        rule("(uninstall|delete the app|remove the app|get rid of|force stop|app info [of|for]) {app} [app]", "(delete|remove) {app}", sure = 0.985f) { m -> app(m["app"], book)?.takeIf { it.second > 0.85f }?.let { fit = it.second; Act.About(it.first) } }
+        fixed(Act.Turn(true), "(turn on|enable|allow|switch on) [screen|auto|automatic] (rotation|rotate|autorotate)", "(rotate|turn) (the|my) screen [sideways]", "[auto|screen] (rotate|rotation) on", "unlock [the|screen] rotation"); fixed(Act.Turn(false), "(turn off|disable|stop|lock|switch off) [the|screen|auto|automatic] (rotation|rotate|autorotate)", "[auto|screen] (rotate|rotation) off", "(dont|stop) (rotate|rotating|turn|turning) (the|my) screen", "keep the screen upright")
+        val abc = "(font|text|letter|letters|writing|words) [size]"
+        fixed(Act.Letters(Level.UP), "(increase|raise|enlarge|make) [the|my] $abc [bigger|larger|size]", "make [the|my|all] $abc (bigger|larger)", "(bigger|larger) $abc", "(i cant read this|the text is too small|its too small)"); fixed(Act.Letters(Level.DOWN), "(decrease|reduce|lower|shrink) [the|my] $abc", "make [the|my|all] $abc smaller", "smaller $abc", "(the text is too (big|large)|the letters are too (big|large))"); fixed(Act.Letters(Level.SET), "(normal|default|reset) [the] $abc", "make [the|my] $abc normal")
         rule("(close|exit|quit) {app}", sure = 0.9f) { m -> app(m["app"], book)?.takeIf { it.second > 0.75f }?.let { fit = it.second; Act.Hand(Press.CLOSE) } }
         rule("(tap|press|click|hit|select|choose|push|touch|pick) [on] [number] {n}") { m -> Numbers.all(m["n"].removePrefix("the ").removePrefix("number "))?.toInt()?.takeIf { it in 1..199 }?.let { Act.TapNumber(it) } }
         rule("number {n}", "{n}", sure = 0.72f) { m -> Numbers.all(m["n"])?.toInt()?.takeIf { it in 1..199 }?.let { Act.TapNumber(it) } }
         rule("(long press|long tap|press and hold|hold|long click) [on] [the] {what}", sure = 0.97f) { m -> Act.Tap(button(m["what"]), true) }
         rule("(tap|press|click|hit|select|choose|push|touch) [on] [the] {what}", sure = 0.95f) { m -> Act.Tap(button(m["what"])) }
+        fixed(Act.Tap("like"), "(like|love|heart) (this|that|it|the) [video|post|photo|picture|reel|song|story|short|one]"); fixed(Act.Tap("subscribe"), "subscribe [to] [this|the|that] [channel]"); fixed(Act.Tap("follow"), "follow (him|her|them|this|that) [account|page|person]"); fixed(Act.Tap("share"), "share (this|that|it|the) [video|post|photo|picture|reel|song|page|one]"); fixed(Act.Tap("reply"), "reply [to (this|that|it)]"); fixed(Act.Tap("next"), "(press|tap|click) next")
+        fixed(Act.Swipe(Dir.DOWN), "(refresh|reload) [the|this] [page|screen|feed]")
         fixed(Act.Scroll(Dir.UP, true), "(scroll|go|jump|back) [all the way] [up] to [the] top [of the page]", "scroll all the way up", "top of [the] page"); fixed(Act.Scroll(Dir.DOWN, true), "(scroll|go|jump) [all the way] [down] to [the] (bottom|end) [of the page]", "scroll all the way down")
         fixed(Act.Scroll(Dir.DOWN), "(scroll|move|page|go) down [a bit|a little|more|again|further]", "(scroll|next page|keep scrolling|scroll more|down)"); fixed(Act.Scroll(Dir.UP), "(scroll|move|page|go) up [a bit|a little|more|again|further]", "scroll back up", "up"); fixed(Act.Swipe(Dir.LEFT), "(swipe|scroll|flick) [to] [the] left"); fixed(Act.Swipe(Dir.RIGHT), "(swipe|scroll|flick) [to] [the] right"); fixed(Act.Swipe(Dir.UP), "(swipe|flick) up", "(next (video|reel|short|post)|skip this (video|reel|short))"); fixed(Act.Swipe(Dir.DOWN), "(swipe|flick) down", "(previous|last) (video|reel|short|post)")
         rule("(type|write|enter|input|dictate) [in|out] [the (text|words|word)] {text}", sure = 0.96f, free = true) { m -> Act.Type(m.raw("text")) }
@@ -218,11 +255,18 @@ internal object Grammar {
 
         // ---- People ----------------------------------------------------------------------------------
         rule("(call|phone|ring|dial|call up|make a call to|make a phone call to|give a call to) {who} [on speaker|on (his|her|their) (mobile|cell|phone)]", "give {who} a (call|ring)", "(get|put) {who} on the phone", sure = 0.96f) { m -> when (val r = resolve(m["who"], Via.SMS, "", true)) { is Person -> Act.Call(r); else -> r as Act } }
+        rule("(whatsapp|whats app) (call|phone|ring) {who}", "(call|phone|ring|dial) {who} (on|over|via|with|through|using) (whatsapp|whats app)", "(make|start) a (whatsapp|whats app) call (to|with) {who}", sure = 0.99f) { m -> when (val r = resolve(m["who"], Via.WHATSAPP, "", true)) { is Person -> Act.Call(r, Via.WHATSAPP); else -> r as Act } }
+        rule("(video call|videocall|video chat with|video call with|face time|facetime) {who} [(on|over|via|with|through|using) (whatsapp|whats app)]", "(make|start) a [whatsapp] video call (to|with) {who}", "(call|ring) {who} (on|with|via|by) video", "whatsapp video call {who}", sure = 0.99f) { m -> when (val r = resolve(m["who"], Via.WHATSAPP, "", true, true)) { is Person -> Act.Call(r, Via.WHATSAPP, true); else -> r as Act } }
+        rule("(video call|videocall|make a video call|start a video call|video call someone)", sure = 0.95f) { Act.Ask("Who should I call?", Gap.PERSON, call = true, video = true) }
         rule("(call|phone|dial|make a [phone] call|call someone)", sure = 0.95f) { Act.Ask("Who should I call?", Gap.PERSON, call = true) }
-        rule("(whatsapp|send a whatsapp [message|text] to|send whatsapp [message] to|message on whatsapp|text on whatsapp) {rest}", sure = 0.99f, free = true) { m -> split(m.phrase("rest").let { p -> if (p.line.startsWith("a message to ")) p.part(3) else if (p.line.startsWith("message to ") || p.line.startsWith("a message ")) p.part(2) else p }, Via.WHATSAPP, 0.74f) ?: Act.Cannot("I can’t find that person in your contacts.") }
+        rule("(whatsapp|send a whatsapp [message|text] to|send whatsapp [message] to|message on whatsapp|text on whatsapp) {rest}", sure = 0.99f, free = true) { m -> split(m.phrase("rest").let { p -> if (p.word(0) in setOf("call", "phone", "ring", "video")) return@rule null; if (p.line.startsWith("a message to ")) p.part(3) else if (p.line.startsWith("message to ") || p.line.startsWith("a message ")) p.part(2) else p }, Via.WHATSAPP, 0.74f) ?: Act.Cannot("I can’t find that person in your contacts.").also { fit = 0.9f } }
         rule("(send|write) {rest} on whatsapp", sure = 0.988f, free = true) { m -> split(m.phrase("rest").let { p -> if (p.line.startsWith("a message to ")) p.part(3) else if (p.line.startsWith("message to ") || p.line.startsWith("a message ")) p.part(2) else p }, Via.WHATSAPP, 0.86f) }
         rule("(text|message|sms|send [a] [text] (message|text|sms) to|send [a] [text] (message|text) for|drop [a] (message|text) to|write [a] (message|text) to|write to|shoot a (message|text) to|send [a] text) {rest}", sure = 0.99f, free = true) { m -> split(m.phrase("rest"), Via.SMS, 0.74f) ?: m.phrase("rest").let { p -> fit = 0.9f; Act.Cannot("I can’t find “${p.word(0)}” in your contacts.") } }
         rule("(send|write) {text} to {who} on whatsapp", "(send|write) {text} to {who}", sure = 0.985f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.84f }?.let { send(m["who"], if (m["who"].isNotEmpty() && "on whatsapp" in m.whole) Via.WHATSAPP else Via.SMS, m.raw("text")) } }
+        rule("(send|write|drop|shoot) {who} [a|an] (whatsapp|whats app) [message|text] [saying that|saying|that says|to say|that] {text}", sure = 0.992f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second.coerceAtLeast(0.97f); send(m["who"], Via.WHATSAPP, m.raw("text")) } }
+        rule("(send|write|drop|shoot) {who} [a|an] [text|quick|short] (message|text|sms|note) [saying that|saying|that says|to say|that] {text}", sure = 0.991f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second.coerceAtLeast(0.97f); send(m["who"], Via.SMS, m.raw("text")) } }
+        rule("(send|write|drop|shoot) {who} [a|an] [text|quick|short] (message|text|sms|note)", sure = 0.99f) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second; send(m["who"], Via.SMS, "") } }
+        rule("(send|write|drop|shoot) {who} [a|an] (whatsapp|whats app) [message|text]", sure = 0.991f) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second; send(m["who"], Via.WHATSAPP, "") } }
         rule("(send|write) [a|an] [text|new] (message|text|sms)", "(text|message) (someone|somebody)", "(text|message)") { Act.Ask("Who is it for?", Gap.PERSON) }
         rule("(send|write) [a|an] (whatsapp|whatsapp message)") { Act.Ask("Who is it for?", Gap.PERSON, via = Via.WHATSAPP) }
         rule("(tell|let) {rest}", sure = 0.97f, free = true) { m -> val p = m.phrase("rest"); if (p.word(0) in setOf("me", "us", "a")) null else split(p.let { q -> val i = (1 until q.size).firstOrNull { q.word(it) == "know" }; if (i != null && i <= 3) Phrase((q.part(0, i).text + " " + q.part(i + 1).text)) else q }, Via.SMS, 0.86f)?.takeIf { it !is Act.Ask || it.gap == Gap.WHICH } }
@@ -230,8 +274,11 @@ internal object Grammar {
         rule("(send|write|compose) [an|a] [new] (email|mail|e-mail)") { Act.Mail(null, "", "") }
 
         // ---- Notes and lists -------------------------------------------------------------------------
-        fixed(Act.ListShow, "(whats on|what is on|show [me]|open|read [me]) [the|my] (list|shopping list|to do list|todo list|to-do list)", "(show [me]|read [me]|whats in) my notes", "my (list|notes)", "[the] (shopping|to do|todo|to-do) list"); fixed(Act.ListClear, "(clear|empty|delete|erase|wipe) [the|my|all] (list|shopping list|to do list|todo list|notes|my notes)")
-        rule("(add|put) {what} (to|on|onto|in) [the|my] [shopping|to do|todo|to-do|grocery] (list|notes)", "i need to buy {what}", "(remember to buy|we need) {what}", sure = 0.98f, free = true) { m -> Act.ListAdd(items(m.phrase("what"))) }
+        fixed(Act.ListShow, "(whats (on|in)|what is (on|in)|show [me]|open|read [me]|check) [the|my] (list|shopping list|to do list|todo list|to-do list)", "(show [me]|read [me]|whats in) my notes", "my (list|notes)", "[the] (shopping|to do|todo|to-do) list"); fixed(Act.ListClear, "(clear|empty|delete|erase|wipe) [the|my|all] (list|shopping list|to do list|todo list|notes|my notes)")
+        rule("(add|put) {what} (to|on|onto|in) [the|my] [shopping|to do|todo|to-do|grocery] (list|notes)", "i need to buy {what}", "(remember to buy|we need|we need to buy|buy|get some|(i|we) ran out of|were out of|im out of) {what}", sure = 0.98f, free = true) { m -> Act.ListAdd(items(m.phrase("what"))) }
+        rule("(remove|delete|take|cross|tick|scratch|strike|check) {what} (from|off|out of) [the|my] [shopping|to do|todo|to-do|grocery] (list|notes)", "(cross off|tick off|check off|cross out|scratch off) {what}", "(i (got|bought|have) the|we (got|have) the) {what}", sure = 0.985f, free = true) { m -> Act.ListCut(items(Phrase(m.raw("what").replace(Regex("^(the|off|out) ", RegexOption.IGNORE_CASE), "").replace(Regex(" off$", RegexOption.IGNORE_CASE), "")))) }
+        rule("(take|make|write|add|start|create) [a|an] [new|quick] note", "(new note|write something down|note something)", sure = 1f) { Act.Ask("What should I write down?", Gap.NOTE) }
+        rule("(make|start|create|write) [a|my|the] [new] [shopping|to do|todo|to-do|grocery] list", "new list", "add something to (my|the) list", sure = 1f) { Act.Ask("What goes on it?", Gap.LIST) }
         rule("(take a note|make a note|note|note down|note to self|write down|write this down|jot down|remember) [that|to|saying|of] {what}", sure = 0.95f, free = true) { m -> Act.Note(tidy(m.raw("what"))) }
 
         // ---- Numbers and chance ----------------------------------------------------------------------
@@ -246,6 +293,12 @@ internal object Grammar {
         rule("(convert|how many) {sum}") { m -> (Sums.convert("how many ${m["sum"]}") ?: Sums.convert(m["sum"]))?.let { Act.Say(it, "THINK") } }
 
         // ---- Finding and going -----------------------------------------------------------------------
+        rule("(call|get|order|book|find) [me|us] [a|an] (taxi|cab|uber|ride|rickshaw|lyft|careem|bolt|ola|indrive)", "i need [a|an] (taxi|cab|ride|uber|rickshaw)", sure = 0.99f) { m ->
+            val named = listOf("uber", "careem", "lyft", "bolt", "ola", "indrive", "yango", "grab", "gojek", "rapido", "didi", "cabify", "freenow"); val said = named.firstOrNull { it in m.whole.split(' ') }
+            (listOfNotNull(said) + named).firstNotNullOfOrNull { n -> book.apps.firstOrNull { it.label.lowercase().startsWith(n) } }?.let { Act.Open(it) } ?: Act.Go("taxi", true)
+        }
+        fixed(Act.Go(""), "(where am i|wheres here|what is this place|whats my location|what is my location|show [me] (my|our) location [on (the|a) map]|where are we|which street is this)")
+        rule("translate {text} (to|into|in) {lang}", "(how do you|how do i|how would you|how to) say {text} in {lang}", "(whats|what is) {text} in {lang}", "(whats|what is) the {lang} [word|words] for {text}", sure = 0.99f, free = true) { m -> LANGUAGES.firstOrNull { it == m["lang"].removeSuffix(" language") }?.let { Act.Search("translate ${clean(m.raw("text"))} to ${it.replaceFirstChar(Char::uppercase)}", Where.WEB) } }
         rule("(navigate|directions|take me|drive|drive me|get directions|route|bring me|show me the way|how do i get|find a route) [to|for] {place}", sure = 0.98f, free = true) { m -> Act.Go(clean(m.raw("place"))) }
         rule("(find|show me|search for|look for|where is|wheres|where are) [the|a|an|some|me] [nearest|closest] {place} (near me|nearby|around here|close by|near here)", "(wheres|where is|find|show me) [the|a] (nearest|closest) {place}", sure = 0.99f, free = true) { m -> Act.Go(clean(m.raw("place")), true) }
         rule("(wheres|where is|show me|find) {place} on [the|a] [google] map[s]", "(wheres|where is|find|show me) {place} on [the|google] (map|maps)", sure = 0.98f, free = true) { m -> Act.Search(clean(m.raw("place")), Where.MAPS) }
@@ -260,14 +313,28 @@ internal object Grammar {
 
         // ---- Apps ------------------------------------------------------------------------------------
         fixed(Act.Panel(Sheet.SETTINGS), "(open|show|go to|launch) [the|my|phone] settings", "settings", sure = 1f)
-        rule("(open|launch|start|run|open up|go to|show me|show|take me to|bring up|pull up|fire up) {app}", sure = 1f) { m -> app(m["app"], book)?.takeIf { it.second > 0.72f }?.let { fit = it.second; Act.Open(it.first) } }
+        rule("(open|launch|start|run|open up|go to|show me|show|take me to|bring up|pull up|fire up|i want to (see|open|use)|i wanna (see|open|use)|let me (see|use)|switch to|check) {app}", sure = 1f) { m -> app(m["app"], book)?.takeIf { it.second > 0.72f }?.let { fit = it.second; Act.Open(it.first) } }
         rule("{app}", sure = 0.90f) { m -> app(m["app"], book)?.takeIf { it.second > 0.9f }?.let { fit = it.second; Act.Open(it.first) } }
-        rule("(open|launch) {app}", sure = 0.76f) { m -> Act.Cannot("I can’t find an app called “${m.raw("app")}”.") }
+        rule("(open|launch) {app}", sure = 0.76f) { m -> Act.Cannot("I can’t find an app called “${tidy(m.raw("app").removePrefix("the ").removeSuffix(" app"))}”.") }
 
         rule("(search|google|look up|search for|search the web for|search google for|find|look for|google for) {what}", sure = 0.90f, free = true) { m -> Act.Search(clean(m.raw("what")), Where.WEB) }
         rule("(what|whats|who|whos|when|where|wheres|why|how|is|are|does|do|did|can|which|will|should|whose|was|were) {rest}", sure = 0.70f, free = true) { m -> Act.Search("", Where.WEB) }
-        rule("(weather|whats the weather [like]|hows the weather|weather (today|tomorrow|forecast)|will it rain [today|tomorrow]|is it going to rain [today|tomorrow]|whats the temperature [outside]|do i need an umbrella [today|tomorrow])") { Act.Search("weather", Where.WEB) }
+        val day = "[today|tonight|tomorrow|now|outside|this (week|weekend|evening|morning|afternoon)|on (monday|tuesday|wednesday|thursday|friday|saturday|sunday)]"
+        fun Context.weather(place: String, said: String): Act {
+            val when2 = Regex("today|tonight|tomorrow|this (?:week|weekend|evening|morning|afternoon)|on \\w+day").find(said)?.value.orEmpty()
+            if (place.isEmpty() && when2.isEmpty() || place.isEmpty() && when2 == "today") book.apps.firstOrNull { it.label.equals("weather", true) }?.let { return Act.Open(it) }
+            return Act.Search(listOf("weather", if (place.isEmpty()) "" else "in ${tidy(place)}", when2).filter { it.isNotEmpty() }.joinToString(" "), Where.WEB)
+        }
+        val sky = "(weather|weather forecast|forecast|temperature)"
+        rule("[(whats|what is|hows|how is|show [me]|check|tell me|get [me]|give me) [the]] $sky [like|going to be|going to be like] $day", "(whats|what is|hows|how is) [the] $sky (like|going to be [like]) $day", "(will it|is it going to|does it look like) (rain|snow|be (hot|cold|sunny|warm|windy)) $day", "is it (raining|snowing|hot|cold|sunny|warm|windy|cloudy) $day", "how (hot|cold|warm) is it $day", "do i need (an umbrella|a coat|a jacket|a hat) $day") { m -> weather("", m.whole) }
+        rule("[(whats|what is|hows|how is|show [me]|check|tell me|get [me]|give me) [the]] $sky [like|going to be|going to be like] $day (in|at|for|of) {place}", "(will it|is it going to) (rain|snow|be (hot|cold|sunny|warm|windy)) $day in {place}", "(is it (raining|snowing|hot|cold|sunny|warm|windy|cloudy)|how (hot|cold|warm) is it) $day in {place}", sure = 0.995f) { m -> weather(m["place"].replace(Regex(" (today|tomorrow|tonight|now|right now)$"), ""), m.whole) }
+        fixed(Act.Search("latest news", Where.WEB), "[show [me]|whats|what is|read [me]|tell me|check|get [me]|any|open] [the|todays] (news|latest news|headlines) [today|please]", "(whats new|whats happening) [today|in the world|around the world]", sure = 0.96f)
+        rule("[whats|what is|show me|check|tell me|hows] [the] {rest} (score|scores|price|prices|rate|rates|result|results|news|recipe|lyrics|meaning|schedule|forecast|definition) [today|now|tomorrow|yesterday]", "order [me|us] {rest}", sure = 0.86f, free = true) { m -> Act.Search(clean(m.whole.removePrefix("whats the ").removePrefix("what is the ").removePrefix("show me the ").removePrefix("tell me the ").removePrefix("check the ")), Where.WEB) }
+        // Loose ends of a conversation.
+        fixed(Act.Say("Alright!", "NOD"), "(yes|yeah|yep|yup|ok|okay|sure|alright|cool|fine|got it)", sure = 0.8f); fixed(Act.Say("Okay, okay.", "NOD"), "(no|nope|nah|no thanks|no thank you|not now)", sure = 0.8f)
     }
+
+    private val LANGUAGES = setOf("english", "spanish", "french", "german", "italian", "portuguese", "dutch", "russian", "ukrainian", "polish", "turkish", "arabic", "persian", "farsi", "hindi", "urdu", "punjabi", "bengali", "bangla", "tamil", "telugu", "marathi", "gujarati", "malayalam", "kannada", "pashto", "sindhi", "nepali", "sinhala", "japanese", "korean", "chinese", "mandarin", "cantonese", "thai", "vietnamese", "indonesian", "malay", "filipino", "tagalog", "greek", "hebrew", "swedish", "norwegian", "danish", "finnish", "czech", "slovak", "hungarian", "romanian", "bulgarian", "serbian", "croatian", "swahili", "somali", "amharic", "hausa", "yoruba", "igbo", "zulu", "afrikaans", "latin", "irish", "welsh", "icelandic", "albanian", "armenian", "georgian", "kazakh", "uzbek", "azerbaijani", "mongolian", "burmese", "khmer", "lao")
 
     // ---- Helpers for the rules -----------------------------------------------------------------------
 
@@ -284,6 +351,9 @@ internal object Grammar {
         val s = slot(said) ?: return null
         return Act.Wear(s, all.filter { it.first == s && it.second != "OWN" && it.second != "NONE" }.random().second)
     }
+
+    /** Splits "a|b (c|d)|e" at the outer bars only. */
+    private fun top(s: String): List<String> { val out = ArrayList<String>(); var d = 0; var at = 0; for (i in s.indices) when (s[i]) { '(', '[' -> d++; ')', ']' -> d--; '|' -> if (d == 0) { out += s.substring(at, i); at = i + 1 } }; out += s.substring(at); return out }
 
     private fun choose(what: String, cut: Regex): Act? { val o = what.split(cut).map { it.trim() }.filter { it.isNotEmpty() }; return if (o.size < 2) null else Act.Say("*${tidy(o.random())}!*", "MAGIC") }
 

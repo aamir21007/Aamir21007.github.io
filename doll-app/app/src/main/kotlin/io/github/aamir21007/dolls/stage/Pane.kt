@@ -2,6 +2,8 @@ package io.github.aamir21007.dolls.stage
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -35,6 +37,15 @@ fun floating(w: Int, h: Int, touch: Boolean = true) = WindowManager.LayoutParams
 }
 
 /**
+ * A doll's window is tiny and its picture changes all the time. Painting it directly costs less than waking up the
+ * graphics chip for every step, and Android decides about that by looking at the app a view belongs to.
+ */
+private class Unhurried(base: Context) : ContextWrapper(base) {
+    private val info = ApplicationInfo(base.applicationInfo).apply { flags = flags and ApplicationInfo.FLAG_HARDWARE_ACCELERATED.inv() }
+    override fun getApplicationInfo() = info
+}
+
+/**
  * One doll's place on the real screen. It normally sits in a window hardly bigger than itself, so the app below
  * stays usable; a wider window takes over for a moment when a balloon or a cartwheel needs the room.
  */
@@ -43,9 +54,10 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
     /** What fingers can do to a doll. */
     interface Fingers { fun tap(p: Pane); fun doubleTap(p: Pane); fun hold(p: Pane); fun letGo(p: Pane); fun grab(p: Pane, rawX: Float, rawY: Float); fun drag(p: Pane, rawX: Float, rawY: Float); fun drop(p: Pane) }
 
-    private inner class Frame(val cutX: Int, val cutY: Int, val w: Int, val h: Int) : View(context) {
+    private val calm = Unhurried(context)
+    private inner class Frame(val cutX: Int, val cutY: Int, val w: Int, val h: Int) : View(calm) {
         val bitmap: Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val params = floating(w * scale, h * scale); private val from = Rect(0, 0, w, h); private val to = Rect()
+        val params = floating(w * scale, h * scale).apply { flags = flags and WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED.inv() }; private val from = Rect(0, 0, w, h); private val to = Rect()
         var attached = false; private var settled = 0
         private val plain = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }

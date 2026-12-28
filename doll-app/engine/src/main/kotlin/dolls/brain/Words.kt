@@ -42,7 +42,7 @@ class Phrase private constructor(private val heard: List<String>, private val pl
             "hey", "hi", "hello", "ok", "okay", "yo", "um", "uh", "so", "please", "now", "well", "just", "then", "and", "also", "kindly", "quickly", "alright",
             "can you please", "could you please", "can you", "could you", "would you", "will you", "can i", "i want you to", "i want to", "i would like to", "id like to", "i need you to", "i need to", "lets", "let us", "go ahead and", "you should", "you can", "try to",
         ).sortedByDescending { it.length }
-        private val TAIL = listOf("please", "for me", "thanks", "thank you", "right now", "now", "ok", "okay", "real quick", "quickly", "will you", "would you", "can you", "buddy").sortedByDescending { it.length }
+        private val TAIL = listOf("a bit", "a little", "a little bit", "a bit more", "a little more", "a tad", "slightly", "some more", "a lot", "please", "for me", "thanks", "thank you", "right now", "now", "ok", "okay", "real quick", "quickly", "will you", "would you", "can you", "buddy").sortedByDescending { it.length }
 
         private fun split(raw: String) = raw.replace('’', '\'').replace("×", " x ").replace("÷", " divided by ").replace(Regex("(?<=\\d)\\s*\\+\\s*(?=\\d)"), " plus ")
             .replace(Regex("(?<=\\d)\\s*[*]\\s*(?=\\d)"), " times ").replace(Regex("(?<=[0-9])\\s+[-−]\\s+(?=[0-9])"), " minus ").replace(Regex("(?<=[0-9])\\s+/\\s+(?=[0-9])"), " divided by ")

@@ -78,21 +78,26 @@ class Brain(var book: Book = Book()) {
         fun plan(a: Act) = Plan(listOf(a), 1f, raw)
         return when (ask.gap) {
             Gap.BODY -> plan(Act.Send(ask.people[0], Grammar.tidy(raw), ask.via))
-            Gap.PERSON -> read(if (ask.call) "call $raw" else if (ask.via == Via.WHATSAPP) "whatsapp $raw" else "text $raw", now, 3)?.takeIf { it.steps[0] !is Act.Cannot || (fresh?.score ?: 0f) < 0.9f }
+            Gap.PERSON -> read(if (ask.call) (if (ask.video) "video call $raw" else "call $raw") else if (ask.via == Via.WHATSAPP) "whatsapp $raw" else "text $raw", now, 3)?.takeIf { it.steps[0] !is Act.Cannot || (fresh?.score ?: 0f) < 0.9f }
             Gap.WHICH -> {
                 val n = Numbers.all(p.line.removePrefix("the ").removePrefix("number "))?.toInt() ?: ORDER.indexOfFirst { it == p.line.removePrefix("the ").removeSuffix(" one") }.let { it + 1 }
                 val pick = ask.people.getOrNull(n - 1) ?: Like.best(p.line, ask.people) { "${it.name} ${it.kind}" }?.takeIf { it.second > 0.6f }?.first ?: ask.options.indexOfFirst { Like.score(p.line, it) > 0.7f }.let { ask.people.getOrNull(it) } ?: return null
-                plan(if (ask.call) Act.Call(pick) else if (ask.body.isBlank()) Act.Ask("What should I tell ${pick.name}?", Gap.BODY, people = listOf(pick), via = ask.via) else Act.Send(pick, Grammar.tidy(ask.body), ask.via))
+                plan(if (ask.call) Act.Call(pick, ask.via, ask.video) else if (ask.body.isBlank()) Act.Ask("What should I tell ${pick.name}?", Gap.BODY, people = listOf(pick), via = ask.via) else Act.Send(pick, Grammar.tidy(ask.body), ask.via))
             }
             Gap.TIMER -> Times.span(p.trimmed().withoutTail().line.removePrefix("for "))?.let { plan(Act.Timer(it, "")) }
             Gap.ALARM -> Grammar.alarm(p.trimmed().withoutTail().line, now, true)?.let { plan(it) }
             Gap.REMIND_WHAT -> if (fresh != null && fresh.score > 0.97f) null else if (ask.body.isBlank()) read("remind me to $raw", now, 3) else Times.moment(ask.body, now)?.let { plan(Act.Remind(it.at, Grammar.tidy(raw), it.days)) }
+            Gap.NOTE -> plan(Act.Note(Grammar.tidy(raw)))
+            Gap.LIST -> read("add $raw to my list", now, 3)
+            Gap.HAND -> HANDS.entries.firstOrNull { (_, w) -> w.any { it in p.line.split(' ') } }?.let { plan(Act.Duel(it.key)) }
             Gap.REMIND_WHEN -> Times.moment(p.trimmed().withoutTail().line, now)?.let { plan(Act.Remind(it.at, ask.body, it.days)) }
         }
     }
 
     companion object {
         private val JOINS = listOf("and then", "after that", "then", "and also", "and")
+        /** Also what a recogniser makes of them. */
+        private val HANDS = mapOf("Rock" to listOf("rock", "rocks", "stone", "rok", "fist"), "Paper" to listOf("paper", "papers", "pepper"), "Scissors" to listOf("scissors", "scissor", "caesars", "sizzers"))
         private val ORDER = listOf("first", "second", "third", "fourth", "fifth", "sixth")
     }
 }

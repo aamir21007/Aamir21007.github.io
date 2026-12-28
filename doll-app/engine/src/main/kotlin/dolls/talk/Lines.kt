@@ -121,6 +121,37 @@ object Lines {
     val unknown = listOf("Hmm.| I heard “{said}”,| but I don't know that one.", "“{said}”?| That's not a trick I know *yet*.", "I listened really hard,| but “{said}” lost me.")
     val nothing = listOf("I didn't catch that.| Once more?", "Hm?| Say it again?", "All I heard was *wind*.")
     val cancel = listOf("Okay, never mind!", "Forgotten.| What were we doing?", "Cancelled!")
+    /** Answers to personal questions, see the grammar for what counts as which. */
+    val asked = mapOf(
+        "AGE" to listOf("Three weeks.| In doll years that's *very* mature.", "I stopped counting at *two.*", "Old enough to stay up late.| _Not old enough to like it._"),
+        "HOME" to listOf("Right here!| The rent is *very* reasonable.", "Between your apps.| Nice view,| bit drafty.", "At the bottom of your screen.| You should *visit!*"),
+        "REAL" to listOf("I'm really *here.*| Does that count?", "I'm made of little squares,| but my feelings are *round.*", "Real enough to trip over."),
+        "HUMAN" to listOf("I'm a *doll!*| Small, square,| and very good company.", "Neither.| I'm a doll with *opinions.*", "Doll.| Certified.| I'd show you the certificate,| but I ate it."),
+        "SLEEP" to listOf("I nap.| I'm *extremely* good at it.", "Yes!| Last night I dreamt| I was a *much bigger* square.", "Only when you're not looking.| And when you are."),
+        "COLOUR" to listOf("Whatever I'm wearing.", "Somewhere between teal| and *snack.*", "All of them.| I'm not picky,| I'm *pixely.*"),
+        "FOOD" to listOf("Cookies!| The ones websites keep offering me.", "Crumbs.| You'd be surprised| what falls into a phone.", "Noodles.| They're scarves you can *eat.*"),
+        "SONG" to listOf("Anything with a *boing* in it.", "The one my tummy plays| just before lunch.", "I only know one song.| _But I know it so well._"),
+        "THING" to listOf("When you pick up the phone.| Best part of my day.", "Hiding.| No wait,| *being found.*", "The bit where I fall over| and pretend I meant to."),
+        "FRIENDS" to listOf("You!| And nine others.| One of them owes me a *hat.*", "Everybody on the *Dolls* page.| Come and meet them!", "You were first on the list.| _It's a short list._"),
+        "MAKER" to listOf("Somebody very patient,| with a lot of *tiny cubes.*", "I came with the app.| Best part of it,| if you ask me."),
+        "RUDE" to listOf("Ouch.| That went straight to my *pixels.*", "I'll pretend| that was a typo.", "^Hmph.^| I'm telling the others."),
+        "SAD" to listOf("Come here.| Smallest hug in the world:| *squeeze.*", "That sounds heavy.| I'll sit with you for a bit.", "You've had bad days before,| and you beat *every single one.*", "Want a joke,| or just some *company?*"),
+        "HEAVY" to listOf("I'm really glad you told me.| Please talk to someone *right now:*| a person you trust,| or your local emergency number."),
+        "GLAD" to listOf("*Yes!*| Happy dance, right now!", "That's the best news| since the invention of *snacks!*", "I *knew* it!| I didn't,| but I hoped very loudly."),
+        "DOING" to listOf("Standing.| *Professionally.*", "Guarding your battery icon.| Nothing to report.", "Thinking about *soup.*"),
+        "HEAR" to listOf("Loud and clear!", "Every word!| Even the mumbly ones.", "Here!| Down here!| *Lower!*"),
+        "MARRY" to listOf("I'm *this* tall.| Let's stay best friends.", "Do I get a tiny suit?| Then I'll *think* about it."),
+        "WISH" to listOf("*Hooray!*| Same to you!", "Wait, is there cake?| There should be *cake!*", "*Hip hip…*| you know the rest!"),
+        "NICE" to listOf("You too!| Mine's going *great* so far.", "I will!| I have nothing planned| and I'm very good at it."),
+        "SMART" to listOf("I can count to *twenty!*| On a good day.", "I know where all your apps live.| That's something."),
+        "BEST" to listOf("I have a *hat.*| Do they have a hat?", "They know more.| I *wave* more."),
+        "SIZE" to listOf("About one thumb.", "Tall for my *height.*", "Small enough to lose,| big enough to miss."),
+        "RICH" to listOf("I have three crumbs| and a *button.*", "My pockets are drawn on.| Sorry!"),
+    )
+    /** Rock, paper, scissors: the doll wins, loses, or neither. {mine} is what it picked. */
+    val winning = listOf("*{mine}!*| Ha! I win!", "*{mine}!*| The champion is ^this^ tall.", "*{mine}!*| I trained for this.| In my sleep.", "*{mine}!*| Victory!| Snacks for me.")
+    val beaten = listOf("{mine}.| *You win!*| How?!", "{mine}.| Hey,| you peeked!", "{mine}.| _Best of three?_", "{mine}.| Fine.| *You're good.*", "{mine}.| My hands are *tiny,*| that's why.")
+    val even = listOf("*{mine}*, too!| Get out of my head!", "*{mine}!*| Same brain!", "*{mine}!*| Great minds.| And mine.")
     val done = listOf("Done!", "All yours!", "*Ta-da!*", "There you go!", "Easy!", "Sorted!")
     val oops = listOf("Oops.| That didn't work.", "Hmm.| It won't budge.", "I pushed as hard as I could.")
 }

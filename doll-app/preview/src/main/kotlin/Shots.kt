@@ -62,6 +62,20 @@ fun main(args: Array<String>) {
             }
         }
     }
+    if (on("bubbles2")) shot("$out/bubbles2.png", 1500, 1300, 2.5f, 130) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF8FB8A0)).padding(12.dp), Arrangement.spacedBy(10.dp)) {
+            for (dark in listOf(false, true)) {
+                @Composable fun one(sp: Speech, tail: Float = 0.5f) { val b = remember { BubbleState().also { it.dark = dark; it.speech = sp; it.tail = tail } }; SpeechBubble(b, true, {}) {} }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                    one(Speech.Watch("") { w -> if (w.going) listOf(Chip("Stop", true) { w.stop() }) else emptyList() }); one(Speech.Watch("Pasta", System.currentTimeMillis() + 252_000) { listOf(Chip("Stop it") {}, Chip("Fine", true) {}) })
+                    one(Speech.Line("*Rock, paper or scissors?*", listOf(Chip("Rock") {}, Chip("Paper") {}, Chip("Scissors") {}, Chip("Never mind") {})))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                    one(Speech.Line(dolls.talk.Lines.beaten[1].replace("{mine}", "Paper") + "| _You 2, me 1._", listOf(Chip("Again", true) {}, Chip("Enough") {}))); one(Speech.Line(dolls.talk.Lines.asked.getValue("HEAVY")[0], listOf(Chip("Find someone to talk to", true) {}, Chip("Okay") {})))
+                }
+            }
+        }
+    }
     if (on("glyphs")) shot("$out/glyphs.png", 1200, 700, 2f, 2) { CompositionLocalProvider(LocalTones provides Tones(0f)) { @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.fillMaxSize().background(Color(0xFFEAF1EA)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { for (n in Glyphs.all.keys) { Glyph(n, 48.dp); Badge(n, Color(0xFF3E8E66)) } } } }
     fun app(name: String, dark: Boolean, st: Store, frames: Int = 70, w: Int = 1080, h: Int = 2340, tap: Offset? = null, wheel: Float = 0f, letters: Float = 1f, setup: (Way, Pretend) -> Unit = { _, _ -> }) {
         if (!on(name)) return; val o = Pretend(st).also { it.access = Access(true, true, true, true, true, true, true, true, true, true) }; val way = Way().also { it.star = st.lead }; setup(way, o); st.mode = if (dark) Mode.NIGHT else Mode.DAY

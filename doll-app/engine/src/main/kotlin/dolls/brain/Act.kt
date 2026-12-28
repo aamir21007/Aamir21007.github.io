@@ -27,6 +27,8 @@ enum class Sheet(val label: String) { WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DAT
 enum class Key { PLAY, PAUSE, NEXT, PREVIOUS, STOP }
 enum class Press { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK, SHOT, LOCK, POWER, SPLIT, ENTER, CLOSE, NUMBERS, NUMBERS_OFF, READ }
 enum class Fact { TIME, DATE, BATTERY, STORAGE, JOKE, FACT, THOUGHT, HELLO, THANKS, WHO, HOW, LOVE, BYE, MORNING, NIGHT, PRAISE, SORRY }
+/** Things that are waiting to go off. */
+enum class Due(val label: String) { TIMER("timer"), REMINDER("reminder"), ALARM("alarm") }
 enum class Level { SET, UP, DOWN, MAX, MIN, MUTE, UNMUTE }
 
 /** One thing to do. */
@@ -39,19 +41,30 @@ sealed interface Act {
     data class Go(val place: String, val near: Boolean = false) : Act
     data class Play(val what: String, val app: App? = null) : Act
     data class Media(val key: Key) : Act
-    data class Call(val who: Person) : Act { override val careful get() = true }
+    data class Call(val who: Person, val via: Via = Via.SMS, val video: Boolean = false) : Act { override val careful get() = true }
     data class Send(val who: Person, val body: String, val via: Via) : Act { override val careful get() = true }
     data class Mail(val who: Person?, val subject: String, val body: String) : Act
     data class Alarm(val hour: Int, val minute: Int, val days: Set<DayOfWeek>, val label: String) : Act
     data class Timer(val seconds: Int, val label: String) : Act
     data class Remind(val at: LocalDateTime, val what: String, val days: Set<DayOfWeek>, val everySeconds: Int = 0) : Act
     data class Event(val title: String, val at: LocalDateTime?) : Act
+    /** Calls off the last timer, reminder or alarm, or [all] of them. */
+    data class Unset(val what: Due, val all: Boolean = false) : Act
+    /** What is running or planned. */
+    data class Left(val what: Due) : Act
+    data class Stopwatch(val on: Boolean) : Act
     data class Torch(val on: Boolean?) : Act
     data class Volume(val level: Level, val percent: Int = 0) : Act
     data class Bright(val level: Level, val percent: Int = 0) : Act
     /** 0 = silent, 1 = vibrate, 2 = ring. */
     data class Ringer(val mode: Int) : Act
     data class Quiet(val on: Boolean) : Act
+    /** Lets the screen turn with the phone. */
+    data class Turn(val on: Boolean) : Act
+    /** The size of all writing on the phone. */
+    data class Letters(val level: Level) : Act
+    /** An app's page in the phone's settings, where it can be removed. */
+    data class About(val app: App) : Act
     data class Panel(val sheet: Sheet, val on: Boolean? = null) : Act
     data class Shoot(val kind: String) : Act
     data class Hand(val press: Press) : Act
@@ -62,9 +75,12 @@ sealed interface Act {
     data class Swipe(val dir: Dir) : Act
     data class Note(val text: String) : Act
     data class ListAdd(val items: List<String>) : Act
+    data class ListCut(val items: List<String>) : Act
     data object ListShow : Act
     data object ListClear : Act
     data class Tell(val fact: Fact) : Act
+    /** A personal question; the doll answers for itself, see [dolls.talk.Lines.asked]. */
+    data class Chat(val about: String) : Act
     /** The answer is already known; just say it. */
     data class Say(val text: String, val clip: String = "") : Act
     data class Count(val from: Int) : Act
@@ -74,14 +90,18 @@ sealed interface Act {
     data class Doll(val id: String, val on: Boolean) : Act
     data class AllDolls(val on: Boolean) : Act
     data class Nap(val on: Boolean) : Act
-    data object Hide : Act
+    data class Hide(val minutes: Int = 10) : Act
+    /** Makes a noise until it is found. */
+    data object Ring : Act
+    /** Rock, paper, scissors: the person's choice. */
+    data class Duel(val hand: String) : Act
     data class Silent(val on: Boolean) : Act
     data class Theme(val dark: Boolean?) : Act
     /** Dress up: "hat", "glasses", "neck" or "back", and the item's name. */
     data class Wear(val slot: String, val item: String) : Act
     data class Wait(val seconds: Int) : Act
     /** Another doll-side question before anything can happen. */
-    data class Ask(val question: String, val gap: Gap, val options: List<String> = emptyList(), val people: List<Person> = emptyList(), val via: Via = Via.SMS, val body: String = "", val call: Boolean = false) : Act
+    data class Ask(val question: String, val gap: Gap, val options: List<String> = emptyList(), val people: List<Person> = emptyList(), val via: Via = Via.SMS, val body: String = "", val call: Boolean = false, val video: Boolean = false) : Act
     data object Again : Act
     data object Cancel : Act
     data object Help : Act
@@ -90,7 +110,7 @@ sealed interface Act {
 }
 
 /** What a question is waiting for. */
-enum class Gap { PERSON, BODY, WHICH, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM }
+enum class Gap { PERSON, BODY, WHICH, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST }
 
 /** What a phrase came to mean. */
 class Plan(val steps: List<Act>, val score: Float, val heard: String)
