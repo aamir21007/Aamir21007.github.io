@@ -11,6 +11,7 @@ fun main(args: Array<String>) {
         "cast" -> cast(args.getOrElse(1) { "out/cast.png" })
         "clips" -> clips(args[1], args[2], args.drop(3))
         "wear" -> wear(args[1])
+        "scene" -> scene(args[1])
         "hear" -> hear(args[1])
         "icons" -> icons(args[1], args[2])
         "life" -> life(args[1], args[2], args[3].toLong(), args[4])
@@ -133,4 +134,21 @@ fun life(path: String, who: String, seed: Long, until: String) {
         g.color = Color(0x22302E); g.drawString("${c.state} ${c.puppet.clip}", i * sw + 4, 12)
     }
     save(img, path); println("$who found $until after ${n / 60}s")
+}
+
+/** The landscape at each place and at several hours. */
+fun scene(path: String) {
+    val w = 216; val h = 480; val m = dolls.scene.Meadow(w, h); val hours = floatArrayOf(10f, 6.2f, 18.4f, 22f)
+    val img = BufferedImage((w + 6) * 8, (h + 6) * 2, BufferedImage.TYPE_INT_ARGB); val g = img.createGraphics()
+    var t0 = System.nanoTime(); repeat(100) { m.draw(dolls.scene.Light.at(12f + it * 0.001f), it * 0.1f) }; println("frame ${(System.nanoTime() - t0) / 1e8} ms")
+    for (k in 0 until 16) {
+        val row = k / 8; val col = k % 8
+        if (row == 0) { m.camera = (col % 4).toFloat(); m.draw(dolls.scene.Light.at(if (col < 4) 10f else 22f), 40f) } else { m.camera = if (col < 4) 0f else 1.5f; m.draw(dolls.scene.Light.at(hours[col % 4]), 60f) }
+        val b = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB); b.setRGB(0, 0, w, h, m.argb, 0, w); g.drawImage(b, col * (w + 6), row * (h + 6), null)
+    }
+    save(img, path)
+    // A closer look at each place.
+    val big = BufferedImage(w * 4 * 2, 250 * 2, BufferedImage.TYPE_INT_ARGB); val gg = big.createGraphics()
+    for (k in 0 until 4) { m.camera = k.toFloat(); m.draw(dolls.scene.Light.at(if (k == 3) 19.7f else 11f), 60f); val b = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB); b.setRGB(0, 0, w, h, m.argb, 0, w); gg.drawImage(b, k * w * 2, 0, k * w * 2 + w * 2, 500, 0, 150, w, 400, null) }
+    save(big, path.replace(".png", "-near.png"))
 }

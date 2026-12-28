@@ -162,4 +162,21 @@ class BrainTest {
         val t = System.nanoTime(); repeat(10) { b.understand(listOf("text sam I'm on my way and then open maps", "text them I am on my way", "tell sam on my way"), now) }
         val ms = (System.nanoTime() - t) / 10e6; println("understand: %.1f ms".format(ms)); assertTrue(ms < 400, "$ms ms")
     }
+
+    @Test fun `every example shown in the app is understood`() {
+        val wrong = ArrayList<String>()
+        for (g in Examples.subjects) for (s in g.says) {
+            val p = brain().understand(listOf(s), now); val a = p?.steps
+            val fine = a != null && p.score >= 0.85f && a.none { it is Act.Cannot || it is Act.Ask }
+            // Only the first group may call or write to somebody.
+            if (!fine || g !== Examples.subjects[0] && a!!.any { it.careful }) wrong += "“$s” → $a (${p?.score})"
+        }
+        for (s in Examples.ideas) { val p = brain().understand(listOf(s), now); if (p == null || p.score < 0.85f || p.steps.any { it.careful || it is Act.Cannot || it is Act.Ask }) wrong += "idea “$s” → ${p?.steps}" }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    @Test fun `calendar entries with the day at the end`() = check(
+        "Put dentist in my calendar for Friday at 3" to Act.Event("Dentist", LocalDateTime.of(2026, 3, 13, 15, 0)), "add lunch with Sam to my calendar tomorrow at noon" to Act.Event("Lunch with Sam", LocalDateTime.of(2026, 3, 12, 12, 0)),
+        "how full is my battery" to Act.Tell(Fact.BATTERY),
+    )
 }

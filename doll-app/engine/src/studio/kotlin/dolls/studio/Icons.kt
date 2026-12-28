@@ -5,7 +5,6 @@ import dolls.core.Hue
 import java.awt.Color
 import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
-import kotlin.math.sqrt
 
 /** One home-screen icon: who is on it, how it looks at you, and the light behind it. */
 class IconArt(val id: String, val doll: String, val top: Int, val low: Int, val eyes: Eyes, val mouth: Mouth, val turn: Float = 0f, val tilt: Float = 0f, val dx: Float = 0f, val dy: Float = 0f, val look: Look = Look(), val brows: Brows = Brows.NONE)
@@ -24,26 +23,8 @@ val ICONS = listOf(
     IconArt("night", "pom", 0x2C5563, 0x12303C, Eyes.SHUT, Mouth.SMILE, turn = 0.12f, tilt = 0.12f, dy = -4f, look = Look(hat = Hat.NIGHTCAP)),
 )
 
-const val ICON = 62
-
-private fun back(top: Int, low: Int): IntArray = IntArray(ICON * ICON) { i ->
-    val x = i % ICON; val y = i / ICON
-    // Light pooled behind the head, in clean dithered steps.
-    val d = sqrt((x - 30.5f) * (x - 30.5f) + (y - 25f) * (y - 25f)) / 40f
-    val bayer = floatArrayOf(0f, 8f, 2f, 10f, 12f, 4f, 14f, 6f, 3f, 11f, 1f, 9f, 15f, 7f, 13f, 5f)[(y and 3) * 4 + (x and 3)] / 16f - 0.5f
-    val k = (kotlin.math.floor((d * 5f + bayer * 0.55f).coerceIn(0f, 4.99f)) / 4f)
-    Hue.mix(top or OPQ, low or OPQ, k)
-}
-
-private fun front(a: IconArt): Canvas {
-    val m = Cast.byId(a.doll); val c = Canvas(ICON, ICON, ICON / 2 + a.dx.toInt(), 0)
-    val p = DollPainter(m, a.look)
-    // Head centred, shoulders running out of the bottom.
-    val mid = m.frame.headY + m.skull.b * (if (a.doll == "pom") 0.42f else 0.62f)
-    c.oy = (33 + mid + a.dy).toInt()
-    c.clear(); p.draw(c, Pose().apply { turn = a.turn; tilt = a.tilt; lift = 0f }, Mood(eyes = a.eyes, mouth = a.mouth, brows = a.brows))
-    return c
-}
+private const val ICON = Badge.SIZE
+private fun front(a: IconArt) = Badge.front(Cast.byId(a.doll), a.look, a.eyes, a.mouth, a.turn, a.tilt, a.dx, a.dy, a.brows)
 
 private fun scale(px: IntArray, k: Int): BufferedImage { val o = BufferedImage(432, 432, BufferedImage.TYPE_INT_ARGB); val pad = (432 - ICON * k) / 2; for (y in 0 until 432) for (x in 0 until 432) { val p = px[((y - pad).floorDiv(k)).coerceIn(0, ICON - 1) * ICON + ((x - pad).floorDiv(k)).coerceIn(0, ICON - 1)]; o.setRGB(x, y, p) }; return o }
 
@@ -51,7 +32,7 @@ private fun scale(px: IntArray, k: Int): BufferedImage { val o = BufferedImage(4
 fun icons(res: String, sheet: String) {
     val tiles = ArrayList<BufferedImage>()
     for (a in ICONS) {
-        val b = scale(back(a.top, a.low), 7); val c = front(a); val f = scale(c.argb, 7)
+        val b = scale(Badge.back(a.top, a.low), 7); val c = front(a); val f = scale(c.argb, 7)
         save(b, "$res/ic_${a.id}_back.png"); save(f, "$res/ic_${a.id}_front.png")
         val mono = IntArray(ICON * ICON) { i -> val p = c.argb[i]; if (p ushr 24 < 128) 0 else { val l = Hue.lightness(p); if (l < 0.42f) 0x33FFFFFF else OPQ or 0xFFFFFF } }
         save(scale(mono, 7), "$res/ic_${a.id}_mono.png")
@@ -59,6 +40,18 @@ fun icons(res: String, sheet: String) {
         val v = BufferedImage(288, 288, BufferedImage.TYPE_INT_ARGB); val h = v.createGraphics(); h.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
         h.clip = RoundRectangle2D.Float(0f, 0f, 288f, 288f, 150f, 150f); h.drawImage(t, -72, -72, null); tiles += v
     }
+    // The status bar shows a small white cut-out: just the lead doll's face.
+    val m = front(ICONS[0]); val w = 48; val dots = StringBuilder()
+    fun on(x: Int, y: Int): Boolean { if (x >= w) return false; val p = m.argb[(y + 7) * ICON + x + 7]; return (p ushr 24) > 127 && Hue.lightness(p) >= 0.42f }
+    for (y in 0 until w) {
+        var x = 0
+        while (x < w) { if (!on(x, y)) { x++; continue }; val from = x; while (on(x, y)) x++; val n = x - from; dots.append("M$from,${y}h${n}v1h-${n}z") }
+    }
+    java.io.File(res).resolveSibling("drawable").also { it.mkdirs() }.resolve("stat_doll.xml").writeText("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="$w" android:viewportHeight="$w">
+    <path android:fillColor="#FFFFFF" android:pathData="$dots" />
+</vector>
+""")
     val o = BufferedImage(6 * 320, ((tiles.size + 5) / 6) * 320, BufferedImage.TYPE_INT_ARGB); val g = o.createGraphics(); g.color = Color(0xE9EDEB); g.fillRect(0, 0, o.width, o.height)
     tiles.forEachIndexed { i, t -> g.drawImage(t, (i % 6) * 320 + 16, (i / 6) * 320 + 16, null) }
     save(o, sheet)

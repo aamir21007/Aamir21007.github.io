@@ -1,0 +1,88 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.*
+import dolls.brain.Examples
+import dolls.brain.Recipe
+import dolls.mind.*
+import io.github.aamir21007.dolls.core.*
+import io.github.aamir21007.dolls.platform.faces
+import io.github.aamir21007.dolls.ui.*
+import kotlinx.coroutines.*
+import java.io.File
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+
+class Pretend(private val store: Store) : Outside {
+    override var access by mutableStateOf(Access()); override val canPress = true; override var out by mutableStateOf(false); override val version = "1.0"; override var trouble: String? = null
+    override fun ask(n: Need) {}; override fun send(out: Boolean) { store.on = out }; override fun say(text: String) {}; override fun talk() {}
+    override fun mumble(c: Critter, s: Sound, words: Int, question: Boolean, pitch: Float) {}; override fun mumble(id: String, s: Sound, words: Int, question: Boolean) {}; override fun mouth(id: String) = 0f
+    override fun wear(name: String, icon: String) {}; override fun pin(label: String, art: IntArray) {}; override suspend fun understands(text: String) = true; override fun clock(at: Long) = "Tomorrow at 9:00"; override fun copy(text: String) {}; override fun forgetTrouble() {}; override fun cancel(later: Int) {}; override fun open(link: String) {}
+}
+
+/** Runs every coroutine on this one thread, on a clock that only moves when a frame is drawn. */
+@OptIn(InternalCoroutinesApi::class)
+class Loop : CoroutineDispatcher(), Delay {
+    private class Later(val at: Long, val r: () -> Unit)
+    private val queue = ArrayDeque<Runnable>(); private val later = java.util.PriorityQueue<Later>(compareBy { it.at }); private var now = 0L
+    override fun dispatch(context: CoroutineContext, block: Runnable) { queue.addLast(block) }
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) { later += Later(now + timeMillis * 1_000_000) { continuation.resume(Unit) {} } }
+    fun pump(to: Long) { now = to; while (true) { val r = queue.removeFirstOrNull(); if (r != null) { r.run(); continue }; val l = later.peek() ?: break; if (l.at > now) break; later.poll().r() } }
+}
+
+fun store(json: String? = null) = Store(object : Store.Disk { override fun read() = json; override fun write(text: String) {} })
+
+/** Renders [content] for [frames] steps of 1/30 s and saves the last one, plus any listed in [also]. */
+fun shot(file: String, w: Int = 1080, h: Int = 2340, density: Float = 2.75f, frames: Int = 60, also: Map<Int, String> = emptyMap(), step: (ImageComposeScene, Int) -> Unit = { _, _ -> }, content: @Composable () -> Unit) {
+    val loop = Loop(); val s = ImageComposeScene(w, h, Density(density), coroutineContext = loop) { CompositionLocalProvider(LocalFaces provides faces, LocalWorker provides EmptyCoroutineContext) { content() } }
+    loop.pump(0); var img = s.render(0)
+    for (i in 1..frames) { val t = i * 33_333_333L; loop.pump(t); step(s, i); loop.pump(t); img = s.render(t); also[i]?.let { File(it).writeBytes(img.encodeToData()!!.bytes) } }
+    File(file).apply { parentFile?.mkdirs() }.writeBytes(img.encodeToData()!!.bytes); s.close(); println(file)
+}
+
+fun main(args: Array<String>) {
+    val out = args[0]; val which = args.drop(1).toSet(); fun on(n: String) = which.isEmpty() || n in which
+    if (on("bubbles")) shot("$out/bubbles.png", 1500, 1500, 2.5f, 90) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF8FB8A0)).padding(12.dp), Arrangement.spacedBy(10.dp)) {
+            for (dark in listOf(false, true)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                @Composable fun one(sp: Speech, below: Boolean = false, tail: Float = 0.5f) { val b = remember { BubbleState().also { it.dark = dark; it.speech = sp; it.below = below; it.tail = tail } }; SpeechBubble(b, true, {}) {} }
+                one(Speech.Line("Octopuses have *three* hearts.| Imagine the ~love songs~."), tail = 0.3f); one(Speech.Hearing().also { it.words = "text mom I'm running"; it.level = 0.7f }); one(Speech.Busy("Opening Maps"), true)
+            }
+            for (dark in listOf(false, true)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                @Composable fun one(sp: Speech, below: Boolean = false, tail: Float = 0.5f) { val b = remember { BubbleState().also { it.dark = dark; it.speech = sp; it.below = below; it.tail = tail } }; SpeechBubble(b, true, {}) {} }
+                one(Speech.Careful("To Mom", "I'm running late, start without me!", 6f, {}, {})); one(Speech.Paper("Your list", listOf("Milk", "Eggs", "Birthday candles"), listOf(Chip("Clear") {}, Chip("Done", true) {})))
+                QuickMenu("Pom", "10:24 · 82%", listOf(MenuItem("mic", "Talk") {}, MenuItem("mute", "Silent", true) {}, MenuItem("hanger", "Dress up") {}, MenuItem("numbers", "Numbers") {}, MenuItem("moon", "Nap") {}, MenuItem("clock", "Hide 10 min") {}, MenuItem("home", "Send home") {}, MenuItem("gear", "Settings") {}), dark, false, false) {}
+            }
+        }
+    }
+    if (on("glyphs")) shot("$out/glyphs.png", 1200, 700, 2f, 2) { CompositionLocalProvider(LocalTones provides Tones(0f)) { @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.fillMaxSize().background(Color(0xFFEAF1EA)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { for (n in Glyphs.all.keys) { Glyph(n, 48.dp); Badge(n, Color(0xFF3E8E66)) } } } }
+    fun app(name: String, dark: Boolean, st: Store, frames: Int = 70, w: Int = 1080, h: Int = 2340, tap: Offset? = null, setup: (Way, Pretend) -> Unit = { _, _ -> }) {
+        if (!on(name)) return; val o = Pretend(st).also { it.access = Access(true, true, true, true, true, true, true, true, true, true) }; val way = Way().also { it.star = st.lead }; setup(way, o); st.mode = if (dark) Mode.NIGHT else Mode.DAY
+        shot("$out/$name.png", w, h, w / 392f, frames, step = { sc, i -> if (tap != null && i == 45) sc.sendPointerEvent(PointerEventType.Press, tap); if (tap != null && i == 47) sc.sendPointerEvent(PointerEventType.Release, tap) }) { Everything(st, o, Edges(36.dp, 20.dp), dark, {}, clock = { if (dark) 22f else 11f }, seed = 5L, way = way) }
+    }
+    fun old() = store().also { it.change { welcomed = true; on = true; doll("miso").out = true } }
+    fun Way.to(i: Int) { at(i); kotlinx.coroutines.runBlocking { page.snapTo(i.toFloat()) } }
+    app("home-day", false, old()); app("home-night", true, old())
+    app("dolls-day", false, old()) { w, _ -> w.to(1); w.star = "quip" }; app("dolls-night", true, old()) { w, _ -> w.to(1); w.star = "coral" }
+    app("dress-day", false, old()) { w, _ -> w.to(1); w.star = "ember"; w.dressing = "ember" }
+    app("tricks-day", false, old()) { w, _ -> w.to(2) }; app("tricks-night", true, old()) { w, _ -> w.to(2) }
+    app("settings-day", false, old()) { w, _ -> w.to(3) }; app("settings-night", true, old()) { w, _ -> w.to(3) }
+    app("name-day", false, old()) { w, _ -> w.to(3); w.naming = true }
+    app("welcome-day", false, store()); app("welcome-night", true, store())
+    for (i in 1..5) app("welcome-$i", i % 2 == 0, store().also { it.change { welcomeStep = i; lead = listOf("pom", "miso", "dot", "quip", "coral", "lolo")[i] } }) { _, o -> o.access = Access() }
+    for ((i, r) in listOf("HATS", "EYES", "GLASSES", "NECK", "BACK", "VOICE").withIndex()) app("rack-${r.lowercase()}", i % 2 == 1, old()) { w, _ -> w.to(1); w.star = listOf("miso", "boba", "dune", "pom", "puddle", "coral")[i]; w.dressing = w.star; w.rack = r }
+    val taught = Recipe("Bedtime", listOf("Bedtime"), listOf("Set the brightness to 10 percent", "Do not disturb", "Go to sleep"))
+    app("sheet-says", false, old(), 90) { w, _ -> w.to(2); w.sheet = { Says(Examples.subjects[0]) } }
+    app("sheet-recipe", true, old(), 90) { w, _ -> w.to(2); w.sheet = { Recipes(taught) } }
+    app("sheet-hands", false, old(), 90) { w, _ -> w.to(3); w.sheet = { HandsTalk {} } }
+    app("sheet-lines", true, old().also { it.ownLines = listOf("You’ve got *this*!", "Water. Now.") }, 90) { w, _ -> w.to(2); w.sheet = { Lines() } }
+    app("own-day", false, old(), 90, tap = Offset(760f, 585f)) { w, _ -> w.to(3); w.star = "miso"; w.naming = true }
+    app("home-new", false, store().also { it.change { welcomed = true } }) { _, o -> o.access = Access() }
+    app("small-home", false, old(), w = 720, h = 1280); app("small-settings", true, old(), w = 720, h = 1280) { w, _ -> w.to(3) }; app("small-dress", false, old(), w = 720, h = 1280) { w, _ -> w.to(1); w.dressing = "pom" }; app("small-dolls", false, old(), w = 720, h = 1280) { w, _ -> w.to(1) }
+}

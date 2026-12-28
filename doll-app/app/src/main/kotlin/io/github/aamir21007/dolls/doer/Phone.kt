@@ -1,0 +1,89 @@
+package io.github.aamir21007.dolls.doer
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
+import android.provider.ContactsContract
+import android.provider.Settings
+import dolls.brain.App
+import dolls.brain.Book
+import dolls.brain.Person
+import io.github.aamir21007.dolls.core.Store
+import io.github.aamir21007.dolls.sys
+
+/** What the phone allows, and what is on it. */
+object Phone {
+    fun has(c: Context, permission: String) = c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    fun overlay(c: Context) = Settings.canDrawOverlays(c)
+    fun mic(c: Context) = has(c, Manifest.permission.RECORD_AUDIO)
+    fun contacts(c: Context) = has(c, Manifest.permission.READ_CONTACTS)
+    fun calls(c: Context) = has(c, Manifest.permission.CALL_PHONE)
+    fun notes(c: Context) = Build.VERSION.SDK_INT < 33 || has(c, Manifest.permission.POST_NOTIFICATIONS)
+    fun hands(c: Context): Boolean {
+        if (Hands.now != null) return true
+        val on = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return on.split(':').any { ComponentName.unflattenFromString(it)?.packageName == c.packageName }
+    }
+    fun brightness(c: Context) = Settings.System.canWrite(c)
+    fun quiet(c: Context) = c.sys<NotificationManager>().isNotificationPolicyAccessGranted
+    fun exact(c: Context) = Build.VERSION.SDK_INT < 31 || c.sys<AlarmManager>().canScheduleExactAlarms()
+    fun awake(c: Context) = c.sys<PowerManager>().isIgnoringBatteryOptimizations(c.packageName)
+
+    fun battery(c: Context): Int = c.sys<BatteryManager>().getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+
+    /** Everything a command can refer to, freshly read. Slow; keep it off the main thread. */
+    fun book(c: Context, store: Store): Book {
+        val names = store.dolls.associate { d -> d.id to listOf(d.name, d.model.name).distinct() }
+        return Book(apps(c), if (contacts(c)) people(c) else emptyList(), names, store.recipes)
+    }
+
+    fun apps(c: Context): List<App> {
+        val pm = c.packageManager
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).filter { it.activityInfo.packageName != c.packageName }
+            .map { App(it.loadLabel(pm).toString(), "${it.activityInfo.packageName}/${it.activityInfo.name}") }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
+    }
+
+    private fun people(c: Context): List<Person> {
+        val out = ArrayList<Person>(); val seen = HashSet<String>(); val p = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val columns = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.LABEL, ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+        val mails = HashMap<Long, String>()
+        runCatching {
+            c.contentResolver.query(ContactsContract.CommonDataKinds.Email.CONTENT_URI, arrayOf(ContactsContract.CommonDataKinds.Email.CONTACT_ID, ContactsContract.CommonDataKinds.Email.ADDRESS), null, null, null)?.use { q -> while (q.moveToNext()) mails.putIfAbsent(q.getLong(0), q.getString(1) ?: "") }
+            c.contentResolver.query(p, columns, null, null, "${ContactsContract.CommonDataKinds.Phone.STARRED} DESC, ${ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC")?.use { q ->
+                while (q.moveToNext()) {
+                    val name = q.getString(0) ?: continue; val number = q.getString(1) ?: continue
+                    if (!seen.add(name + number.filter { it.isDigit() || it == '+' })) continue
+                    out += Person(name, number, mails[q.getLong(4)].orEmpty(), ContactsContract.CommonDataKinds.Phone.getTypeLabel(c.resources, q.getInt(2), q.getString(3)).toString())
+                }
+            }
+        }
+        return out
+    }
+
+    // ---- Doors to the right page of the phone's settings ---------------------------------------------
+
+    private fun own(c: Context) = Uri.fromParts("package", c.packageName, null)
+    fun open(c: Context, vararg tries: Intent): Boolean { for (i in tries) if (runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true; return false }
+
+    fun askOverlay(c: Context) = open(c, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, own(c)), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), about(c))
+    fun askHands(c: Context): Boolean {
+        val service = ComponentName(c, "${c.packageName}.hands.HandsService").flattenToString()
+        // Some phones jump straight to the right row when they are told which service it is about.
+        val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS); val b = android.os.Bundle().apply { putString(":settings:fragment_args_key", service) }
+        return open(c, i.putExtra(":settings:fragment_args_key", service).putExtra(":settings:show_fragment_args", b), Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+    fun about(c: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, own(c))
+    fun askBrightness(c: Context) = open(c, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, own(c)), about(c))
+    fun askQuiet(c: Context) = open(c, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), about(c))
+    fun askExact(c: Context) = if (Build.VERSION.SDK_INT >= 31) open(c, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, own(c)), about(c)) else true
+    fun askNotes(c: Context) = open(c, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName), about(c))
+    @android.annotation.SuppressLint("BatteryLife") fun askAwake(c: Context) = open(c, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, own(c)), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), about(c))
+}

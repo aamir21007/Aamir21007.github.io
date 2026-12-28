@@ -1,0 +1,171 @@
+package io.github.aamir21007.dolls.core
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dolls.art.Backwear
+import dolls.art.Cast
+import dolls.art.DollModel
+import dolls.art.EyeStyle
+import dolls.art.Glasses
+import dolls.art.Hat
+import dolls.art.Look
+import dolls.art.Neckwear
+import dolls.brain.Recipe
+import dolls.mind.Roam
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.reflect.KProperty
+
+enum class Mode(val label: String) { AUTO("Auto"), DAY("Day"), NIGHT("Night") }
+
+/** A timer or a reminder that has not gone off yet. */
+data class Later(val id: Int, val at: Long, val what: String, val timer: Boolean, val days: Set<Int> = emptySet(), val every: Int = 0)
+
+/** Something that remembers its value across restarts, and that screens can watch. */
+class Kept<T>(private val state: MutableState<T>, private val changed: () -> Unit) {
+    operator fun getValue(owner: Any?, p: KProperty<*>): T = state.value
+    operator fun setValue(owner: Any?, p: KProperty<*>, v: T) { if (state.value != v) { state.value = v; changed() } }
+}
+
+/** One doll as this person has made it. */
+class Doll(val model: DollModel, store: Store) {
+    val id get() = model.id
+    /** Out on the screen (when dolls are switched on at all). */
+    var out by store.kept(false)
+    var look by store.kept(Look())
+    var name by store.kept(model.name)
+    /** Voice, in semitones above or below its own. */
+    var pitch by store.kept(0f)
+    /** Where it was last put down, as a fraction of the screen width. */
+    var home by store.kept(0.5f)
+    /** Dropped against an edge: -1 left, 1 right. */
+    var edge by store.kept(0)
+
+    internal fun write() = JSONObject().put("out", out).put("name", name).put("pitch", pitch.toDouble()).put("home", home.toDouble()).put("edge", edge).put("look", Looks.write(look))
+    internal fun read(j: JSONObject) {
+        out = j.optBoolean("out", out); name = j.optString("name", name).ifBlank { model.name }; pitch = j.optDouble("pitch", 0.0).toFloat(); home = j.optDouble("home", 0.5).toFloat(); edge = j.optInt("edge")
+        j.optJSONObject("look")?.let { look = Looks.read(it) }
+    }
+}
+
+object Looks {
+    fun write(l: Look): JSONObject = JSONObject().put("tints", JSONObject().also { t -> l.tints.forEach { (k, v) -> t.put("$k", v) } }).put("eyes", l.eyes?.name ?: "").put("cheeks", l.cheeks)
+        .put("hat", l.hat.name).put("glasses", l.glasses.name).put("neck", l.neck.name).put("back", l.back.name).put("gear", l.gear ?: -1)
+    fun read(j: JSONObject): Look {
+        val t = HashMap<Int, Int>(); j.optJSONObject("tints")?.let { o -> for (k in o.keys()) k.toIntOrNull()?.let { t[it] = o.optInt(k) } }
+        return Look(t, one<EyeStyle>(j, "eyes"), j.optBoolean("cheeks", true), one<Hat>(j, "hat") ?: Hat.OWN, one<Glasses>(j, "glasses") ?: Glasses.OWN, one<Neckwear>(j, "neck") ?: Neckwear.OWN, one<Backwear>(j, "back") ?: Backwear.OWN, j.optInt("gear", -1).takeIf { it >= 0 })
+    }
+}
+
+/** An option by name; anything unknown (say, from a newer version) counts as not set. */
+internal inline fun <reified E : Enum<E>> one(j: JSONObject, key: String): E? { val n = j.optString(key); return enumValues<E>().firstOrNull { it.name == n } }
+
+/**
+ * Everything the person has chosen, in one place. Screens redraw by themselves when something changes, and the
+ * dolls on screen follow along through [watch].
+ */
+class Store(private val disk: Disk) {
+    interface Disk { fun read(): String?; fun write(text: String) }
+
+    private val watchers = CopyOnWriteArrayList<() -> Unit>()
+    private var quiet = true
+    fun watch(f: () -> Unit) { watchers += f }
+    fun unwatch(f: () -> Unit) { watchers -= f }
+    internal fun <T> kept(v: T) = Kept(mutableStateOf(v), ::changed)
+    private fun changed() { if (quiet) return; disk.write(write().toString()); watchers.forEach { it() } }
+
+    // The big switches
+    var on by kept(false)
+    var silent by kept(false)
+    var mode by kept(Mode.AUTO)
+    var welcomed by kept(false)
+    /** How far the first minutes have come. Android may close the app while one of its own switches is open. */
+    var welcomeStep by kept(0)
+
+    // Sound and feel
+    var volume by kept(0.75f)
+    /** Mumbles stay quiet while the phone is on silent or vibrate. */
+    var polite by kept(true)
+    var buzz by kept(true)
+    var pixelType by kept(true)
+
+    // How the dolls live
+    var size by kept(1)
+    var roam by kept(Roam.STROLL)
+    var climbs by kept(true)
+    var gravity by kept(true)
+    var napAfter by kept(75f)
+    var thinksAloud by kept(true)
+    var hideSideways by kept(true)
+    var hideFull by kept(true)
+    var boot by kept(true)
+
+    // What they talk about
+    var facts by kept(true)
+    var jokes by kept(true)
+    var thoughts by kept(true)
+    var ownLines by kept(emptyList<String>())
+
+    // Listening and doing
+    var tapListens by kept(false)
+    var keepListening by kept(false)
+    /** "Not now" to the hands: stop offering them on the first page. */
+    var noHands by kept(false)
+    var askedNotes by kept(false)
+    /** Has been told once why no mumbling can be heard. */
+    var toldHush by kept(false)
+    var onPhone by kept(false)
+    var asks by kept(true)
+    var recipes by kept(emptyList<Recipe>())
+    var list by kept(emptyList<String>())
+    var notes by kept(emptyList<String>())
+    var later by kept(emptyList<Later>())
+
+    // Name and face of the app
+    var appName by kept("dollop")
+    var appIcon by kept("pom")
+
+    /** Who answers when nobody in particular is called. */
+    var lead by kept("pom")
+    val dolls: List<Doll> = Cast.all.map { Doll(it, this) }
+    fun doll(id: String) = dolls.firstOrNull { it.id == id } ?: dolls[0]
+    val out get() = dolls.filter { it.out }
+
+    init {
+        dolls[0].out = true
+        disk.read()?.let { text -> runCatching { read(JSONObject(text)) } }
+        quiet = false
+    }
+
+    /** Several changes at once, saved together. */
+    fun change(body: Store.() -> Unit) { quiet = true; try { body() } finally { quiet = false }; changed() }
+
+    fun write(): JSONObject = JSONObject().apply {
+        put("on", on); put("silent", silent); put("mode", mode.name); put("welcomed", welcomed); put("volume", volume.toDouble()); put("polite", polite); put("buzz", buzz); put("pixelType", pixelType)
+        put("size", size); put("roam", roam.name); put("climbs", climbs); put("gravity", gravity); put("napAfter", napAfter.toDouble()); put("thinksAloud", thinksAloud); put("hideSideways", hideSideways); put("hideFull", hideFull); put("boot", boot)
+        put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("keepListening", keepListening); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("asks", asks)
+        put("recipes", JSONArray().also { a -> recipes.forEach { a.put(JSONObject().put("name", it.name).put("says", JSONArray(it.says)).put("steps", JSONArray(it.steps)).put("on", it.on)) } })
+        put("list", JSONArray(list)); put("notes", JSONArray(notes))
+        put("later", JSONArray().also { a -> later.forEach { a.put(JSONObject().put("id", it.id).put("at", it.at).put("what", it.what).put("timer", it.timer).put("days", JSONArray(it.days.toList())).put("every", it.every)) } })
+        put("appName", appName); put("appIcon", appIcon); put("lead", lead)
+        put("dolls", JSONObject().also { o -> dolls.forEach { o.put(it.id, it.write()) } })
+    }
+
+    private fun texts(j: JSONObject, key: String): List<String> = j.optJSONArray(key)?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList()
+    fun read(j: JSONObject) {
+        on = j.optBoolean("on", on); silent = j.optBoolean("silent", silent); mode = one<Mode>(j, "mode") ?: mode; welcomed = j.optBoolean("welcomed", welcomed); volume = j.optDouble("volume", 0.75).toFloat(); polite = j.optBoolean("polite", polite); buzz = j.optBoolean("buzz", buzz); pixelType = j.optBoolean("pixelType", pixelType)
+        size = j.optInt("size", size); roam = one<Roam>(j, "roam") ?: roam; climbs = j.optBoolean("climbs", climbs); gravity = j.optBoolean("gravity", gravity); napAfter = j.optDouble("napAfter", 75.0).toFloat(); thinksAloud = j.optBoolean("thinksAloud", thinksAloud); hideSideways = j.optBoolean("hideSideways", hideSideways); hideFull = j.optBoolean("hideFull", hideFull); boot = j.optBoolean("boot", boot)
+        facts = j.optBoolean("facts", facts); jokes = j.optBoolean("jokes", jokes); thoughts = j.optBoolean("thoughts", thoughts); ownLines = texts(j, "ownLines"); tapListens = j.optBoolean("tapListens", tapListens); keepListening = j.optBoolean("keepListening", keepListening); onPhone = j.optBoolean("onPhone", onPhone); asks = j.optBoolean("asks", asks)
+        recipes = j.optJSONArray("recipes")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Recipe(it.optString("name"), texts(it, "says"), texts(it, "steps"), it.optBoolean("on", true)) } } ?: emptyList()
+        list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); welcomeStep = j.optInt("welcomeStep", 0)
+        later = j.optJSONArray("later")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { o -> Later(o.optInt("id"), o.optLong("at"), o.optString("what"), o.optBoolean("timer"), o.optJSONArray("days")?.let { d -> List(d.length()) { d.optInt(it) }.toSet() } ?: emptySet(), o.optInt("every")) } } ?: emptyList()
+        appName = j.optString("appName", appName); appIcon = j.optString("appIcon", appIcon); lead = j.optString("lead", lead)
+        j.optJSONObject("dolls")?.let { o -> dolls.forEach { d -> o.optJSONObject(d.id)?.let(d::read) } }
+    }
+
+    /** Dark or light right now, given the clock and what the phone itself is set to. */
+    fun dark(system: Boolean, hour: Float): Boolean = when (mode) { Mode.DAY -> false; Mode.NIGHT -> true; Mode.AUTO -> system || hour < 6.2f || hour >= 19.6f }
+}

@@ -1,0 +1,161 @@
+package io.github.aamir21007.dolls.stage
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.aamir21007.dolls.DollApp
+import io.github.aamir21007.dolls.MainActivity
+import io.github.aamir21007.dolls.R
+import io.github.aamir21007.dolls.doer.Laters
+import io.github.aamir21007.dolls.doer.Phone
+import io.github.aamir21007.dolls.sys
+import java.time.LocalTime
+
+/** Keeps the dolls on screen while other apps are in front. */
+class DollService : Service() {
+    private val store get() = DollApp.store
+    private var stage: Show? = null
+    private var ears = false
+    private var ending = false
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        if (!front(i?.getBooleanExtra("seen", false) == true)) { stopSelf(); return START_NOT_STICKY }
+        if (!Phone.overlay(this)) { store.on = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
+        ending = false
+        if (stage == null) {
+            stage = Show(this, store).also { it.open(); show = it }; running = true
+            val f = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_BATTERY_CHANGED) }
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(phone, f, RECEIVER_EXPORTED) else registerReceiver(phone, f)
+        }
+        when (i?.action) {
+            TALK -> stage?.talk(); QUIET -> store.silent = !store.silent; STOP -> end()
+            SAY -> i.getStringExtra("text")?.let { stage?.order(it) }
+        }
+        waiting?.let { waiting = null; if (canHear()) it() }
+        return START_STICKY
+    }
+
+    /** Foreground with the microphone if the system allows it at this moment, without it otherwise. */
+    private fun front(seen: Boolean): Boolean {
+        val n = note(); val special = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        if (Build.VERSION.SDK_INT < 30) { ears = true; return runCatching { startForeground(1, n) }.isSuccess }
+        if (Phone.mic(this) && (seen || ears)) { if (runCatching { startForeground(1, n, special or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }.isSuccess) { ears = true; return true } }
+        if (ears && stage != null) return true
+        ears = false
+        return runCatching { if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, special) else startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE) }.isSuccess
+    }
+
+    fun canHear() = ears && Phone.mic(this)
+    private var waiting: (() -> Unit)? = null
+    /** Android only hands over the microphone to something visible, so a see-through page blinks past. */
+    fun needEars(then: () -> Unit) { waiting = then; startActivity(Intent(this, Blink::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+
+    fun dark() = store.dark(resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES, LocalTime.now().let { it.hour + it.minute / 60f })
+
+    private fun note(): Notification {
+        val m = sys<NotificationManager>()
+        m.createNotificationChannel(NotificationChannel("out", "Dolls on screen", NotificationManager.IMPORTANCE_LOW).apply { description = "Shown while dolls are out. Holds the quick buttons."; setShowBadge(false) })
+        fun act(a: String, n: Int) = PendingIntent.getService(this, n, Intent(this, DollService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
+        fun button(label: String, a: String, n: Int) = Notification.Action.Builder(null, label, act(a, n)).build()
+        val names = store.out.map { it.name }; val who = when (names.size) { 0 -> "Nobody is out"; 1 -> "${names[0]} is out"; else -> names.dropLast(1).joinToString(", ") + " and ${names.last()} are out" }
+        return Notification.Builder(this, "out").setSmallIcon(R.drawable.stat_doll).setContentTitle(who).setContentText(if (store.silent) "Silent Mode: listening and doing, no chatter" else "Tap for a chat, hold to give a command")
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false)
+            .addAction(button("Talk", TALK, 1)).addAction(button(if (store.silent) "Unmute" else "Silent", QUIET, 2)).addAction(button("Send home", STOP, 3))
+            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }.build()
+    }
+    private var said = ""
+    fun refresh() {
+        val s = "${store.out.map { it.name }}${store.silent}"; if (s == said || stage == null && said.isNotEmpty()) return; said = s
+        runCatching { sys<NotificationManager>().notify(1, note()) }
+        runCatching { TileService.requestListeningState(this, android.content.ComponentName(this, OutTile::class.java)); TileService.requestListeningState(this, android.content.ComponentName(this, SilentTile::class.java)) }
+    }
+
+    private val phone = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> stage?.screen(false); Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> stage?.screen(true)
+                Intent.ACTION_BATTERY_CHANGED -> { val l = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 50) * 100 / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1); stage?.power(l, i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) }
+            }
+        }
+    }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); stage?.turned() }
+
+    /** Lets everyone say goodbye first. */
+    fun end() { if (ending) return; ending = true; store.on = false; val s = stage ?: return stopSelf(); s.farewell { if (ending) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } } }
+
+    override fun onDestroy() { runCatching { unregisterReceiver(phone) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
+
+    companion object {
+        const val TALK = "talk"; const val QUIET = "quiet"; const val STOP = "stop"; const val SAY = "say"
+        /** The running show, if the dolls are out. */
+        var show: Show? = null; private set
+        var running by mutableStateOf(false); private set
+
+        /** [seen] = called from something visible, so the microphone may come along. */
+        fun start(c: Context, action: String? = null, seen: Boolean = false, text: String? = null): Boolean {
+            if (!Phone.overlay(c)) return false
+            DollApp.store.on = true
+            return runCatching { c.startForegroundService(Intent(c, DollService::class.java).setAction(action).putExtra("seen", seen).putExtra("text", text)) }.isSuccess
+        }
+        fun stop(c: Context) { DollApp.store.on = false; if (running) runCatching { c.startService(Intent(c, DollService::class.java).setAction(STOP)) } }
+    }
+}
+
+/** Invisible for the blink of an eye; exists so the service may use the microphone. */
+class Blink : Activity() {
+    override fun onCreate(state: Bundle?) { super.onCreate(state) }
+    override fun onResume() {
+        super.onResume(); val s = DollApp.store
+        // The shortcut for Silent Mode works without calling anybody out.
+        if (intent.action == DollService.QUIET && !DollService.running) { s.silent = !s.silent; Toast.makeText(this, if (s.silent) "Silent Mode is on" else "Silent Mode is off", Toast.LENGTH_SHORT).show() }
+        else if (!DollService.start(this, intent.action, seen = true)) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        window.decorView.postDelayed({ finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }, 60)
+    }
+}
+
+/** Dolls back on screen after a restart, and forgotten timers rung. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action != Intent.ACTION_BOOT_COMPLETED && i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        Laters.restore(c); val s = DollApp.store; if (s.on && (s.boot || i.action == Intent.ACTION_MY_PACKAGE_REPLACED)) DollService.start(c)
+    }
+}
+
+/** Quick settings: dolls on or off. */
+class OutTile : TileService() {
+    override fun onStartListening() = paint()
+    override fun onClick() {
+        if (DollService.running) DollService.stop(this)
+        else if (!DollService.start(this, seen = true)) { val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE)) else @Suppress("DEPRECATION") startActivityAndCollapse(i) }
+        paint()
+    }
+    private fun paint() { qsTile?.apply { state = if (DollApp.store.on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; updateTile() } }
+}
+
+/** Quick settings: Silent Mode. */
+class SilentTile : TileService() {
+    override fun onStartListening() = paint()
+    override fun onClick() { DollApp.store.let { it.silent = !it.silent }; paint() }
+    private fun paint() { qsTile?.apply { state = if (DollApp.store.silent) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; updateTile() } }
+}

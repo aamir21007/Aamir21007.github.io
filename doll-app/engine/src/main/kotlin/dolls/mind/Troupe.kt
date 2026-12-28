@@ -12,7 +12,13 @@ class Troupe(val world: World, seed: Long = System.nanoTime()) {
     private var nextMeeting = dice.range(14f, 30f)
 
     fun update(dt: Float) {
-        for (i in dolls.indices.reversed()) { val d = dolls.getOrNull(i) ?: continue; d.tick(dt); d.update(dt) }
+        for (i in dolls.indices.reversed()) dolls.getOrNull(i)?.update(dt)
+        mingle(dt)
+    }
+
+    /** Everything except moving the dolls, for screens that move each one at its own rate. */
+    fun mingle(dt: Float) {
+        for (d in dolls) d.tick(dt)
         if (dolls.size < 2) return
         nextMeeting -= dt
         if (nextMeeting > 0f) return

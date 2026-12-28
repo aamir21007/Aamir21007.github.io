@@ -145,7 +145,7 @@ internal object Grammar {
         // ---- Clock -----------------------------------------------------------------------------------
         fixed(Act.Tell(Fact.TIME), "(what time is it|whats the time|what is the time|tell me the time|time|the time|current time|time please|do you know what time it is|do you have the time)")
         fixed(Act.Tell(Fact.DATE), "(what day is it|whats the date|what is the date|whats todays date|what is todays date|what day is today|whats today|date|todays date|what is today|which day is it|what date is it)")
-        fixed(Act.Tell(Fact.BATTERY), "(battery|battery (level|percentage|status)|hows [the|my] battery|how much battery [do i have|is left|have i got|do we have] [left]|whats [the|my] battery [level|percentage|at]|what is [the|my] battery [level|percentage]|how much charge [is left|do i have|do i have left]|check [the|my] battery)")
+        fixed(Act.Tell(Fact.BATTERY), "(battery|battery (level|percentage|status)|hows [the|my] battery|how (full|empty|charged) is [the|my] (battery|phone)|how much battery [do i have|is left|have i got|do we have] [left]|whats [the|my] battery [level|percentage|at]|what is [the|my] battery [level|percentage]|how much charge [is left|do i have|do i have left]|check [the|my] battery)")
         fixed(Act.Tell(Fact.STORAGE), "(storage left|how much (storage|space) [do i have|is left|have i got] [left|free]|free space|check [the|my] storage|how much free space [do i have|is left])")
 
         rule("[set|start|begin|create|make|put on|give me] [a|an|the] {span} timer [for {what}]", "[set|start|begin|create|make|put on] [a|an|the|new] timer [for|of|to|at] {span}", "[set|start|begin|create|make] [a|an|the] {span} countdown", "time me for {span}", "[set|start] [a] countdown (for|of|from) {span}") { m ->
@@ -162,6 +162,7 @@ internal object Grammar {
         rule("(wake me up|wake me|get me up) [at|for|by|in|on] {when}", "wake me up {when}") { m -> alarm(m["when"], now, true) }
         rule("(set|create|add|make|put|start|turn on) [an|the|a|my|new] alarm [for|at|on|in|to] {when}", "[an|the] alarm [for|at|on|in] {when}", "(set|create|add) [an|a|the] {when} alarm") { m -> alarm(m["when"], now, true) }
         rule("(set|create|add|make|put) [an|the|a|new] alarm", "wake me up") { Act.Ask("For what time?", Gap.ALARM, listOf("6:30 AM", "7 AM", "8 AM")) }
+        rule("(add|put) {rest} (to|in|on|into) [my|the] calendar [for|on|at] {when}") { m -> Times.moment(m["when"], now)?.let { Act.Event(tidy(clean(m.raw("rest"))).ifEmpty { "Event" }, it.at) } }
         rule("(add|create|schedule|make|put) [a|an] [new] (event|meeting|appointment|calendar event) [called|named|for|to|about] {rest}", "(add|put) {rest} (to|in|on) [my|the] calendar", "schedule {rest}", free = true) { m ->
             val p = m.phrase("rest"); val (what, at) = pull(p, now) ?: (p to null); Act.Event(tidy(clean(what.text)).ifEmpty { "Event" }, at?.at)
         }

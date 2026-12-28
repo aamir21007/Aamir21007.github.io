@@ -58,6 +58,46 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Keeps the dolls on screen while other apps are open. The microphone is only used after a hold or a tap on "Talk". -->
+        <service
+            android:name=".stage.DollService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|microphone">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Interactive characters that the person has put on their screen. They stay above other apps until they are sent home." />
+        </service>
+        <activity
+            android:name=".stage.Blink"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Blink" />
+        <receiver android:name=".stage.BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".doer.Laters$Bell" android:exported="false" />
+        <service
+            android:name=".stage.OutTile"
+            android:exported="true"
+            android:icon="@drawable/stat_doll"
+            android:label="Dolls"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".stage.SilentTile"
+            android:exported="true"
+            android:icon="@drawable/tile_mute"
+            android:label="Silent Mode"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
         <!-- One launcher entry per name and icon, written by tools/looks.py. -->
         <!-- looks:start -->
         <activity-alias android:name=".Look_dollop_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true" android:label="Dollop" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
