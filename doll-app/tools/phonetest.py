@@ -175,6 +175,14 @@ if not BRIEF:
     check("messaging" in front(), "the message went to the messages app")
     # The same once more, but stopped in time.
     sh("input", "keyevent", "3"); time.sleep(2); order("text 5551234 do not send this"); time.sleep(1.6); shot("careful"); b = doll(); order("stop"); time.sleep(5); shot("careful-stopped"); check("messaging" not in front(), "a message can still be stopped")
+    # And once by simply picking the doll up.
+    order("text 5551234 do not send this either"); time.sleep(1.8); b = doll() or b
+    sh("input", "swipe", str((b[0] + b[2]) // 2), str(int(b[3] - (b[3] - b[1]) * 0.3)), str(W // 2), str(int(H * 0.4)), "500"); time.sleep(0.6); shot("careful-grabbed"); time.sleep(4.5); check("messaging" not in front(), "picking the doll up stops a message")
+    # Dolls step out of the picture for a screenshot.
+    order("take a screenshot"); time.sleep(4.5); f = sh("ls -t /sdcard/Pictures/Screenshots/* /sdcard/DCIM/Screenshots/* 2>/dev/null | head -1").strip()
+    if check(f.startswith("/sdcard"), "a screenshot was taken"):
+        try: emit("screenshot-file", Image.open(io.BytesIO(adb("exec-out", "cat", f"'{f}'", raw=True, t=30))).convert("RGB"))
+        except Exception as e: say("no picture:", e)
     sh("input", "keyevent", "3"); time.sleep(1); sh("am", "start", "-a", "android.intent.action.SENDTO", "-d", "sms:5557777"); time.sleep(4)
     b = find("Text message") or find("SMS") or find("Message"); 
     if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)

@@ -57,6 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { api: 36, arch: x86_64, mode: brief }
           - { api: 35, arch: x86_64, mode: "" }
           - { api: 30, arch: x86, mode: brief }
           - { api: 26, arch: x86, mode: brief }
