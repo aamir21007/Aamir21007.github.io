@@ -1,0 +1,50 @@
+package dolls.brain
+
+/**
+ * A tiny pattern language for commands.
+ *
+ *     set [an|the] alarm (for|at) {when}
+ *
+ * `(a|b)` picks one, `[a|b]` is optional, `{x}` takes one or more words.
+ */
+class Pattern(text: String) {
+    private val names = ArrayList<String>()
+    private val regex = Regex("^" + compile(text.trim()) + "$")
+
+    private fun compile(s: String): String {
+        val out = StringBuilder(); var i = 0
+        while (i < s.length) {
+            when (val c = s[i]) {
+                ' ' -> i++
+                '(', '[' -> {
+                    val end = close(s, i, c, if (c == '(') ')' else ']')
+                    out.append("(?:").append(options(s.substring(i + 1, end)).sortedByDescending { o -> o.count { it == ' ' } }.joinToString("|") { compile(it.trim()) }).append(")"); if (c == '[') out.append('?'); i = end + 1
+                }
+                '{' -> { val end = s.indexOf('}', i); val n = s.substring(i + 1, end); names += n; out.append("(?<").append(n).append(">(?: \\S+)+?)"); i = end + 1 }
+                else -> { var j = i; while (j < s.length && s[j] !in " ([{") j++; out.append(' ').append(Regex.escape(s.substring(i, j))); i = j }
+            }
+        }
+        return out.toString()
+    }
+    private fun close(s: String, from: Int, open: Char, shut: Char): Int { var d = 0; for (i in from until s.length) { if (s[i] == open) d++ else if (s[i] == shut && --d == 0) return i }; error("Unclosed $open in $s") }
+    private fun options(s: String): List<String> { val out = ArrayList<String>(); var d = 0; var at = 0; for (i in s.indices) when (s[i]) { '(', '[' -> d++; ')', ']' -> d--; '|' -> if (d == 0) { out += s.substring(at, i); at = i + 1 } }; out += s.substring(at); return out }
+
+    fun match(p: Phrase): Found? {
+        val m = regex.matchEntire(" " + p.line) ?: return null
+        return Found(p.line, names.associateWith { n -> m.groups[n]?.range?.let { r -> p.slice((r.first)..(r.last - 1)) } ?: p.part(0, 0) })
+    }
+}
+
+/** The words that filled a pattern's slots. */
+class Found(val whole: String, private val slots: Map<String, Phrase>) {
+    operator fun get(n: String) = slots[n]?.line ?: ""
+    fun phrase(n: String) = slots.getValue(n)
+    /** As heard, with capitals and punctuation. */
+    fun raw(n: String) = slots[n]?.text ?: ""
+    fun has(n: String) = get(n).isNotEmpty()
+}
+
+/** Patterns that all lead to the same thing. The body may still decline by returning null. */
+class Rule(patterns: List<String>, val sure: Float, val free: Boolean, val body: Context.(Found) -> Act?) { val patterns = patterns.map(::Pattern) }
+
+class Context(val book: Book, val now: java.time.LocalDateTime) { /** How well names matched; multiplies into the score. */ var fit = 1f }

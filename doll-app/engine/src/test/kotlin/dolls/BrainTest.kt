@@ -1,0 +1,165 @@
+package dolls
+
+import dolls.art.Cast
+import dolls.brain.*
+import dolls.mind.Trick
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BrainTest {
+    private val now = LocalDateTime.of(2026, 3, 11, 15, 20) // a Wednesday
+    private fun app(l: String) = App(l, l.lowercase().replace(" ", "."))
+    private val mom = Person("Mom", "+15550100"); private val sam = Person("Sam Carter", "+15550101", "sam@example.com"); private val sara = Person("Sara Khan", "+15550102"); private val dad = Person("Papa", "+15550103"); private val ali1 = Person("Ali", "+15550104", kind = "mobile"); private val ali2 = Person("Ali", "+15550105", kind = "work")
+    private val book = Book(
+        listOf("YouTube", "YouTube Music", "WhatsApp", "WhatsApp Business", "Chrome", "Gmail", "Google Maps", "Camera", "Instagram", "Facebook", "Spotify", "Settings", "Calculator", "Clock", "Calendar", "Photos", "Files", "Play Store", "Netflix", "Telegram", "Messages", "Phone", "Contacts", "TikTok", "Snapchat", "Google", "Keep Notes", "X", "Amazon Shopping", "Subway Runner").map(::app),
+        listOf(mom, sam, sara, dad, ali1, ali2), Cast.all.associate { it.id to listOf(it.name) },
+        listOf(Recipe("Bedtime", listOf("bedtime", "time to wind down"), listOf("set brightness to 10 percent", "turn on do not disturb", "take a nap")), Recipe("Broken", listOf("do the impossible"), listOf("flurble the wotsit"))),
+    )
+    private fun brain() = Brain(book)
+    private fun act(s: String): Act? = brain().understand(listOf(s), now)?.steps?.single()
+    private fun acts(s: String) = brain().understand(listOf(s), now)?.steps.orEmpty()
+
+    private fun check(vararg cases: Pair<String, Any?>) {
+        val wrong = ArrayList<String>()
+        for ((said, want) in cases) {
+            val got = brain().understand(listOf(said), now); val a = got?.steps
+            val ok = when (want) { null -> got == null || got.score < 0.72f; is List<*> -> a == want; else -> a?.size == 1 && a[0] == want }
+            if (!ok) wrong += "“$said”\n     want $want\n     got  $a (${got?.score})"
+        }
+        assertTrue(wrong.isEmpty(), "${wrong.size} of ${cases.size} wrong:\n" + wrong.joinToString("\n"))
+    }
+
+    @Test fun `apps open however they are asked for`() = check(
+        "Open YouTube" to Act.Open(app("YouTube")), "open you tube" to Act.Open(app("YouTube")), "hey pom can you please open whatsapp for me" to Act.Open(app("WhatsApp")), "launch insta" to Act.Open(app("Instagram")), "start the camera app" to Act.Open(app("Camera")),
+        "open maps" to Act.Open(app("Google Maps")), "go to Netflix" to Act.Open(app("Netflix")), "open youtube music" to Act.Open(app("YouTube Music")), "spotify" to Act.Open(app("Spotify")), "open tick tock" to Act.Open(app("TikTok")), "open the calculator" to Act.Open(app("Calculator")),
+        "open amazon" to Act.Open(app("Amazon Shopping")), "open whats app" to Act.Open(app("WhatsApp")), "open snap chat" to Act.Open(app("Snapchat")), "open instergram" to Act.Open(app("Instagram")), "open gallery" to Act.Open(app("Photos")), "open x" to Act.Open(app("X")), "open twitter" to Act.Open(app("X")),
+        "open settings" to Act.Panel(Sheet.SETTINGS), "open notes" to Act.Open(app("Keep Notes")), "open play store" to Act.Open(app("Play Store")), "open the browser" to Act.Open(app("Chrome")), "open the file manager" to Act.Open(app("Files")),
+    )
+
+    @Test fun `messages find the person and keep the words`() = check(
+        "text Mom I'm running late" to Act.Send(mom, "I'm running late", Via.SMS), "Text mom that I'm running late." to Act.Send(mom, "I'm running late.", Via.SMS), "send a message to Sam saying Happy Birthday!" to Act.Send(sam, "Happy Birthday!", Via.SMS), "message sam carter see you at 5" to Act.Send(sam, "See you at 5", Via.SMS),
+        "tell mom I will be home soon and don't wait for dinner" to Act.Send(mom, "I will be home soon and don't wait for dinner", Via.SMS), "whatsapp Sara where are you" to Act.Send(sara, "Where are you", Via.WHATSAPP), "send a whatsapp message to Sara saying call me now" to Act.Send(sara, "Call me now", Via.WHATSAPP),
+        "text sara on whatsapp I'm outside" to Act.Send(sara, "I'm outside", Via.WHATSAPP), "send a message to mom on whatsapp saying good night" to Act.Send(mom, "Good night", Via.WHATSAPP), "text my mum hello" to Act.Send(mom, "Hello", Via.SMS), "text dad on my way" to Act.Send(dad, "On my way", Via.SMS), "let mom know that I got the job" to Act.Send(mom, "I got the job", Via.SMS),
+        "text 555 0199 are you there" to Act.Send(Person("5550199", "5550199"), "Are you there", Via.SMS), "message Sam I'm leaving right now" to Act.Send(sam, "I'm leaving right now", Via.SMS), "send hello to mom on whatsapp" to Act.Send(mom, "Hello", Via.WHATSAPP), "send I'm on my way to Sam" to Act.Send(sam, "I'm on my way", Via.SMS),
+    )
+
+    @Test fun `calls`() = check(
+        "call Mom" to Act.Call(mom), "Call mummy please" to Act.Call(mom), "phone dad" to Act.Call(dad), "give Sam a call" to Act.Call(sam), "ring sara khan" to Act.Call(sara), "call 555 0100" to Act.Call(Person("5550100", "5550100")), "dial nine one one" to Act.Call(Person("911", "911")), "call sarah" to Act.Call(sara),
+    )
+
+    @Test fun `careful things are marked`() { assertTrue(act("call mom")!!.careful); assertTrue(act("text mom hi there")!!.careful); assertTrue(!act("open chrome")!!.careful) }
+
+    @Test fun `questions get filled in`() {
+        val b = brain()
+        assertEquals(Gap.BODY, assertIs<Act.Ask>(b.understand(listOf("text mom"), now)!!.steps[0]).gap)
+        assertEquals(Act.Send(mom, "Buy milk please", Via.SMS), b.understand(listOf("buy milk please"), now)!!.steps[0]); assertNull(b.open)
+        val which = assertIs<Act.Ask>(b.understand(listOf("call Ali"), now)!!.steps[0]); assertEquals(listOf("mobile", "work"), which.options)
+        assertEquals(Act.Call(ali2), b.understand(listOf("the second one"), now)!!.steps[0])
+        b.understand(listOf("text ali I'm here"), now); assertEquals(Act.Send(ali2, "I'm here", Via.SMS), b.understand(listOf("work"), now)!!.steps[0])
+        b.understand(listOf("set a timer"), now); assertEquals(Act.Timer(300, ""), b.understand(listOf("five minutes"), now)!!.steps[0])
+        b.understand(listOf("remind me to call the bank"), now); assertEquals(Act.Remind(now.plusMinutes(30), "Call the bank", emptySet()), b.understand(listOf("in half an hour"), now)!!.steps[0])
+        b.understand(listOf("set an alarm"), now); assertEquals(Act.Alarm(6, 30, emptySet(), ""), b.understand(listOf("6 30"), now)!!.steps[0])
+        b.understand(listOf("make a call"), now); assertEquals(Act.Call(mom), b.understand(listOf("mom"), now)!!.steps[0])
+        b.understand(listOf("text mom"), now); assertEquals(Act.Cancel, b.understand(listOf("never mind"), now)!!.steps[0]); assertNull(b.open)
+        // A new command wins over an open question.
+        b.understand(listOf("set a timer"), now); assertEquals(Act.Torch(true), b.understand(listOf("turn on the flashlight"), now)!!.steps[0])
+    }
+
+    @Test fun `alarms timers and reminders`() = check(
+        "set an alarm for 7 am" to Act.Alarm(7, 0, emptySet(), ""), "wake me up at 6:30 tomorrow" to Act.Alarm(6, 30, emptySet(), ""), "set alarm for seven thirty" to Act.Alarm(7, 30, emptySet(), ""), "alarm at 5 pm" to Act.Alarm(17, 0, emptySet(), ""), "wake me at half past six" to Act.Alarm(6, 30, emptySet(), ""), "set an alarm for quarter to eight" to Act.Alarm(7, 45, emptySet(), ""),
+        "set an alarm for 6 a.m. on weekdays" to Act.Alarm(6, 0, setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY), ""), "set an alarm for 9 pm for medicine" to Act.Alarm(21, 0, emptySet(), "Medicine"), "wake me up in 8 hours" to Act.Alarm(23, 20, emptySet(), ""), "set an alarm for 7:15" to Act.Alarm(7, 15, emptySet(), ""),
+        "set a timer for 10 minutes" to Act.Timer(600, ""), "set a 5 minute timer" to Act.Timer(300, ""), "timer for an hour and a half" to Act.Timer(5400, ""), "start a timer for 1 hour 20 minutes" to Act.Timer(4800, ""), "set a timer for 90 seconds" to Act.Timer(90, ""), "set a ten minute timer for pasta" to Act.Timer(600, "Pasta"), "set a timer for 3 minutes for the eggs" to Act.Timer(180, "The eggs"), "timer two and a half minutes" to Act.Timer(150, ""),
+        "remind me to drink water in 20 minutes" to Act.Remind(now.plusMinutes(20), "Drink water", emptySet()), "remind me in 2 hours to call Dad" to Act.Remind(now.plusHours(2), "Call Dad", emptySet()), "remind me at 5 to buy milk" to Act.Remind(now.withHour(17).withMinute(0), "Buy milk", emptySet()), "remind me tomorrow at 9 am to pay the rent" to Act.Remind(LocalDateTime.of(2026, 3, 12, 9, 0), "Pay the rent", emptySet()),
+        "remind me to take my pills every day at 8 am" to Act.Remind(LocalDateTime.of(2026, 3, 12, 8, 0), "Take my pills", DayOfWeek.entries.toSet()), "remind me on Friday to send the report" to Act.Remind(LocalDateTime.of(2026, 3, 13, 9, 0), "Send the report", emptySet()), "remind me to stretch every 30 minutes" to Act.Remind(now.plusMinutes(30), "Stretch", emptySet(), 1800),
+        "remind me tonight to lock the door" to Act.Remind(now.withHour(19).withMinute(0), "Lock the door", emptySet()), "remind me to call mom tomorrow evening" to Act.Remind(LocalDateTime.of(2026, 3, 12, 19, 0), "Call mom", emptySet()), "add dentist tomorrow at 3 pm to my calendar" to Act.Event("Dentist", LocalDateTime.of(2026, 3, 12, 15, 0)),
+    )
+
+    @Test fun `phone controls`() = check(
+        "turn on the flashlight" to Act.Torch(true), "torch off" to Act.Torch(false), "turn the light off please" to Act.Torch(false), "turn off the torch" to Act.Torch(false), "volume up" to Act.Volume(Level.UP), "turn it up" to Act.Volume(Level.UP), "set the volume to 40 percent" to Act.Volume(Level.SET, 40), "volume 70%" to Act.Volume(Level.SET, 70), "turn down the music" to Act.Volume(Level.DOWN), "mute" to Act.Volume(Level.MUTE), "max volume" to Act.Volume(Level.MAX),
+        "set brightness to half" to Act.Bright(Level.SET, 50), "make the screen brighter" to Act.Bright(Level.UP), "too bright" to Act.Bright(Level.DOWN), "put my phone on silent" to Act.Ringer(0), "vibrate mode" to Act.Ringer(1), "turn on do not disturb" to Act.Quiet(true), "turn on wifi" to Act.Panel(Sheet.WIFI, true), "bluetooth off" to Act.Panel(Sheet.BLUETOOTH, false), "open wifi settings" to Act.Panel(Sheet.WIFI), "display settings" to Act.Panel(Sheet.DISPLAY), "turn on airplane mode" to Act.Panel(Sheet.PLANE, true),
+        "take a photo" to Act.Shoot("photo"), "take a selfie" to Act.Shoot("selfie"), "record a video" to Act.Shoot("video"), "pause" to Act.Media(Key.PAUSE), "next song" to Act.Media(Key.NEXT), "play" to Act.Media(Key.PLAY), "resume the music" to Act.Media(Key.PLAY), "previous track" to Act.Media(Key.PREVIOUS), "stop the music" to Act.Media(Key.PAUSE), "skip this song" to Act.Media(Key.NEXT),
+    )
+
+    @Test fun `the screen`() = check(
+        "go back" to Act.Hand(Press.BACK), "go home" to Act.Hand(Press.HOME), "home" to Act.Hand(Press.HOME), "show recent apps" to Act.Hand(Press.RECENTS), "take a screenshot" to Act.Hand(Press.SHOT), "lock the phone" to Act.Hand(Press.LOCK), "check my notifications" to Act.Hand(Press.NOTIFICATIONS), "close this app" to Act.Hand(Press.CLOSE), "show numbers" to Act.Hand(Press.NUMBERS), "hide numbers" to Act.Hand(Press.NUMBERS_OFF),
+        "tap send" to Act.Tap("send"), "press the subscribe button" to Act.Tap("subscribe"), "click on sign in" to Act.Tap("sign in"), "long press message" to Act.Tap("message", true), "tap 5" to Act.TapNumber(5), "tap number twelve" to Act.TapNumber(12), "scroll down" to Act.Scroll(Dir.DOWN), "scroll to the top" to Act.Scroll(Dir.UP, true), "swipe left" to Act.Swipe(Dir.LEFT), "next reel" to Act.Swipe(Dir.UP),
+        "type Hello there, how are you?" to Act.Type("Hello there, how are you?"), "press enter" to Act.Hand(Press.ENTER), "scroll up a bit" to Act.Scroll(Dir.UP),
+    )
+
+    @Test fun `finding things`() = check(
+        "search for red shoes" to Act.Search("red shoes", Where.WEB), "google how to tie a tie" to Act.Search("how to tie a tie", Where.WEB), "search for cat videos on youtube" to Act.Search("cat videos", Where.YOUTUBE), "open youtube and search for lofi beats" to Act.Search("lofi beats", Where.YOUTUBE), "search Amazon for a phone case" to Act.Search("a phone case", Where.APP, app("Amazon Shopping")), "navigate to the airport" to Act.Go("the airport"), "directions to 12 King Street" to Act.Go("12 King Street"),
+        "find a pharmacy near me" to Act.Go("pharmacy", true), "where is the nearest petrol station" to Act.Go("petrol station", true), "show me pictures of pandas" to Act.Search("pandas", Where.IMAGES), "how tall is Mount Everest" to Act.Search("how tall is Mount Everest", Where.WEB), "who invented the telephone" to Act.Search("who invented the telephone", Where.WEB), "download duolingo" to Act.Search("duolingo", Where.STORE),
+        "play some jazz" to Act.Play("jazz"), "play summer rain on spotify" to Act.Play("summer rain", app("Spotify")), "play drone footage on YouTube" to Act.Search("drone footage", Where.YOUTUBE), "what's the weather" to Act.Search("weather", Where.WEB),
+    )
+
+    @Test fun `the dolls`() = check(
+        "dance" to Act.Do(Trick.DANCE), "do a backflip" to Act.Do(Trick.FLIP), "sing me a song" to Act.Do(Trick.SING), "take a nap" to Act.Nap(true), "wake up" to Act.Nap(false), "silent mode" to Act.Silent(true), "turn off silent mode" to Act.Silent(false), "be quiet" to Act.Silent(true), "you can talk again" to Act.Silent(false), "night mode" to Act.Theme(true), "switch to day mode" to Act.Theme(false), "bring out Miso" to Act.Doll("miso", true), "get quip" to Act.Doll("quip", true), "send Boba home" to Act.Doll("boba", false), "coral go away" to Act.Doll("coral", false),
+        "hide the dolls" to Act.AllDolls(false), "come here" to Act.Walk(0.5f), "go to the left" to Act.Walk(0f), "hide" to Act.Hide, "tell me a joke" to Act.Tell(Fact.JOKE), "fun fact" to Act.Tell(Fact.FACT), "hello" to Act.Tell(Fact.HELLO), "Hey Pom" to Act.Tell(Fact.HELLO), "thank you" to Act.Tell(Fact.THANKS), "good boy" to Act.Tell(Fact.PRAISE), "i love you" to Act.Tell(Fact.LOVE), "who are you" to Act.Tell(Fact.WHO), "what can you do" to Act.Help, "again" to Act.Again, "stop" to Act.Cancel,
+        "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true), "Pom, open the door" to Act.Cannot("I can’t find an app called “the door”."),
+    )
+
+    @Test fun `sums and conversions`() {
+        fun say(s: String) = (act(s) as? Act.Say)?.text ?: "${acts(s)}"
+        val cases = mapOf(
+            "what's 12 times 9" to "*108*", "what is 15 percent of 80" to "*12*", "calculate 7 plus 5 times 2" to "*17*", "square root of 144" to "*12*", "2 to the power of 10" to "*1,024*", "9 squared" to "*81*", "one hundred and twenty five divided by five" to "*25*", "20 percent off 50" to "*40*", "10 minus 14" to "*-4*", "3.5 + 1.25" to "*4.75*", "what is 100 divided by 3" to "*33.3333*", "12 x 12" to "*144*",
+            "5 miles in km" to "5 miles is 8.05 km", "convert 100 fahrenheit to celsius" to "100 °F is 37.78 °C", "how many cups in 2 liters" to "2 litres is 8.45 US cups", "how many minutes in a day" to "1 days is 1,440 minutes", "70 kg in pounds" to "70 kg is 154.3 lb", "0 celsius in fahrenheit" to "0 °C is 32 °F",
+        )
+        val wrong = cases.filter { (s, w) -> say(s) != w }.map { (s, w) -> "$s: want $w got ${say(s)}" }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    @Test fun `several things in one breath`() = check(
+        "turn on the torch and set the volume to 50 percent" to listOf(Act.Torch(true), Act.Volume(Level.SET, 50)), "open spotify and then turn the volume up" to listOf(Act.Open(app("Spotify")), Act.Volume(Level.UP)), "go home then open camera then take a screenshot" to listOf(Act.Hand(Press.HOME), Act.Shoot("photo"), Act.Hand(Press.SHOT)),
+        "text mom I'm late and then open maps" to listOf(Act.Send(mom, "I'm late", Via.SMS), Act.Open(app("Google Maps"))), "text mom I'm late and will call you" to Act.Send(mom, "I'm late and will call you", Via.SMS), "bedtime" to listOf(Act.Bright(Level.SET, 10), Act.Quiet(true), Act.Nap(true)), "hey pom time to wind down please" to listOf(Act.Bright(Level.SET, 10), Act.Quiet(true), Act.Nap(true)),
+    )
+
+    @Test fun `lists and notes`() = check(
+        "add milk, eggs and bread to my shopping list" to Act.ListAdd(listOf("Milk", "Eggs", "Bread")), "what's on my list" to Act.ListShow, "clear my list" to Act.ListClear, "take a note the wifi password is on the fridge" to Act.Note("The wifi password is on the fridge"), "I need to buy soap" to Act.ListAdd(listOf("Soap")),
+    )
+
+    @Test fun `nonsense is left alone`() = check("purple elephants quietly" to null, "blah blah" to null, "the" to null, "umm" to null, "and so I said to her" to null, "it was raining" to null)
+
+    @Test fun `the best guess wins`() {
+        val p = brain().understand(listOf("open what's up", "open WhatsApp", "opened what's up"), now)!!
+        assertEquals(Act.Open(app("WhatsApp")), p.steps[0])
+        assertEquals(Act.Torch(true), brain().understand(listOf("turn on the porch", "turn on the torch"), now)!!.steps[0])
+    }
+
+    @Test fun `unknown steps in a home-made command say so`() { assertIs<Act.Cannot>(brain().understand(listOf("do the impossible"), now)!!.steps[0]) }
+
+    @Test fun `choices and dice stay in range`() {
+        repeat(40) {
+            val n = Regex("\\d+").find((act("roll a dice") as Act.Say).text)!!.value.toInt(); assertTrue(n in 1..6)
+            val r = Regex("\\d+").find((act("pick a number between 5 and 9") as Act.Say).text)!!.value.toInt(); assertTrue(r in 5..9)
+            assertTrue((act("choose pizza or pasta") as Act.Say).text in listOf("*Pizza!*", "*Pasta!*"))
+        }
+    }
+
+    @Test fun `times of day`() {
+        fun at(s: String) = Times.moment(s, now)?.at?.toString()
+        assertEquals("2026-03-11T17:00", at("5")); assertEquals("2026-03-12T03:00", at("3 am")); assertEquals("2026-03-11T19:30", at("half past seven")); assertEquals("2026-03-12T12:00", at("noon tomorrow")); assertEquals("2026-03-11T16:50", at("in an hour and a half"))
+        assertEquals("2026-03-12T00:00", at("midnight")); assertEquals("2026-03-14T10:00", at("saturday at 10 am")); assertEquals("2026-03-11T18:45", at("quarter to 7")); assertEquals("2026-03-11T21:05", at("nine oh five pm")); assertEquals("2026-03-11T22:10", at("ten past ten")); assertEquals("2026-03-13T09:00", at("day after tomorrow")); assertNull(at("bananas")); assertNull(at("25 o'clock"))
+        assertEquals("2026-03-12T00:20", at("in 9 hours")); assertEquals("2026-03-11T18:30", at("18:30")); assertEquals("2026-03-12T06:15", at("6 15 am"))
+    }
+
+    @Test fun `numbers`() {
+        fun n(s: String) = Numbers.all(s)
+        assertEquals(125.0, n("one hundred and twenty five")); assertEquals(42.0, n("forty two")); assertEquals(1500.0, n("fifteen hundred")); assertEquals(2.5, n("two and a half")); assertEquals(3.14, n("three point one four")); assertEquals(1_200_000.0, n("one million two hundred thousand")); assertEquals(0.5, n("half")); assertEquals(1001.0, n("a thousand and one")); assertEquals(-7.0, n("minus seven")); assertNull(n("cheese")); assertEquals(21.0, n("twenty-one"))
+        assertEquals("+15550100", Numbers.phone("+1 555 0100")); assertEquals("5550100", Numbers.phone("triple five zero one double oh")); assertNull(Numbers.phone("mom"))
+        assertTrue(abs(assertNotNull(Sums.solve("cube root of 27")) - 3) < 1e-9)
+    }
+
+    @Test fun `a phrase is understood quickly`() {
+        val b = Brain(Book((1..220).map { App("Some App $it", "$it") } + book.apps, (1..900).map { Person("Friend Number$it", "555$it") } + book.people, book.dolls, book.recipes))
+        repeat(20) { b.understand(listOf("text sam I'm on my way"), now) }
+        val t = System.nanoTime(); repeat(10) { b.understand(listOf("text sam I'm on my way and then open maps", "text them I am on my way", "tell sam on my way"), now) }
+        val ms = (System.nanoTime() - t) / 10e6; println("understand: %.1f ms".format(ms)); assertTrue(ms < 400, "$ms ms")
+    }
+}

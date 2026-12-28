@@ -1,0 +1,96 @@
+package dolls.brain
+
+import dolls.mind.Trick
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+
+/** An app on the phone. [id] is whatever the phone needs to start it. */
+data class App(val label: String, val id: String)
+/** Someone in the address book. */
+data class Person(val name: String, val number: String, val email: String = "", val kind: String = "")
+/** A home-made command: say any of [says], and the [steps] run one after another. */
+data class Recipe(val name: String, val says: List<String>, val steps: List<String>, val on: Boolean = true)
+
+/** Everything a phrase can refer to. */
+class Book(
+    val apps: List<App> = emptyList(),
+    val people: List<Person> = emptyList(),
+    /** Doll id → names it answers to. */
+    val dolls: Map<String, List<String>> = emptyMap(),
+    val recipes: List<Recipe> = emptyList(),
+) { val names = dolls.values.flatten().map { Like.plain(it) }.filter { ' ' !in it } }
+
+enum class Where { WEB, YOUTUBE, MAPS, STORE, IMAGES, SPOTIFY, WIKI, APP }
+enum class Via { SMS, WHATSAPP }
+enum class Dir { UP, DOWN, LEFT, RIGHT }
+enum class Sheet(val label: String) { WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DATA("mobile data"), PLANE("airplane mode"), HOTSPOT("hotspot"), LOCATION("location"), NFC("NFC"), BATTERY("battery"), DISPLAY("display"), SOUND("sound"), APPS("apps"), STORAGE("storage"), LANGUAGE("language"), ACCESSIBILITY("accessibility"), PRIVACY("privacy"), DATE("date and time"), UPDATE("system update"), WALLPAPER("wallpaper"), SETTINGS("settings") }
+enum class Key { PLAY, PAUSE, NEXT, PREVIOUS, STOP }
+enum class Press { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK, SHOT, LOCK, POWER, SPLIT, ENTER, CLOSE, NUMBERS, NUMBERS_OFF, READ }
+enum class Fact { TIME, DATE, BATTERY, STORAGE, JOKE, FACT, THOUGHT, HELLO, THANKS, WHO, HOW, LOVE, BYE, MORNING, NIGHT, PRAISE, SORRY }
+enum class Level { SET, UP, DOWN, MAX, MIN, MUTE, UNMUTE }
+
+/** One thing to do. */
+sealed interface Act {
+    /** Needs a moment to change your mind before it happens. */
+    val careful: Boolean get() = false
+
+    data class Open(val app: App) : Act
+    data class Search(val what: String, val where: Where, val app: App? = null) : Act
+    data class Go(val place: String, val near: Boolean = false) : Act
+    data class Play(val what: String, val app: App? = null) : Act
+    data class Media(val key: Key) : Act
+    data class Call(val who: Person) : Act { override val careful get() = true }
+    data class Send(val who: Person, val body: String, val via: Via) : Act { override val careful get() = true }
+    data class Mail(val who: Person?, val subject: String, val body: String) : Act
+    data class Alarm(val hour: Int, val minute: Int, val days: Set<DayOfWeek>, val label: String) : Act
+    data class Timer(val seconds: Int, val label: String) : Act
+    data class Remind(val at: LocalDateTime, val what: String, val days: Set<DayOfWeek>, val everySeconds: Int = 0) : Act
+    data class Event(val title: String, val at: LocalDateTime?) : Act
+    data class Torch(val on: Boolean?) : Act
+    data class Volume(val level: Level, val percent: Int = 0) : Act
+    data class Bright(val level: Level, val percent: Int = 0) : Act
+    /** 0 = silent, 1 = vibrate, 2 = ring. */
+    data class Ringer(val mode: Int) : Act
+    data class Quiet(val on: Boolean) : Act
+    data class Panel(val sheet: Sheet, val on: Boolean? = null) : Act
+    data class Shoot(val kind: String) : Act
+    data class Hand(val press: Press) : Act
+    data class Tap(val label: String, val long: Boolean = false) : Act
+    data class TapNumber(val n: Int) : Act
+    data class Type(val text: String) : Act
+    data class Scroll(val dir: Dir, val toEnd: Boolean = false) : Act
+    data class Swipe(val dir: Dir) : Act
+    data class Note(val text: String) : Act
+    data class ListAdd(val items: List<String>) : Act
+    data object ListShow : Act
+    data object ListClear : Act
+    data class Tell(val fact: Fact) : Act
+    /** The answer is already known; just say it. */
+    data class Say(val text: String, val clip: String = "") : Act
+    data class Count(val from: Int) : Act
+    data class Do(val trick: Trick) : Act
+    /** 0 = left edge, 1 = right edge. */
+    data class Walk(val place: Float) : Act
+    data class Doll(val id: String, val on: Boolean) : Act
+    data class AllDolls(val on: Boolean) : Act
+    data class Nap(val on: Boolean) : Act
+    data object Hide : Act
+    data class Silent(val on: Boolean) : Act
+    data class Theme(val dark: Boolean?) : Act
+    /** Dress up: "hat", "glasses", "neck" or "back", and the item's name. */
+    data class Wear(val slot: String, val item: String) : Act
+    data class Wait(val seconds: Int) : Act
+    /** Another doll-side question before anything can happen. */
+    data class Ask(val question: String, val gap: Gap, val options: List<String> = emptyList(), val people: List<Person> = emptyList(), val via: Via = Via.SMS, val body: String = "", val call: Boolean = false) : Act
+    data object Again : Act
+    data object Cancel : Act
+    data object Help : Act
+    /** Not possible, and why. */
+    data class Cannot(val why: String) : Act
+}
+
+/** What a question is waiting for. */
+enum class Gap { PERSON, BODY, WHICH, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM }
+
+/** What a phrase came to mean. */
+class Plan(val steps: List<Act>, val score: Float, val heard: String)

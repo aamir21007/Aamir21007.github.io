@@ -89,7 +89,8 @@ fun drift(t: Float, seed: Int = 0): Float {
 
 /** Small seedable random source, so behaviour can be replayed in tests. */
 class Dice(seed: Long = System.nanoTime()) {
-    private val r = java.util.Random(seed)
+    // Neighbouring seeds would otherwise start with nearly the same numbers.
+    private val r = java.util.Random((seed xor (seed ushr 30)) * -0x40a7b892e31b1a47L xor 0x5DEECE66DL)
     fun f() = r.nextFloat()
     fun range(a: Float, b: Float) = a + (b - a) * r.nextFloat()
     fun int(n: Int) = r.nextInt(n)
