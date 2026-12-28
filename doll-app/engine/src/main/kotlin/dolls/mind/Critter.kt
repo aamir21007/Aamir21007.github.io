@@ -75,8 +75,8 @@ class Critter(
     /** How often this moment deserves a new frame. */
     val fps: Int get() = when {
         state == State.HELD || state == State.AIR || moving -> 60
+        state == State.ASLEEP -> if (puppet.fx.alive > 0) 15 else 12
         puppet.talk > 0.02f || state == State.SERVING || puppet.fx.alive > 0 -> 40
-        state == State.ASLEEP -> 12
         puppet.clip == Clip.STAND || puppet.clip == Clip.SIT || puppet.clip == Clip.PEEK || puppet.clip == Clip.READ -> 24
         else -> 40
     }
@@ -90,6 +90,7 @@ class Critter(
         if (pokeClock > 0f) { pokeClock -= dt; if (pokeClock <= 0f) pokes = 0 }
         val ox = x; val oy = y; val ovx = seenVx; val ovy = seenVy
         if (state != State.HELD) {
+            if (world.tidy != tidy) { tidy = world.tidy; if (tidy && (state == State.WALL || state == State.CEILING || state == State.FREE && habits.gravity && edge == 0 && y > floorY + 40f)) { vx = 0f; vy = 0f; puppet.pendulum = 0f; run(State.AIR) { fall(false) } } }
             val s = script
             if (s != null && s.hasNext()) s.next() else { script = null; decide() }
             // The floor can move (keyboard); dolls on the ground ride along.
@@ -103,7 +104,7 @@ class Critter(
         puppet.pushX = clamp((seenVx - ovx) / d, -900f, 900f) * 0.35f; puppet.pushY = clamp((seenVy - ovy) / d, -900f, 900f) * 0.3f
         puppet.update(dt)
     }
-    private var seenVx = 0f; private var seenVy = 0f
+    private var seenVx = 0f; private var seenVy = 0f; private var tidy = false
     /** True while a script has a good reason to be off the ground. */
     private var lofty = false
 
@@ -270,8 +271,7 @@ class Critter(
             out += Idea("ride", 1.3f * go, 0f) { ride() }
             out += Idea("cruise", 0.9f * go, 0f) { cruise() }
             out += Idea("peek", 1.3f * go, 0.4f) { hideAndPeek() }
-            out += Idea("balloon", 1.5f * go, 0f) { balloon() }
-            if (habits.climbs) out += Idea("climb", 2.2f * go, 0f) { climbing() }
+            if (!world.tidy) { out += Idea("balloon", 1.5f * go, 0f) { balloon() }; if (habits.climbs) out += Idea("climb", 2.2f * go, 0f) { climbing() } }
         }
         return out
     }

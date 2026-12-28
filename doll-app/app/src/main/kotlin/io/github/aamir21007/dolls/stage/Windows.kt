@@ -60,9 +60,19 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
     private val remove = Runnable { drop() }
     private var headX = 0; private var headY = 0; private var footY = 0; private var screenW = 0; private var top = 0
     val open get() = state.speech != null
+    /** When it appeared. */
+    var born = 0L; private set
+    /** Left edge, and top edge if it had the screen to itself. */
+    var x = 0; private set
+    var rest = 0; private set
+    val width get() = view?.width ?: 0
+    val height get() = view?.height ?: 0
+    /** Top edge it is heading for, and how far it has been pushed up so far. */
+    var goal = 0
+    var push = 0f
 
     fun show(s: Speech) {
-        state.dark = dark(); state.speech = s
+        state.dark = dark(); state.speech = s; born = System.nanoTime()
         val old = view
         if (old != null) { old.removeCallbacks(remove); return }
         val v = ComposeView(context); owner.adopt(v); view = v
@@ -74,17 +84,22 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
 
     /** Fades out; the window goes once that has played. */
     fun hide() { if (state.speech == null) return; state.speech = null; view?.postDelayed(remove, 420) }
-    fun drop() { state.speech = null; view?.let { it.removeCallbacks(remove); runCatching { wm.removeViewImmediate(it) } }; view = null }
+    fun drop() { state.speech = null; view?.let { it.removeCallbacks(remove); runCatching { wm.removeViewImmediate(it) } }; view = null; push = 0f }
 
-    fun follow(x: Int, head: Int, foot: Int, width: Int, roof: Int) { headX = x; headY = head; footY = foot; screenW = width; top = roof; place(false) }
+    fun follow(x: Int, head: Int, foot: Int, width: Int, roof: Int) { headX = x; headY = head; footY = foot; screenW = width; top = roof; aim() }
+    fun settle() = place(false)
 
-    private fun place(force: Boolean) {
-        val v = view ?: return; val w = v.width; val h = v.height; if (w == 0) return
+    private fun aim() {
+        val w = width; val h = height; if (w == 0) return
         val edge = (8 * density).roundToInt(); val gap = (3 * density).roundToInt()
-        val x = (headX - w / 2).coerceIn(edge, maxOf(edge, screenW - w - edge))
+        x = (headX - w / 2).coerceIn(edge, maxOf(edge, screenW - w - edge))
         // Above the head if there is room, otherwise below the feet.
-        val under = headY - gap - h < top + edge; val y = if (under) footY + gap else headY - gap - h
+        val under = headY - gap - h < top + edge; rest = if (under) footY + gap else headY - gap - h
         state.below = under; state.tail = ((headX - x).toFloat() / w).coerceIn(0.09f, 0.91f)
+    }
+    private fun place(force: Boolean) {
+        val v = view ?: return; if (v.width == 0) return
+        if (force) aim(); val y = if (state.below) rest else maxOf(rest - push.roundToInt(), minOf(rest, top))
         if (force || params.x != x || params.y != y) { params.x = x; params.y = y; runCatching { wm.updateViewLayout(v, params) } }
     }
 }
@@ -98,13 +113,15 @@ class MenuWindow(context: Context, private val store: Store, private val dark: B
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val w = window ?: return
+        // Asking for the frame creates it; without one Android 12 and later cannot take a blur.
+        w.decorView
         w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
         w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         val wm = context.sys<WindowManager>()
         val live = Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
         w.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = 30 * density; setColor(if (live) 0x01FFFFFF else 0) })
-        if (live && Build.VERSION.SDK_INT >= 31) w.setBackgroundBlurRadius((26 * density).toInt())
+        if (live && Build.VERSION.SDK_INT >= 31) runCatching { w.setBackgroundBlurRadius((26 * density).toInt()) }
         w.setGravity(Gravity.TOP or Gravity.START); w.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
         if (Build.VERSION.SDK_INT >= 30) w.attributes = w.attributes.apply { fitInsetsTypes = 0 }
         setContentView(ComposeView(context).apply { setContent { Dressed(context, store) { QuickMenu(title, hint, items, dark, live, leaving) { close() } } } })

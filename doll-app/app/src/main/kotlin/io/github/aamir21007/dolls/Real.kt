@@ -107,9 +107,9 @@ class Real(private val a: MainActivity) : Outside {
         else { ready(); DollService.start(a, DollService.TALK, seen = true) }
     }
     private var shelf: Int? = 0; private var inFront = false
-    override fun ledge(px: Int?) { shelf = px; if (inFront) DollService.show?.visit(px) }
+    override fun ledge(px: Int?) { shelf = px; if (inFront) DollService.show?.visit(px, true) }
     /** While the app is in front, dolls that are out stand on its tab bar; otherwise on the edge of the screen. */
-    fun front(on: Boolean) { inFront = on; DollService.show?.visit(if (on) shelf else 0) }
+    fun front(on: Boolean) { inFront = on; DollService.show?.visit(if (on) shelf else 0, on) }
     override fun cancel(later: Int) = Laters.cancel(a, later)
 
     // ---- Sounds inside the app -----------------------------------------------------------------------

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.pointer.pointerInput
@@ -247,6 +248,8 @@ fun SceneryView(s: Scenery, store: Store, modifier: Modifier = Modifier, live: B
         }
         Canvas(Modifier.fillMaxSize().layout { m, c -> val p = m.measure(c); size = IntSize(p.width, p.height); layout(p.width, p.height) { p.place(0, 0) } }) {
             val b = s.backdrop; b.frame; val img = b.sharp ?: return@Canvas
+            // Pushed up by a scrolled page, the picture ends before the screen does; the ground goes on.
+            val end = b.y + b.slide() + img.height * b.scale; if (end < this.size.height) drawRect(b.under, Offset(0f, end - 1f), Size(this.size.width, this.size.height - end + 1f))
             drawImage(img, IntOffset.Zero, IntSize(img.width, img.height), IntOffset(b.x.roundToInt(), (b.y + b.slide()).roundToInt()), IntSize((img.width * b.scale).roundToInt(), (img.height * b.scale).roundToInt()), filterQuality = FilterQuality.None)
         }
         // Whoever talks in here gets a bubble in here.

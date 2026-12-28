@@ -90,8 +90,15 @@ fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean
     SideEffect { scenery.night = night; scenery.hour = if (dark) 23f else hour.coerceIn(7.4f, 17.4f); scenery.mayTalk = way.tab != 3 && !way.naming; scenery.backdrop.slide = way::slide }
     LaunchedEffect(scenery) { scenery.onTell = { id, text -> scope.launch { val b = scenery.bubbles.getOrPut(id) { BubbleState() }; b.dark = store.dark(systemDark, clock()); val s = Speech.Line(text); b.open = true; b.speech = s; tick++; delay(2300L + dolls.talk.Marks.words(text) * 340L); if (b.speech === s) b.speech = null } } }
     LaunchedEffect(dark) { outside.shade(dark) }
-    // Dolls that are out climb onto the tab bar while the app is open, and make room for panels.
-    val ledge = if (!store.welcomed || way.dressing != null || way.naming || way.sheet != null) null else with(d) { 78.dp.roundToPx() }; LaunchedEffect(ledge, outside.out) { outside.ledge(ledge) }
+    // Dolls that are out stand on the edge of the glass while the app is open, never in front of buttons, and make room for panels.
+    val ledge = when {
+        !store.welcomed || way.dressing != null || way.naming || way.sheet != null -> null
+        way.tab < 2 && way.stage[way.tab] > 0f -> (high - with(d) { edges.bottom.toPx() + 3.dp.toPx() } - way.stage[way.tab]).roundToInt()
+        else -> with(d) { 78.dp.roundToPx() }
+    }
+    LaunchedEffect(ledge, outside.out) { outside.ledge(ledge) }
+    // The welcome plays on the tree stump; afterwards everything starts at home.
+    var newcomer by remember { mutableStateOf(!store.welcomed) }; LaunchedEffect(store.welcomed) { if (store.welcomed && newcomer) { newcomer = false; way.go(0) } }
     val out = store.out.map { it.id }; LaunchedEffect(scenery, out, store.on, outside.access.overlay) { scenery.seat() }
     Follow(way, scenery, wide, high, with(d) { (edges.top + (if (way.dressing != null || !store.welcomed) 58.dp else 86.dp)).toPx() })
     var before by remember { mutableIntStateOf(0) }
@@ -150,7 +157,7 @@ fun Page(i: Int, title: String, content: @Composable ColumnScope.() -> Unit) = B
     SideEffect { way.scrolls[i] = { scroll.value.toFloat() }; if (way.stage[i] != rim.toFloat()) way.stage[i] = rim.toFloat() }
     Txt(title, Type.HUGE, modifier = Modifier.offset { IntOffset(0, -scroll.value) }.padding(start = 24.dp, end = 24.dp, top = e.top + 14.dp))
     // A little wider than the screen, so that only its top edge shows.
-    Box(Modifier.layoutWider(3.dp).offset { IntOffset(0, (rim - scroll.value).coerceAtLeast(-60.dp.roundToPx())) }.glass(34.dp))
+    Box(Modifier.layoutWider(3.dp, 110.dp).offset { IntOffset(0, (rim - scroll.value).coerceAtLeast(-60.dp.roundToPx())) }.glass(34.dp))
     Column(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
         drawContent(); val h = size.height; val a = e.top.toPx() * 0.7f; val b = (e.top + 18.dp).toPx(); val c = h - (e.bottom + 82.dp).toPx(); val f = h - (e.bottom + 34.dp).toPx()
         // Lists fade out under the clock and behind the tab bar.
@@ -160,9 +167,9 @@ fun Page(i: Int, title: String, content: @Composable ColumnScope.() -> Unit) = B
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 14.dp), Arrangement.spacedBy(20.dp)) { Spacer(Modifier.height(0.dp)); content(); Spacer(Modifier.height(e.bottom + 92.dp)) }
     }
 }
-/** Lets something stick out on both sides by [by]. */
-private fun Modifier.layoutWider(by: Dp) = this.then(Modifier.fillMaxSize().layoutBy(by))
-private fun Modifier.layoutBy(by: Dp) = layout { m, c -> val x = by.roundToPx(); val p = m.measure(c.copy(minWidth = c.maxWidth + 2 * x, maxWidth = c.maxWidth + 2 * x, minHeight = c.maxHeight, maxHeight = c.maxHeight)); layout(c.maxWidth, c.maxHeight) { p.place(-x, 0) } }
+/** Lets something stick out on both sides by [by], and at the bottom by [below]. */
+private fun Modifier.layoutWider(by: Dp, below: Dp) = this.then(Modifier.fillMaxSize().layoutBy(by, below))
+private fun Modifier.layoutBy(by: Dp, below: Dp) = layout { m, c -> val x = by.roundToPx(); val w = c.maxWidth + 2 * x; val h = c.maxHeight + below.roundToPx(); val p = m.measure(c.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h)); layout(c.maxWidth, c.maxHeight) { p.place(-x, 0) } }
 
 /** A titled group of lines on the sheet. */
 @Composable fun Section(title: String?, note: String? = null, content: @Composable ColumnScope.() -> Unit) {

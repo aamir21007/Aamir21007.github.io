@@ -6,6 +6,8 @@ import dolls.motion.Clip
 class World(var w: Float = 270f, var h: Float = 560f) {
     /** Raised floor, for example the top of the keyboard. */
     var floor = 0f
+    /** Best behaviour, for example inside our own app: everyone stays on the floor, away from the buttons. */
+    var tidy = false
 }
 
 enum class Roam(val label: String, val blurb: String) {

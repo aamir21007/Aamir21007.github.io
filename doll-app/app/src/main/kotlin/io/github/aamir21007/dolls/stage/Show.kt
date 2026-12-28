@@ -16,6 +16,7 @@ import dolls.art.Glasses
 import dolls.art.Hat
 import dolls.art.Neckwear
 import dolls.brain.*
+import dolls.core.approach
 import dolls.mind.*
 import dolls.motion.Clip
 import dolls.motion.Puff
@@ -136,9 +137,9 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     /** Our own app is in front: the dolls stand on its tab bar, or stay out of the way of its panels. */
-    fun visit(ledge: Int?) { val h = ledge == null; this.ledge = ledge ?: 0; lift(); if (h != crowded) { crowded = h; decide() } }
+    fun visit(ledge: Int?, inside: Boolean) { val h = ledge == null; this.ledge = ledge ?: 0; world.tidy = inside; lift(); if (h != crowded) { crowded = h; decide() } }
     private var ledge = 0; private var crowded = false; private var keys: Int? = null
-    private fun lift() { val k = keys; world.floor = maxOf(ledge, if (k != null && k < floor) floor - k else 0).div(scale.toFloat()).coerceAtMost(world.h * 0.6f) }
+    private fun lift() { val k = keys; world.floor = maxOf(ledge, if (k != null && k < floor) floor - k else 0).div(scale.toFloat()).coerceAtMost(world.h * 0.7f) }
     /** Something new was allowed. */
     fun news() { scope.launch { refreshBook() }; pulse.run() }
 
@@ -157,7 +158,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     private fun roll() {
         val want = panes.isNotEmpty() && (visible || panes.values.any { it.doll.state == Critter.State.LEAVING })
-        if (want && !rolling) { rolling = true; last = System.nanoTime(); Choreographer.getInstance().postFrameCallback(this) } else if (!want) { rolling = false; panes.values.forEach { it.step(0f, floor) } }
+        if (want && !rolling) { rolling = true; last = System.nanoTime(); Choreographer.getInstance().let { it.removeFrameCallback(this); it.postFrameCallback(this) } } else if (!want) rolling = false
     }
 
     override fun doFrame(now: Long) {
@@ -170,8 +171,19 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             p.step(dt, floor); busy = maxOf(busy, p.doll.fps)
             balloons[id]?.let { b -> if (b.open) b.follow(p.screenX, p.headY, p.screenY, screenW, roof) }
         }
+        spread(dt)
         troupe.mingle(dt)
-        Choreographer.getInstance().postFrameCallbackDelayed(this, if (busy >= 40) 0 else 1000L / busy - 14)
+        Choreographer.getInstance().postFrameCallbackDelayed(this, if (busy >= 60) 0 else 1000L / busy - 14)
+    }
+
+    /** Bubbles never cover each other: an older one slides up and makes room, like messages in a chat. */
+    private fun spread(dt: Float) {
+        val open = balloons.values.filter { it.open && it.width > 0 }.sortedByDescending { it.born }; val gap = 3 * scale; val placed = ArrayList<Balloon>(open.size)
+        for (b in open) {
+            var top = b.rest
+            if (!b.state.below) for (o in placed.sortedByDescending { it.goal }) if (b.x < o.x + o.width && b.x + b.width > o.x && top < o.goal + o.height + gap && top + b.height + gap > o.goal) top = o.goal - gap - b.height
+            b.goal = top; b.push = approach(b.push, (b.rest - top).toFloat(), 11f, dt); b.settle(); placed += b
+        }
     }
 
     /** Things that change slowly: battery, music, the hour, the keyboard. */
@@ -276,7 +288,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         items += MenuItem("gear", "Settings") { openApp("settings") }
         val t = java.time.LocalTime.now(); val next = store.later.minByOrNull { it.at }
         val hint = if (next != null) (next.what.ifBlank { if (next.timer) "Timer" else "Reminder" }) + " in " + Times.show(((next.at - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(1)) else "${Times.clock(t, android.text.format.DateFormat.is24HourFormat(context))} · ${senses.battery}%"
-        menu = MenuWindow(context, store, service.dark(), d.name, hint, items) { menu = null; if (c.state == Critter.State.SERVING && listener == null && job?.isActive != true) c.release() }.also { it.open(p.screenX, p.headY, p.screenY, screenW, roof) }
+        menu = MenuWindow(context, store, service.dark(), d.name, hint, items) { menu = null; if (c.state == Critter.State.SERVING && (listener == null || loop) && job?.isActive != true) c.release() }.also { it.open(p.screenX, p.headY, p.screenY, screenW, roof) }
     }
     fun openApp(where: String) { context.startActivity(Intent(context, MainActivity::class.java).putExtra("go", where).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
 

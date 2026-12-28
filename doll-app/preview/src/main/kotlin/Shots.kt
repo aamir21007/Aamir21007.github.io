@@ -63,9 +63,9 @@ fun main(args: Array<String>) {
         }
     }
     if (on("glyphs")) shot("$out/glyphs.png", 1200, 700, 2f, 2) { CompositionLocalProvider(LocalTones provides Tones(0f)) { @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.fillMaxSize().background(Color(0xFFEAF1EA)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { for (n in Glyphs.all.keys) { Glyph(n, 48.dp); Badge(n, Color(0xFF3E8E66)) } } } }
-    fun app(name: String, dark: Boolean, st: Store, frames: Int = 70, w: Int = 1080, h: Int = 2340, tap: Offset? = null, setup: (Way, Pretend) -> Unit = { _, _ -> }) {
+    fun app(name: String, dark: Boolean, st: Store, frames: Int = 70, w: Int = 1080, h: Int = 2340, tap: Offset? = null, wheel: Float = 0f, setup: (Way, Pretend) -> Unit = { _, _ -> }) {
         if (!on(name)) return; val o = Pretend(st).also { it.access = Access(true, true, true, true, true, true, true, true, true, true) }; val way = Way().also { it.star = st.lead }; setup(way, o); st.mode = if (dark) Mode.NIGHT else Mode.DAY
-        shot("$out/$name.png", w, h, w / 392f, frames, step = { sc, i -> if (tap != null && i == 45) sc.sendPointerEvent(PointerEventType.Press, tap); if (tap != null && i == 47) sc.sendPointerEvent(PointerEventType.Release, tap) }) { Everything(st, o, Edges(36.dp, 20.dp), dark, {}, clock = { if (dark) 22f else 11f }, seed = 5L, way = way) }
+        shot("$out/$name.png", w, h, w / 392f, frames, step = { sc, i -> if (tap != null && i == 45) sc.sendPointerEvent(PointerEventType.Press, tap); if (tap != null && i == 47) sc.sendPointerEvent(PointerEventType.Release, tap); if (wheel != 0f && i in 20..29) sc.sendPointerEvent(PointerEventType.Scroll, Offset(w / 2f, h * 0.6f), scrollDelta = Offset(0f, wheel)) }) { Everything(st, o, Edges(36.dp, 20.dp), dark, {}, clock = { if (dark) 22f else 11f }, seed = 5L, way = way) }
     }
     fun old() = store().also { it.change { welcomed = true; on = true; doll("miso").out = true } }
     fun Way.to(i: Int) { at(i); kotlinx.coroutines.runBlocking { page.snapTo(i.toFloat()) } }
@@ -73,6 +73,7 @@ fun main(args: Array<String>) {
     app("dolls-day", false, old()) { w, _ -> w.to(1); w.star = "quip" }; app("dolls-night", true, old()) { w, _ -> w.to(1); w.star = "coral" }
     app("dress-day", false, old()) { w, _ -> w.to(1); w.star = "ember"; w.dressing = "ember" }
     app("tricks-day", false, old()) { w, _ -> w.to(2) }; app("tricks-night", true, old()) { w, _ -> w.to(2) }
+    app("settings-end", false, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-end-night", true, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-mid", false, old(), wheel = 1.2f) { w, _ -> w.to(3) }; app("tricks-end", true, old(), wheel = 60f) { w, _ -> w.to(2) }
     app("settings-day", false, old()) { w, _ -> w.to(3) }; app("settings-night", true, old()) { w, _ -> w.to(3) }
     app("name-day", false, old()) { w, _ -> w.to(3); w.naming = true }
     app("welcome-day", false, store()); app("welcome-night", true, store())

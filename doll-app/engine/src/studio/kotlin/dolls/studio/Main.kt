@@ -14,9 +14,17 @@ fun main(args: Array<String>) {
         "scene" -> scene(args[1])
         "hear" -> hear(args[1])
         "icons" -> icons(args[1], args[2])
+        "speed" -> speed()
         "life" -> life(args[1], args[2], args[3].toLong(), args[4])
         else -> println("cast <file>")
     }
+}
+
+/** How long one picture of each doll takes to draw. */
+fun speed() {
+    val c = Canvas(112, 124, 56, 108); val all = ArrayList<Pair<String, Double>>()
+    for (round in 0..2) { all.clear(); for (d in Cast.all) { val p = dolls.motion.Puppet(d, Look(), dolls.motion.Souls.of(d.id).gait); p.play(dolls.motion.Clip.WALK); val t = System.nanoTime(); repeat(200) { p.update(0.033f); p.draw(c) }; all += d.id to (System.nanoTime() - t) / 200e6 } }
+    println(all.joinToString { "%s %.2f ms".format(it.first, it.second) } + "  average %.2f ms".format(all.sumOf { it.second } / all.size))
 }
 
 const val CW = 84

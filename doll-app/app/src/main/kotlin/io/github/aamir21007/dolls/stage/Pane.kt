@@ -64,8 +64,9 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
     }
 
     var scale = 4
-    /** Extra see-through, for example while hidden behind a full-screen video. */
+    /** Off the screen for now, for example during a full-screen video. */
     var hidden = false
+        set(v) { field = v; if (v) clear() }
     private val front = Canvas(W, H, OX, OY); private val back = Canvas(W, H, OX, OY)
     private var drawing = back
     private val snug = Frame(OX - 32, OY - 78, 64, 88); private val wide = Frame(0, 0, W, H)
@@ -87,18 +88,21 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         var left = min(owed, 0.12f); val passed = owed; owed = 0f
         while (left > 0.0001f) { val s = min(left, 0.034f); doll.update(s); left -= s }
         if (roomy > 0f) roomy -= passed
-        if (hidden) { clear(); return }
+        if (hidden) return
         screenX = (doll.x * scale).roundToInt(); screenY = floor - (doll.y * scale).roundToInt()
         val px = screenX - OX * scale; val py = screenY - OY * scale
         busy = true; val c = drawing
         val fx = doll.puppet.fx; if (active === snug && touching) { fx.left = snug.cutX; fx.top = snug.cutY; fx.right = snug.cutX + snug.w } else { fx.left = 0; fx.top = 0; fx.right = W }
-        paint.execute { doll.puppet.draw(c); val spill = spills(c); main.post { busy = false; if (gone) return@post; show(c, spill, px, py) } }
+        paint.execute { doll.puppet.draw(c); val spill = spills(c); val same = front.argb.contentEquals(back.argb); main.post { busy = false; if (gone) return@post; show(c, spill, same, px, py) } }
     }
 
-    private fun show(c: Canvas, spill: Boolean, px: Int, py: Int) {
+    private fun show(c: Canvas, spill: Boolean, same: Boolean, px: Int, py: Int) {
         drawing = if (c === back) front else back
         if (hidden) { clear(); return }
         if (spill) roomy = 0.7f
+        // Standing still between two breaths: nothing to do for the phone.
+        if (same && px == lastX && py == lastY && scale == lastScale && active.shown && roomy <= 0f && !(if (active === snug) wide else snug).attached) return
+        lastX = px; lastY = py; lastScale = scale
         // Never swap windows under a finger: that would cut the touch short.
         val want = if (touching) active else if (roomy > 0f) wide else snug
         want.load(c.argb); want.put(px, py)
@@ -113,6 +117,7 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         return false
     }
 
+    private var lastX = 0; private var lastY = 0; private var lastScale = 0
     private var gone = false
     private fun clear() { snug.drop(); wide.drop() }
     fun close() { gone = true; main.removeCallbacks(long); clear() }

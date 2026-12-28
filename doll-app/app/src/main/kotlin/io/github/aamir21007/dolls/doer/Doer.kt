@@ -235,7 +235,10 @@ class Doer(private val c: Context, private val store: Store) {
 
     private suspend fun tap(a: Act.Tap, spark: (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands
-        val t = h.find(a.label) ?: return no("I can't see “${a.label}”.| Say *show numbers* and pick one!")
+        // Not on the screen? Have a look further down the page, and come back if it is not there either.
+        var t = h.find(a.label); var pages = 0
+        while (t == null && pages < 4 && h.scroll(Dir.DOWN)) { pages++; delay(650); t = h.find(a.label) }
+        if (t == null) { repeat(pages) { h.scroll(Dir.UP); delay(260) }; return no("I can't find “${a.label}”.| Say *show numbers* and pick one!") }
         spark(t); delay(420)
         return if (h.tap(t, a.long)) done else no("“${t.label}” won't budge.")
     }

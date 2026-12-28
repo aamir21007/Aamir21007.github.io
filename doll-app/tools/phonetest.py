@@ -66,7 +66,7 @@ def windows():
     """Frames of our floating windows: {(left, top, right, bottom)}."""
     d = sh("dumpsys", "window", "windows"); out = []
     for part in re.split(r"\n\s*Window #\d+ ", d)[1:]:
-        if "ty=APPLICATION_OVERLAY" not in part or PKG not in part.split("\n", 3)[0] + part[:1500]: continue
+        if not re.search(r"ty=(APPLICATION_OVERLAY|2038)\b", part) or PKG not in part.split("\n", 3)[0] + part[:1500]: continue
         m = re.search(r"(?:\sframe=|mFrame=)\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
         if m: out.append(tuple(map(int, m.groups())))
     return out
@@ -87,13 +87,19 @@ def strip(name, n=6, gap=0.25, width=230, region=None):
         im = cap(); im = im.crop(region) if region else im; ims.append(im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)); time.sleep(gap)
     o = Image.new("RGB", (width * n + 4 * (n - 1), ims[0].height)); [o.paste(i, (k * (width + 4), 0)) for k, i in enumerate(ims)]; emit(name, o, width=o.width)
 def rest(): return [int(x) for x in re.findall(r"TOTAL(?: PSS)?:?\s+(\d+)", sh("dumpsys", "meminfo", PKG))[:1]]
-def cpu(seconds=5):
-    """Share of one core used by the app."""
+def cpu(what, seconds=4):
+    """Share of one core used by the app, and by which of its threads."""
     pid = sh("pidof", PKG).split()
-    if not pid: return -1
+    if not pid: return say("cpu,", what, "not running")
     def ticks():
-        f = sh("cat", f"/proc/{pid[0]}/stat").rsplit(")", 1)[-1].split(); return int(f[11]) + int(f[12])
-    a = ticks(); time.sleep(seconds); return round(ticks() - a) / seconds
+        out = {}
+        for l in sh(f"cat /proc/{pid[0]}/task/*/stat").splitlines():
+            m = re.match(r"(\d+) \((.*)\) (.*)", l)
+            if m: f = m[3].split(); out[m[1]] = (m[2], int(f[11]) + int(f[12]))
+        return out
+    a = ticks(); t = time.time(); time.sleep(seconds); b = ticks(); t = time.time() - t
+    d = sorted(((n - a.get(k, ("", 0))[1]) / t, name) for k, (name, n) in b.items())[::-1]
+    say(f"cpu, {what}: {sum(x[0] for x in d):.0f} %  (" + ", ".join(f"{n} {v:.0f}" for v, n in d[:5] if v >= 1) + ")")
 
 say("Android", SDK, f"{W}x{H}", "density", sh("wm", "density").strip())
 adb("root"); time.sleep(2); adb("wait-for-device")
@@ -118,12 +124,12 @@ else: press("Next", must=False, exact=True, wait=1.5)
 shot("welcome-4", 1)
 press("Not now", must=False, wait=1.5) or press("Next", must=False, exact=True, wait=1.5); shot("welcome-5")
 press("Not now", must=False, wait=1.5) or press("Next", must=False, exact=True, wait=1.5); shot("welcome-6")
-press("All done", wait=2.5); shot("home-1"); time.sleep(2)
+press("All done", wait=2.5); shot("home-1"); time.sleep(2); check(find("Allow", exact=True) is not None or find("Dolls on screen") is not None, "the welcome ends at home")
 if find("Allow", exact=True): press("Allow", exact=True, wait=1.5); shot("home-2")
 check(running(), "dolls are out after the welcome")
 
 # ---- On the home screen ----------------------------------------------------------------------------------
-sh("input", "keyevent", "3"); time.sleep(2.5); shot("out-1"); say("windows", windows()); say("cpu, one doll walking", cpu(4), "%")
+sh("input", "keyevent", "3"); time.sleep(2.5); shot("out-1"); say("windows", windows()); cpu("one doll about")
 b = doll()
 if check(b is not None, "a doll is standing on the home screen"):
     tap((b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3); time.sleep(0.5); strip("tap", 6, 0.12); say("windows", windows()); time.sleep(5)
@@ -147,22 +153,28 @@ if not BRIEF:
     sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
     check("HandsService" in sh("dumpsys", "accessibility"), "the hands service runs")
     order("show numbers"); time.sleep(2.2); shot("hands-numbers"); order("tap display"); strip("hands-tap", 5, 0.1); time.sleep(3); shot("hands-tapped")
-    order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go back"); time.sleep(2); order("go home"); time.sleep(2.5); shot("hands-home")
+    order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
     check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
+    # A message from start to finish: shown first, then written, then sent by pressing the button.
+    order("text 5551234 I am running late"); strip("hands-text", 6, 1.0); time.sleep(3); strip("hands-text-sent", 4, 1.2)
+    sh("input", "keyevent", "3"); time.sleep(1); sh("am", "start", "-a", "android.intent.action.SENDTO", "-d", "sms:5557777"); time.sleep(4)
+    b = find("Text message") or find("SMS") or find("Message"); 
+    if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+    time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(2.5); shot("keyboard-typed"); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5)
     sh("settings", "put", "secure", "accessibility_enabled", "0"); sh("settings", "delete", "secure", "enabled_accessibility_services"); time.sleep(1)
 
 # ---- A party, naps and wandering -------------------------------------------------------------------------
-order("everyone come out"); time.sleep(4); shot("party"); say("cpu, four dolls", cpu(5), "%", "memory kB", rest()); strip("party-moves", 6, 0.3)
-order("go to sleep"); time.sleep(5); shot("naps"); say("cpu, asleep", cpu(4), "%")
+sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.3)
+order("go to sleep"); time.sleep(5); shot("naps"); cpu("all asleep")
 order("wake up"); time.sleep(4)
 if not BRIEF:
     for k in range(3): time.sleep(7); shot(f"wander-{k + 1}")
-    sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); order("open settings"); time.sleep(4); shot("sideways"); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(2)
+    sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); sh("am", "start", "-a", "android.intent.action.SHOW_ALARMS"); time.sleep(4); shot("sideways"); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(2)
 
 # ---- The app's pages -------------------------------------------------------------------------------------
 sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); shot("app-home")
 for name in ("Dolls", "Tricks", "Settings"):
-    press(name, exact=True, wait=1.6); shot("app-" + name.lower()); say(f"cpu on {name}", cpu(2), "%")
+    press(name, exact=True, wait=1.6); shot("app-" + name.lower()); cpu("page " + name, 3)
     if name == "Settings" and not BRIEF: sh("input", "swipe", str(W // 2), str(int(H * 0.75)), str(W // 2), str(int(H * 0.3)), "300"); shot("app-settings-2", 1); sh("input", "swipe", str(W // 2), str(int(H * 0.75)), str(W // 2), str(int(H * 0.3)), "300"); shot("app-settings-3", 1); sh("input", "swipe", str(W // 2), str(int(H * 0.3)), str(W // 2), str(int(H * 0.9)), "120"); sh("input", "swipe", str(W // 2), str(int(H * 0.3)), str(W // 2), str(int(H * 0.9)), "120"); time.sleep(1)
 if not BRIEF:
     press("Home", exact=True, wait=1.5); press("Switch to night", wait=2); shot("app-night"); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
@@ -174,11 +186,20 @@ if not BRIEF:
         sh("input", "swipe", str(W // 2), str(int(H * 0.8)), str(W // 2), str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
 
     # ---- After a restart ---------------------------------------------------------------------------------
-    sh("am", "force-stop", PKG); time.sleep(1); check(not running(), "stopped"); sh("am", "broadcast", "--include-stopped-packages", "-a", "android.intent.action.BOOT_COMPLETED", "-n", f"{PKG}/.stage.BootReceiver"); time.sleep(4); check(running(), "dolls come back after a restart"); shot("after-boot")
+    before = crashes(); adb("reboot"); time.sleep(10); adb("wait-for-device", t=200)
+    for _ in range(60):
+        if sh("getprop", "sys.boot_completed").strip() == "1": break
+        time.sleep(3)
+    adb("root"); time.sleep(3); adb("wait-for-device"); sh("wm", "dismiss-keyguard"); sh("input", "keyevent", "82")
+    for _ in range(20):
+        time.sleep(3)
+        if running(): break
+    check(running(), "dolls come back after a restart"); sh("input", "keyevent", "3"); shot("after-boot", 4)
+else: before = ""
 
-order("everyone go home"); time.sleep(2); strip("goodbye", 4, 0.3)
-c = crashes(); print("===CRASHES"); print(c[-9000:]); print("===WARNINGS")
+sh("input", "keyevent", "3"); time.sleep(2); order("everyone go home"); strip("goodbye", 6, 0.1)
+c = before + crashes(); print("===CRASHES"); print(c[-9000:]); print("===WARNINGS")
 print("\n".join([l for l in adb("logcat", "-d", "-v", "brief", t=40).split("\n") if re.search(r"DollService|dolls\b.*(Exception|denied|leak)|WindowLeaked|ForegroundService|StrictMode|ANR in", l)][-60:]))
-check(PKG not in c, "no crash")
+check(PKG not in c, "no crash"); check("ANR in " + PKG not in sh("logcat", "-d", "-b", "all", t=60), "never stuck")
 say("done in", round(time.time() - t0), "s;", len(bad), "problems", bad)
 sys.exit(1 if bad else 0)

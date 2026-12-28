@@ -40,6 +40,8 @@ class DollService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        // Android starts it again after a crash. If that keeps happening, stay away until somebody opens the app.
+        if (i == null && DollApp.shaky) { store.on = false; stopSelf(); return START_NOT_STICKY }
         if (!front(i?.getBooleanExtra("seen", false) == true)) { stopSelf(); return START_NOT_STICKY }
         if (!Phone.overlay(this)) { store.on = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         ending = false
@@ -138,7 +140,7 @@ class Blink : Activity() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != Intent.ACTION_BOOT_COMPLETED && i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        Laters.restore(c); val s = DollApp.store; if (s.on && (s.boot || i.action == Intent.ACTION_MY_PACKAGE_REPLACED)) DollService.start(c)
+        Laters.restore(c); val s = DollApp.store; if (s.on && (s.boot || i.action == Intent.ACTION_MY_PACKAGE_REPLACED) && !DollApp.shaky) DollService.start(c)
     }
 }
 

@@ -38,6 +38,10 @@ jobs:
         run: gradle -p doll-app :app:assembleFullRelease :app:assembleLiteRelease --console=plain --stacktrace
       - name: Sizes
         run: find doll-app/app/build/outputs/apk -name '*.apk' -exec ls -l {} +
+      # A commit with [release] in its message prints both files, so that they can be signed elsewhere (tools/sign.py).
+      - name: Hand over for signing
+        if: contains(github.event.head_commit.message, '[release]')
+        run: for f in full lite; do echo "===APK $f"; base64 -w 8000 doll-app/app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk; echo "===END"; done
       - uses: actions/upload-artifact@v4
         with:
           name: apks

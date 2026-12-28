@@ -56,7 +56,7 @@ fun BoxWithConstraintsScope.Welcome() {
                 Txt("You can bring out the others later.", Type.NOTE, t.faint, Modifier.align(Alignment.CenterHorizontally))
             }
             Step.OUT -> Ask("Let ${d.name} out", "Android calls it “Display over other apps”. Find this app in the list, flip the switch, and come back.", a.overlay, "Open the switch", "home", { o.ask(Need.OVERLAY) }, ::next) { GreyedOut(false) }
-            Step.EARS -> Ask("Lend ${d.name} an ear", "Hold a doll and speak. The microphone is only on while it listens, and Android shows its green dot the whole time.", a.mic, "Allow the microphone", "mic", { o.ask(Need.MIC) }, ::next)
+            Step.EARS -> Ask("Lend ${d.name} an ear", "Hold a doll and speak. The microphone is only on while it listens, and newer phones show a green dot the whole time.", a.mic, "Allow the microphone", "mic", { o.ask(Need.MIC) }, ::next)
             Step.HANDS -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { if (a.hands) Ask("${d.name} has hands!", "Say “show numbers” in any app and then “tap 7”.", true, "", "hand", {}, ::next) else HandsTalk(::next) }
             Step.PEOPLE -> Ask("Who is Mom?", "With your contacts, “text Mom I’m late” knows where to go. They are looked up on the phone and stay there.", a.people, "Allow contacts", "people", { o.ask(Need.PEOPLE) }, ::next)
             Step.NAME -> { Txt("Last thing: a name and a face", Type.TITLE); Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) { NameAndIcon(name, icon, { name = it }, { icon = it }) }; Knob("All done", Modifier.fillMaxWidth(), "check", Look2.FILLED) { next() } }
