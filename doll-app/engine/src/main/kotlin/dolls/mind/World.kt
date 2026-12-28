@@ -35,7 +35,7 @@ class Senses(
 )
 
 /** Mumbles and little noises. */
-enum class Sound { CHAT, HUH, YES, NO, HMM, GIGGLE, WHEE, OOF, YAWN, SNORE, HUM, SNEEZE, GASP, MUNCH, TADA, GRUMBLE, AWW, POP, BELL }
+enum class Sound { CHAT, HUH, YES, NO, HMM, GIGGLE, WHEE, OOF, YAWN, SNORE, HUM, SNEEZE, GASP, MUNCH, TADA, GRUMBLE, AWW, POP, BELL, LISTEN, DING, NOPE, SENT }
 
 /** Why a doll wants to say something; the text itself comes from the line library. */
 enum class Topic { TAP, THOUGHT, WAKE, SLEEPY, DIZZY, GRUMPY, SHY, CHARGING, LOW, FULL, MUSIC, NIGHT, MORNING, HELLO, MEET, REPLY, THROWN, DROPPED, HELD, HIDING }

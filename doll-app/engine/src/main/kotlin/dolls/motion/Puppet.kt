@@ -87,7 +87,7 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
 
     /** Extra tumble (thrown) and pendulum swing (held by the head), added on top of any clip. */
     var tumble = 0f
-    var swing = 0f
+    var pendulum = 0f
 
     /** Gives the body a wobble, for example when it lands ([v] < 0) or gets poked. */
     fun jolt(v: Float) = squash.kick(v)
@@ -135,9 +135,9 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
         pose.lean += clamp(lean.step(clamp(-pushX * 0.0011f, -0.5f, 0.5f), dt), -0.6f, 0.6f)
 
         if (tumble != 0f) pose.spin += tumble
-        if (swing != 0f) {
+        if (pendulum != 0f) {
             val high = painter.standing() * 0.86f
-            pose.lean += swing; pose.x -= kotlin.math.sin(swing) * high; pose.lift += (1f - kotlin.math.cos(swing)) * high
+            pose.lean += pendulum; pose.x -= kotlin.math.sin(pendulum) * high; pose.lift += (1f - kotlin.math.cos(pendulum)) * high
         }
 
         if (talk > 0.02f) {

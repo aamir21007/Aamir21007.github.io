@@ -268,7 +268,7 @@ internal object Clips {
                 m.eyes = Eyes.HAPPY; m.mouth = Mouth.GRIN; if (once(0.86f)) puff(Puff.SPARKLE, n = 3)
             }
             Clip.FLIP -> {
-                p.spin = -Ease.inOut((t - 0.22f) / 0.62f) * TAU; p.lift = if (t in 0.2f..0.88f) Ease.hump((t - 0.2f) / 0.68f) * 20f else 0f
+                p.spin = -Ease.inOut((t - 0.22f) / 0.62f) * TAU; p.lift = if (t in 0.2f..0.88f) Ease.hump((t - 0.2f) / 0.68f) * max(20f, tall - model.frame.spinY * 2f + 5f) else 0f
                 p.stretch = key(t, 0f, 0f, 0.18f, -0.26f, 0.3f, 0.12f, 0.8f, 0f, 0.92f, -0.22f, 1.2f, 0f)
                 val tuck = Ease.hump((t - 0.25f) / 0.55f); p.legL = tuck * 1.2f; p.legR = tuck * 1.2f; p.armL = 0.4f + tuck; p.armR = 0.4f + tuck; p.reachL = 1.2f; p.reachR = 1.2f
                 m.eyes = if (t > 0.9f) Eyes.STAR else Eyes.OPEN; m.mouth = Mouth.GRIN

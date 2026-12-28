@@ -11,6 +11,8 @@ fun main(args: Array<String>) {
         "cast" -> cast(args.getOrElse(1) { "out/cast.png" })
         "clips" -> clips(args[1], args[2], args.drop(3))
         "wear" -> wear(args[1])
+        "hear" -> hear(args[1])
+        "life" -> life(args[1], args[2], args[3].toLong(), args[4])
         else -> println("cast <file>")
     }
 }
@@ -110,4 +112,24 @@ fun wear(path: String) {
         blit(img, c, x, y, k)
     } }
     save(img, path)
+}
+
+/** A phone-sized world over time: waits until [until] happens, then shows what follows. */
+fun life(path: String, who: String, seed: Long, until: String) {
+    val world = dolls.mind.World(180f, 330f); val m = Cast.byId(who)
+    val c = dolls.mind.Critter(m, Look(), world, dolls.mind.Habits(), dolls.mind.Senses(night = until == "ASLEEP"), seed = seed)
+    val cv = Canvas(112, 124, 56, 108)
+    var n = 0
+    while (n < 900 * 60 && c.state.name != until && c.puppet.clip.name != until) { c.tick(1 / 60f); c.update(1 / 60f); n++ }
+    val shots = 14; val sw = 180; val sh = 340
+    val img = BufferedImage(sw * shots, sh, BufferedImage.TYPE_INT_ARGB); val g = img.createGraphics()
+    for (i in 0 until shots) {
+        repeat(36) { c.tick(1 / 60f); c.update(1 / 60f) }
+        g.color = if (i % 2 == 0) Color(0xC9D9D6) else Color(0xBFD1CE); g.fillRect(i * sw, 0, sw, sh); g.color = Color(0x9FB5B1); g.fillRect(i * sw, 330, sw, 10)
+        c.puppet.draw(cv)
+        val x0 = i * sw + c.x.toInt() - cv.ox; val y0 = 330 - c.y.toInt() - cv.oy
+        for (y in 0 until cv.h) for (x in 0 until cv.w) { val p = cv.argb[y * cv.w + x]; val px = x0 + x; val py = y0 + y; if (p ushr 24 > 127 && px in i * sw until (i + 1) * sw && py in 0 until sh) img.setRGB(px, py, p) }
+        g.color = Color(0x22302E); g.drawString("${c.state} ${c.puppet.clip}", i * sw + 4, 12)
+    }
+    save(img, path); println("$who found $until after ${n / 60}s")
 }
