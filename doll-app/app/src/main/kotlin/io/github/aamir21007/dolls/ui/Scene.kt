@@ -82,7 +82,7 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
     }
     private val spots = listOf(Spot(0, 3), Spot(2, 3), Spot(3, 3))
     private val canvas = dolls.art.Canvas(112, 124, 56, 108); private val bigCanvas = dolls.art.Canvas(112, 136, 56, 118)
-    private val chatter = Chatter()
+    private val chatter = Chatter(today = java.time.LocalDate::now)
     /** Lines spoken in here, by doll. */
     val bubbles = HashMap<String, BubbleState>()
     class Head(val id: String, val x: Float, val y: Float)
@@ -198,7 +198,7 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
     // ---- Life in here --------------------------------------------------------------------------------
 
     override fun sound(doll: Critter, sound: Sound) { val s = spots.firstOrNull { doll in it.troupe.dolls } ?: return; if (abs(camera - s.at) < 0.4f && mayTalk) outside.mumble(doll, sound, 5, false, store.doll(doll.model.id).pitch) }
-    override fun say(doll: Critter, topic: Topic, to: Critter?) { if (!store.silent && mayTalk) (if (topic == Topic.TAP && !store.toldHush) outside.muffled()?.also { store.toldHush = true } else null).let { it ?: chatter.line(topic, doll.model.id, to?.model?.id, hour.toInt()) }?.let { tell(doll.model.id, it) } }
+    override fun say(doll: Critter, topic: Topic, to: Critter?) { if (!store.silent && mayTalk) (if (topic == Topic.TAP && !store.toldHush) outside.muffled()?.also { store.toldHush = true } else null).let { it ?: chatter.line(topic, doll.model.id, to?.model?.id, hour.toInt()) }?.let { tell(doll.model.id, it); if (chatter.party()) repeat(12) { doll.puppet.burst(dolls.motion.Puff.CONFETTI) } } }
     /** Sounds only follow a finger or a visible page. */
     @Volatile var mayTalk = true
     @Volatile var onTell: (String, String) -> Unit = { _, _ -> }

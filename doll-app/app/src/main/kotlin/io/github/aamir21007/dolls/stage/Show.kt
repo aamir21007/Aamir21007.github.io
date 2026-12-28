@@ -57,7 +57,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private val world = World(); private val habits = Habits(); private val senses = Senses()
     private val troupe = Troupe(world)
     private val panes = LinkedHashMap<String, Pane>(); private val balloons = HashMap<String, Balloon>(); private val playing = HashMap<String, Voice.Playing>()
-    private val chatter = Chatter(); private val brain = Brain(); private val voice = Voice(context, store); private val ear = Ear(context, store, this); private val doer = Doer(context, store)
+    private val chatter = Chatter(today = java.time.LocalDate::now); private val brain = Brain(); private val voice = Voice(context, store); private val ear = Ear(context, store, this); private val doer = Doer(context, store)
 
     private var screenW = 1080; private var screenH = 2400; private var floor = 2340; private var roof = 80; private var scale = 4; private var sideways = false
     private var full = false; private var away = 0L; private var asleep = false; private var rolling = false
@@ -250,6 +250,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (topic == Topic.TAP && !store.toldHush) voice.muffled()?.let { store.toldHush = true; speak(doll, it); return }
         val text = chatter.line(topic, doll.model.id, to?.model?.id, LocalDateTime.now().hour, senses.battery) ?: return
         speak(doll, text, topic == Topic.REPLY || topic == Topic.MEET)
+        if (chatter.party()) repeat(12) { doll.puppet.burst(Puff.CONFETTI, Spot.HEAD) }
     }
 
     override fun haptic(doll: Critter, strength: Float) {

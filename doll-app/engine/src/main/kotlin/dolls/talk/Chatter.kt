@@ -3,12 +3,13 @@ package dolls.talk
 import dolls.brain.Fact
 import dolls.core.Dice
 import dolls.mind.Topic
+import java.time.LocalDate
 
 /** What taps bring up, as chosen in the settings. */
 class Taste(var facts: Boolean = true, var jokes: Boolean = true, var thoughts: Boolean = true, var own: List<String> = emptyList())
 
 /** Finds the next thing to say and makes sure nobody repeats themselves too soon. */
-class Chatter(val taste: Taste = Taste(), seed: Long = System.nanoTime()) {
+class Chatter(val taste: Taste = Taste(), seed: Long = System.nanoTime(), private val today: () -> LocalDate? = { null }) {
     private val dice = Dice(seed)
     private val said = LinkedHashSet<String>()
     private var taps = 0
@@ -16,10 +17,10 @@ class Chatter(val taste: Taste = Taste(), seed: Long = System.nanoTime()) {
 
     /** The line for [topic], or null if there is nothing sensible to say. */
     fun line(topic: Topic, doll: String, other: String? = null, hour: Int = 12, battery: Int = 80): String? = when (topic) {
-        Topic.TAP, Topic.THOUGHT -> tap(doll, topic == Topic.THOUGHT, hour)
+        Topic.TAP, Topic.THOUGHT -> day(true) ?: tap(doll, topic == Topic.THOUGHT, hour)
         Topic.MEET -> { val own = Lines.pairs[setOf(doll, other ?: "")]; val s = if (own != null && dice.chance(0.6f)) dice.pick(own) else fresh(Lines.chats) { it[0] }; script = s.iterator(); script!!.next() }
         Topic.REPLY -> script?.takeIf { it.hasNext() }?.next()
-        else -> Lines.topics[topic]?.let { fresh(it) { l -> l } }?.replace("{battery}", "$battery")
+        else -> (if (topic == Topic.HELLO || topic == Topic.MORNING) day(false) else null) ?: Lines.topics[topic]?.let { fresh(it) { l -> l } }?.replace("{battery}", "$battery")
     }
 
     fun tell(fact: Fact, doll: String, name: String): String? = when (fact) {
@@ -29,6 +30,18 @@ class Chatter(val taste: Taste = Taste(), seed: Long = System.nanoTime()) {
         else -> null
     }
     fun pick(from: List<String>) = fresh(from) { it }
+
+    private var marked: LocalDate? = null; private var festive = false
+    /** True once, right after the first line on a special day: time for confetti. */
+    fun party(): Boolean = festive.also { festive = false }
+    /** The first thing said on a special day is about that day. Later, and on ordinary days, the date only comes up now and then. */
+    private fun day(again: Boolean): String? {
+        val d = today() ?: return null; val special = Days.on(d)
+        if (special != null && marked != d) { marked = d; festive = true; return fresh(special) { it } }
+        if (!again) return null
+        if (special != null && dice.chance(0.12f)) return fresh(special) { it }
+        return if (dice.chance(0.03f)) Days.week[d.dayOfWeek]?.let { w -> fresh(w) { it } } else null
+    }
 
     private fun tap(doll: String, aloud: Boolean, hour: Int): String {
         taps++
