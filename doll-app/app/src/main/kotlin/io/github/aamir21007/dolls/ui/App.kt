@@ -27,8 +27,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dolls.core.lerp
 import io.github.aamir21007.dolls.core.Speech
@@ -104,7 +106,8 @@ fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean
     var before by remember { mutableIntStateOf(0) }
     LaunchedEffect(scenery, way.star) { val i = store.dolls.indexOfFirst { it.id == way.star }; scenery.present(way.star, if (i >= before) 1f else -1f); before = i }
 
-    CompositionLocalProvider(LocalStore provides store, LocalOutside provides outside, LocalTones provides tones, LocalBackdrop provides scenery.backdrop, LocalScenery provides scenery, LocalEdges provides edges, LocalHour provides hour, LocalFeel provides { if (store.buzz) feel(it) }, LocalWay provides way) {
+    // Every text is English, so everything also reads from left to right on phones set to Arabic or Urdu.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalStore provides store, LocalOutside provides outside, LocalTones provides tones, LocalBackdrop provides scenery.backdrop, LocalScenery provides scenery, LocalEdges provides edges, LocalHour provides hour, LocalFeel provides { if (store.buzz) feel(it) }, LocalWay provides way) {
         SceneryView(scenery, store, live = live)
         if (!store.welcomed) Welcome() else {
             Pages(way, wide)

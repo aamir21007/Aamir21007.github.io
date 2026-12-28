@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -48,7 +50,7 @@ class Owner : LifecycleOwner, SavedStateRegistryOwner {
 }
 
 /** Letters and little buzzes for whatever floats. */
-@Composable private fun Dressed(c: Context, store: Store, content: @Composable () -> Unit) = CompositionLocalProvider(LocalFaces provides faces, LocalFeel provides { if (store.buzz) Buzz.go(c, it) }, content = content)
+@Composable private fun Dressed(c: Context, store: Store, content: @Composable () -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalFaces provides faces, LocalFeel provides { if (store.buzz) Buzz.go(c, it) }, content = content)
 
 /** The bubble that belongs to one doll and follows it around. */
 @SuppressLint("ViewConstructor")
@@ -122,7 +124,7 @@ class MenuWindow(context: Context, private val store: Store, private val dark: B
         val live = Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
         w.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = 30 * density; setColor(if (live) 0x01FFFFFF else 0) })
         if (live && Build.VERSION.SDK_INT >= 31) runCatching { w.setBackgroundBlurRadius((26 * density).toInt()) }
-        w.setGravity(Gravity.TOP or Gravity.START); w.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        w.setGravity(Gravity.TOP or Gravity.LEFT); w.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
         if (Build.VERSION.SDK_INT >= 30) w.attributes = w.attributes.apply { fitInsetsTypes = 0 }
         setContentView(ComposeView(context).apply { setContent { Dressed(context, store) { QuickMenu(title, hint, items, dark, live, leaving) { close() } } } })
         setCanceledOnTouchOutside(true)

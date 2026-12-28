@@ -2,6 +2,7 @@ package io.github.aamir21007.dolls.doer
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -36,6 +37,16 @@ object Phone {
     fun quiet(c: Context) = c.sys<NotificationManager>().isNotificationPolicyAccessGranted
     fun exact(c: Context) = Build.VERSION.SDK_INT < 31 || c.sys<AlarmManager>().canScheduleExactAlarms()
     fun awake(c: Context) = c.sys<PowerManager>().isIgnoringBatteryOptimizations(c.packageName)
+
+    // Xiaomi and its sisters, and vivo, quietly stop apps from opening other apps until a switch of their own is on.
+    private val maker = Build.MANUFACTURER.lowercase()
+    private val xiaomi = maker in setOf("xiaomi", "redmi", "poco", "blackshark"); private val vivo = maker in setOf("vivo", "iqoo")
+    val fussy = xiaomi || vivo || maker in setOf("oppo", "realme", "oneplus", "huawei", "honor", "tecno", "infinix", "itel")
+    fun popup(c: Context): Boolean = runCatching {
+        if (xiaomi) { val whole = Int::class.javaPrimitiveType; AppOpsManager::class.java.getMethod("checkOpNoThrow", whole, whole, String::class.java).invoke(c.sys<AppOpsManager>(), 10021, android.os.Process.myUid(), c.packageName) == AppOpsManager.MODE_ALLOWED }
+        else if (vivo) c.contentResolver.query(Uri.parse("content://com.vivo.permissionmanager.provider.permission/start_bg_activity"), null, "pkgname = ?", arrayOf(c.packageName), null)?.use { q -> !q.moveToFirst() || q.getInt(q.getColumnIndexOrThrow("currentstate")) == 0 } ?: true
+        else true
+    }.getOrDefault(true)
 
     fun battery(c: Context): Int = c.sys<BatteryManager>().getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 
@@ -81,6 +92,8 @@ object Phone {
         return open(c, i.putExtra(":settings:fragment_args_key", service).putExtra(":settings:show_fragment_args", b), Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
     fun about(c: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, own(c))
+    fun askPopup(c: Context) = if (xiaomi) open(c, Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", c.packageName), Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", c.packageName), about(c))
+        else open(c, Intent("secure.intent.action.softPermissionDetail").setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.SoftPermissionDetailActivity").putExtra("packagename", c.packageName), about(c))
     fun askBrightness(c: Context) = open(c, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, own(c)), about(c))
     fun askQuiet(c: Context) = open(c, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), about(c))
     fun askExact(c: Context) = if (Build.VERSION.SDK_INT >= 31) open(c, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, own(c)), about(c)) else true

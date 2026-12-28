@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dolls.art.*
 import dolls.core.Hue
@@ -80,8 +81,9 @@ fun Dolls() {
                         Toggle(d.out, "${d.name} on your screen", big = true) { v -> if (v && store.out.size >= 5) { feel(0.8f); return@Toggle }; d.out = v; scenery.starDo(if (v) Clip.JOY else Clip.WAVE); o.mumble(d.id, if (v) Sound.YES else Sound.AWW); if (v && !store.on && store.welcomed && o.access.overlay) o.send(true) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Knob("Dress up", Modifier.weight(1f), "hanger", Look2.FILLED) { way.dressing = d.id }
-                        Knob("Show off", Modifier.weight(1f), "spark", Look2.QUIET) { scenery.starDo(Clip.SIGNATURE); o.mumble(d.id, Sound.GIGGLE) }
+                        val roomy = LocalDensity.current.fontScale < 1.2f
+                        Knob("Dress up", Modifier.weight(1f), if (roomy) "hanger" else null, Look2.FILLED) { way.dressing = d.id }
+                        Knob("Show off", Modifier.weight(1f), if (roomy) "spark" else null, Look2.QUIET) { scenery.starDo(Clip.SIGNATURE); o.mumble(d.id, Sound.GIGGLE) }
                     }
                 }
             }

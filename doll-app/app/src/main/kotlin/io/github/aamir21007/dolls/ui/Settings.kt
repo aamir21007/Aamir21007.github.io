@@ -56,7 +56,7 @@ fun Settings() {
         Section("When to hide") {
             Switch("While the phone is sideways", null, "next", clay, store.hideSideways) { store.hideSideways = it }; Rule()
             Switch("In full-screen games and films", null, "star", t.berry, store.hideFull) { store.hideFull = it }; Rule()
-            Switch("Come back after a restart", null, "undo", t.moss, store.boot) { store.boot = it }
+            Switch("Come back after a restart", if (o.fussy) "This phone may also want “Autostart” in its app settings" else null, "undo", t.moss, store.boot) { store.boot = it }
         }
         Section("What they may do") { Permits() }
         Section("Name & icon") { Line(NAMES.firstOrNull { it.id == store.appName }?.label ?: "Dollop", "Change what the app is called and how it looks", onTap = { way.naming = true }) { AppIcon(store.appIcon, 46.dp) } }
@@ -87,6 +87,7 @@ fun ColumnScope.Permits() {
     }
     one(Need.OVERLAY, a.overlay, "Walk over other apps", "Without it they stay in here", "home", t.moss)
     one(Need.MIC, a.mic, "Microphone", "To hear you, only while a doll is listening", "mic", t.persimmon)
+    if (!a.popup) one(Need.POPUP, false, "Open other apps", "This phone calls it “Display pop-up windows while running in the background”", "next", clay)
     one(Need.NOTES, a.notes, "Notifications", "For the quick buttons, and for bells when nobody is out", "bell", t.sun)
     if (o.canPress) one(Need.HANDS, a.hands, "Hands", "To press the buttons you ask for in other apps", "hand", clay)
     one(Need.PEOPLE, a.people, "Contacts", "So “text Mom” finds Mom", "people", teal)

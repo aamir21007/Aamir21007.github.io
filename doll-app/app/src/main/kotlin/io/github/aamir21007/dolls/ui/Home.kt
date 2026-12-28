@@ -84,11 +84,12 @@ private fun NextStep(): Boolean {
     val (need, title, note) = when {
         !a.overlay -> Triple(Need.OVERLAY, "Let them out", "“Display over other apps”")
         !a.mic -> Triple(Need.MIC, "Let them listen", "Only while you hold one")
+        !a.popup -> Triple(Need.POPUP, "Let them open apps", "“Pop-ups in the background”")
         o.canPress && !a.hands && !store.noHands -> Triple(Need.HANDS, "Give them hands", "To press Send for you")
         else -> return false
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).drawBehind { drawPath(smooth(size, 24.dp.toPx()), t.sunk) }.padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
-        Badge(when (need) { Need.OVERLAY -> "home"; Need.MIC -> "mic"; else -> "hand" }, t.persimmon, 38.dp); Column(Modifier.weight(1f)) { Txt(title, Type.BODY, lines = 1, weight = androidx.compose.ui.text.font.FontWeight.SemiBold); Txt(note, Type.TINY, t.soft, lines = 1) }
+        Badge(when (need) { Need.OVERLAY -> "home"; Need.MIC -> "mic"; Need.POPUP -> "next"; else -> "hand" }, t.persimmon, 38.dp); Column(Modifier.weight(1f)) { Txt(title, Type.BODY, lines = 2, weight = androidx.compose.ui.text.font.FontWeight.SemiBold); Txt(note, Type.TINY, t.soft, lines = 2) }
         if (need == Need.HANDS) Box(Modifier.press("Not now", give = 0.86f) { store.noHands = true }.size(34.dp), Alignment.Center) { Glyph("cross", 16.dp, t.faint) }
         Knob("Allow", style = Look2.FILLED, small = true) { o.ask(need) }
     }

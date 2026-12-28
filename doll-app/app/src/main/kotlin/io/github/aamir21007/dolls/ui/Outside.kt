@@ -8,12 +8,16 @@ import dolls.mind.Sound
 data class Access(
     val overlay: Boolean = false, val mic: Boolean = false, val notes: Boolean = false, val hands: Boolean = false, val people: Boolean = false,
     val calls: Boolean = false, val quiet: Boolean = false, val bright: Boolean = false, val exact: Boolean = true, val awake: Boolean = false,
+    /** Some makers have one more switch, for opening other apps from the background. */
+    val popup: Boolean = true,
 )
-enum class Need { OVERLAY, MIC, NOTES, HANDS, PEOPLE, CALLS, QUIET, BRIGHT, EXACT, AWAKE, ABOUT }
+enum class Need { OVERLAY, MIC, NOTES, HANDS, PEOPLE, CALLS, QUIET, BRIGHT, EXACT, AWAKE, POPUP, ABOUT }
 
 /** Everything the screens need from the world outside them. */
 interface Outside {
     val access: Access
+    /** A phone whose maker added switches of its own: background windows, starting by itself. */
+    val fussy: Boolean get() = false
     /** This edition can press buttons in other apps. */
     val canPress: Boolean
     /** The dolls are out right now. */

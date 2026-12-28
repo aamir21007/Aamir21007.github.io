@@ -23,15 +23,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Signature
+        if: hashFiles('doll-app/download/*.apk') != ''
         run: |
           T=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
           for f in doll-app/download/*.apk; do echo "$f"; ${T}apksigner verify --verbose --print-certs "$f" | head -12; ${T}zipalign -c -P 16 4 "$f"; ${T}aapt2 dump badging "$f" | grep -E "^package|sdkVersion|targetSdk|^application-label:|launchable"; done
       - name: Allow hardware acceleration
+        if: hashFiles('doll-app/download/*.apk') != ''
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           pip install --quiet pillow
       - name: Install and start
+        if: hashFiles('doll-app/download/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

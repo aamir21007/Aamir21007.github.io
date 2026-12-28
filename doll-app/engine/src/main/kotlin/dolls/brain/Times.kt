@@ -132,6 +132,7 @@ object Times {
     private val REST = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
     private operator fun LinkedHashSet<DayOfWeek>.plusAssign(l: List<DayOfWeek>) { addAll(l) }
 
-    fun clock(t: LocalTime, h24: Boolean = false): String = if (h24) "%02d:%02d".format(t.hour, t.minute) else "${(t.hour + 11) % 12 + 1}:${"%02d".format(t.minute)} ${if (t.hour < 12) "AM" else "PM"}"
+    private fun two(n: Int) = n.toString().padStart(2, '0')
+    fun clock(t: LocalTime, h24: Boolean = false): String = if (h24) two(t.hour) + ":" + two(t.minute) else "${(t.hour + 11) % 12 + 1}:${two(t.minute)} ${if (t.hour < 12) "AM" else "PM"}"
     fun day(d: LocalDate, now: LocalDate): String = when (Duration.between(now.atStartOfDay(), d.atStartOfDay()).toDays()) { 0L -> "today"; 1L -> "tomorrow"; in 2L..6L -> d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }; else -> "${d.dayOfMonth} ${d.month.name.lowercase().replaceFirstChar { it.uppercase() }}" }
 }

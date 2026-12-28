@@ -44,9 +44,10 @@ class Real(private val a: MainActivity) : Outside {
 
     // ---- What the phone allows -----------------------------------------------------------------------
 
-    private fun look() = Access(Phone.overlay(a), Phone.mic(a), Phone.notes(a), BuildConfig.HANDS && Phone.hands(a), Phone.contacts(a), Phone.calls(a), Phone.quiet(a), Phone.brightness(a), Phone.exact(a), Phone.awake(a))
+    private fun look() = Access(Phone.overlay(a), Phone.mic(a), Phone.notes(a), BuildConfig.HANDS && Phone.hands(a), Phone.contacts(a), Phone.calls(a), Phone.quiet(a), Phone.brightness(a), Phone.exact(a), Phone.awake(a), Phone.popup(a))
     override var access by mutableStateOf(look()); private set
     override val canPress = BuildConfig.HANDS
+    override val fussy get() = Phone.fussy
     override val out get() = DollService.running
     override val version: String = BuildConfig.VERSION_NAME
     override var trouble by mutableStateOf(DollApp.trouble.getString("last", null)); private set
@@ -60,7 +61,7 @@ class Real(private val a: MainActivity) : Outside {
         // Newly allowed things only reach dolls that are already out when they are told.
         if (access != was) DollService.show?.news()
     }
-    private fun given(n: Need) = when (n) { Need.OVERLAY -> Phone.overlay(a); Need.MIC -> Phone.mic(a); Need.NOTES -> Phone.notes(a); Need.HANDS -> Phone.hands(a); Need.PEOPLE -> Phone.contacts(a); Need.CALLS -> Phone.calls(a); Need.QUIET -> Phone.quiet(a); Need.BRIGHT -> Phone.brightness(a); Need.EXACT -> Phone.exact(a); Need.AWAKE -> Phone.awake(a); Need.ABOUT -> false }
+    private fun given(n: Need) = when (n) { Need.OVERLAY -> Phone.overlay(a); Need.MIC -> Phone.mic(a); Need.NOTES -> Phone.notes(a); Need.HANDS -> Phone.hands(a); Need.PEOPLE -> Phone.contacts(a); Need.CALLS -> Phone.calls(a); Need.QUIET -> Phone.quiet(a); Need.BRIGHT -> Phone.brightness(a); Need.EXACT -> Phone.exact(a); Need.POPUP -> Phone.popup(a); Need.AWAKE -> Phone.awake(a); Need.ABOUT -> false }
 
     override fun ask(n: Need) {
         when (n) {
@@ -74,6 +75,7 @@ class Real(private val a: MainActivity) : Outside {
             Need.BRIGHT -> away(n) { Phone.askBrightness(a) }
             Need.EXACT -> away(n) { Phone.askExact(a) }
             Need.AWAKE -> away(n) { Phone.askAwake(a) }
+            Need.POPUP -> away(n) { Phone.askPopup(a) }
             Need.ABOUT -> { away = true; Phone.open(a, Phone.about(a)) }
         }
     }

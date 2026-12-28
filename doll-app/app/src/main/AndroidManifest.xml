@@ -40,6 +40,9 @@
         <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- Extra permission pages of some phone makers. -->
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.vivo.permissionmanager" />
     </queries>
 
     <application
