@@ -147,6 +147,12 @@ private fun Chips(chips: List<Chip>) {
 @OptIn(ExperimentalTextApi::class)
 @Composable
 fun Script(line: String, pixel: Boolean, wide: androidx.compose.ui.unit.Dp, murmur: (Float) -> Unit = {}) {
+    // Narrow screens, such as the outer one of a foldable, get shorter lines.
+    BoxWithConstraints { Written(line, pixel, minOf(wide, maxWidth), murmur) }
+}
+
+@Composable
+private fun Written(line: String, pixel: Boolean, wide: androidx.compose.ui.unit.Dp, murmur: (Float) -> Unit) {
     val t = LocalTones.current; val f = LocalFaces.current; val m = rememberTextMeasurer(); val d = LocalDensity.current
     val bits = remember(line) { Marks.read(line.trim()) }; val text = remember(bits) { bits.joinToString("") { it.text } }
     val style = TextStyle(color = t.ink, fontFamily = if (pixel) f.pixel else f.app, fontSize = if (pixel) 21.sp else 16.sp, lineHeight = if (pixel) 23.sp else 21.sp, letterSpacing = if (pixel) 0.01.em else 0.em)
