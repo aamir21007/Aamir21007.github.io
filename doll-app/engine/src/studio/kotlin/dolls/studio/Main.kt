@@ -12,6 +12,7 @@ fun main(args: Array<String>) {
         "clips" -> clips(args[1], args[2], args.drop(3))
         "wear" -> wear(args[1])
         "hear" -> hear(args[1])
+        "icons" -> icons(args[1], args[2])
         "life" -> life(args[1], args[2], args[3].toLong(), args[4])
         else -> println("cast <file>")
     }

@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Being on screen -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Listening -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Carrying things out. There is no INTERNET permission: the app itself cannot send anything anywhere. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.SEARCH" /></intent>
+        <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
+        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
+        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="mailto" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="geo" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="market" /></intent>
+        <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
+    <application
+        android:name=".DollApp"
+        android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_pom"
+        android:label="Dollop"
+        android:supportsRtl="true"
+        android:theme="@style/App">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- One launcher entry per name and icon, written by tools/looks.py. -->
+        <!-- looks:start -->
+        <activity-alias android:name=".Look_dollop_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true" android:label="Dollop" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_dollop_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Dollop" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_poppet_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Poppet" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_pipsqueak_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Pipsqueak" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_mumbles_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Mumbles" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_boopling_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Boopling" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_cubbit_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Cubbit" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_pom" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_pom" android:roundIcon="@mipmap/ic_pom">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_miso" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_miso" android:roundIcon="@mipmap/ic_miso">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_lolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_lolo" android:roundIcon="@mipmap/ic_lolo">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_boba" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_boba" android:roundIcon="@mipmap/ic_boba">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_puddle" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_puddle" android:roundIcon="@mipmap/ic_puddle">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_ember" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_ember" android:roundIcon="@mipmap/ic_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_dot" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_dot" android:roundIcon="@mipmap/ic_dot">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_quip" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_quip" android:roundIcon="@mipmap/ic_quip">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_coral" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_coral" android:roundIcon="@mipmap/ic_coral">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_dune" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_dune" android:roundIcon="@mipmap/ic_dune">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".Look_nubbins_night" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:label="Nubbins" android:icon="@mipmap/ic_night" android:roundIcon="@mipmap/ic_night">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>        <!-- looks:end -->
+    </application>
+</manifest>
