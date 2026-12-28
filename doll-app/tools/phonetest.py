@@ -90,9 +90,9 @@ def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollSer
 def order(text): return sh(ordering(text))
 def front(): return sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower()
 def crashes(): return adb("logcat", "-d", "-b", "crash", t=30)
-def strip(name, n=6, gap=0.25, width=230, first=None):
-    """Several moments side by side, evenly spaced: the phone takes them itself. [first] is a command that sets things off."""
-    sh((f"({first}) >/dev/null 2>&1 & " if first else "") + f"i=0; while [ $i -lt {n} ]; do screencap /data/local/tmp/b$i.raw & i=$((i+1)); sleep {gap}; done; wait")
+def strip(name, n=6, gap=0.25, width=230, first=None, lead=0.0):
+    """Several moments side by side, evenly spaced: the phone takes them itself. [first] is a command that sets things off, [lead] seconds ahead."""
+    sh((f"({first}) >/dev/null 2>&1 & sleep {lead}; " if first else "") + f"i=0; while [ $i -lt {n} ]; do screencap /data/local/tmp/b$i.raw & i=$((i+1)); sleep {gap}; done; wait")
     ims = []
     for i in range(n):
         b = adb("exec-out", "cat", f"/data/local/tmp/b{i}.raw", raw=True, t=30)
@@ -149,7 +149,7 @@ b = doll()
 if check(b is not None, "a doll is standing on the home screen"):
     strip("tap", 6, 0.35, first=f"input tap {int((b[0] + b[2]) / 2)} {int(b[3] - (b[3] - b[1]) * 0.3)}"); say("windows", windows()); time.sleep(5)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
-    strip("thrown", 6, 0.35, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 500"); time.sleep(3); shot("after-throw")
+    strip("thrown", 6, 0.35, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 500", lead=0.75); time.sleep(3); shot("after-throw")
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(1.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3

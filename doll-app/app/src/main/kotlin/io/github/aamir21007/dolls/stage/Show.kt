@@ -140,6 +140,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     /** Our own app is in front: the dolls stand on its tab bar, or stay out of the way of its panels. */
     fun visit(ledge: Int?, inside: Boolean) { val h = ledge == null; this.ledge = ledge ?: 0; world.tidy = inside; lift(); if (h != crowded) { crowded = h; decide() } }
+    /** A page of our own app that is there to be read: only the lead stays, and keeps to itself. */
+    private val reading get() = world.tidy && world.floor < 150f
     private var ledge = 0; private var crowded = false; private var keys: Int? = null
     private fun lift() { val k = keys; world.floor = maxOf(ledge, if (k != null && k < floor) floor - k else 0).div(scale.toFloat()).coerceAtMost(world.h * 0.7f) }
     /** Something new was allowed. */
@@ -169,12 +171,13 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun doFrame(now: Long) {
         if (!rolling) return
         val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f); last = now
-        var busy = 8
+        var busy = 8; val lead = leader()
         for (p in panes.values.toList()) {
             val id = p.doll.model.id; val sound = playing[id]
             p.doll.puppet.talk = if (sound != null) { if (sound.over) { playing.remove(id); 0f } else sound.mouth } else (balloons[id]?.state?.murmur ?: 0f)
+            p.shy = reading && p.doll !== lead && p.age > 5f && p.doll.state != Critter.State.SERVING && p.doll.state != Critter.State.LEAVING
             p.step(dt, floor, thrifty); busy = maxOf(busy, p.rate(thrifty))
-            balloons[id]?.let { b -> if (b.open) b.follow(p.screenX, p.headY, p.screenY, screenW, roof) }
+            balloons[id]?.let { b -> if (b.open && p.shy) b.hide() else if (b.open) b.follow(p.screenX, p.headY, p.screenY, screenW, roof) }
         }
         spread(dt)
         troupe.mingle(dt)
@@ -195,7 +198,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private fun teach() {
         val now = System.currentTimeMillis(); val n = store.lesson
         // Inside the app only where they stand high on the glass, so that nothing to read is covered.
-        if (n > 3 || now < next || store.silent || !visible || world.tidy && world.floor < 150f || ringing != null || menu != null || listener != null || job?.isActive == true || balloons.values.any { it.open }) return
+        if (n > 3 || now < next || store.silent || !visible || reading || ringing != null || menu != null || listener != null || job?.isActive == true || balloons.values.any { it.open }) return
         val c = leader() ?: return; if (c.state != Critter.State.FREE) return
         if (next == 0L) { next = now + 3500; return }
         // Nobody wants to be told a fourth time.
@@ -241,14 +244,14 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private fun mine(c: Critter) = store.doll(c.model.id)
     override fun sound(doll: Critter, sound: Sound) { hum(doll, sound) }
     private fun hum(c: Critter, s: Sound, words: Int = 5, question: Boolean = false, alarm: Boolean = false) {
-        if (!alarm && (!visible || store.silent)) return
+        if (!alarm && (!visible || store.silent || panes[c.model.id]?.shy == true)) return
         voice.play(c.model.id, s, c.soul, words, question, mine(c).pitch, alarm) { if (s.moves) playing[c.model.id] = it }
     }
 
     override fun say(doll: Critter, topic: Topic, to: Critter?) {
         if (store.silent || !visible || watch != null && balloons[doll.model.id]?.state?.speech === watch) return
         // On pages of our own app that are there to be read, nobody speaks unless spoken to.
-        if (world.tidy && world.floor < 150f && topic in ALOUD) return
+        if (reading && topic in ALOUD) return
         if (topic == Topic.TAP && !store.toldHush) voice.muffled()?.let { store.toldHush = true; speak(doll, it); return }
         val text = chatter.line(topic, doll.model.id, to?.model?.id, LocalDateTime.now().hour, senses.battery) ?: return
         speak(doll, text, topic == Topic.REPLY || topic == Topic.MEET)

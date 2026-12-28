@@ -16,6 +16,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import dolls.art.Canvas
 import dolls.art.lift
+import dolls.core.approach
 import dolls.mind.Critter
 import java.util.concurrent.Executor
 import kotlin.math.abs
@@ -49,7 +50,7 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         var attached = false; private var settled = 0
         private val plain = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-        override fun onDraw(c: android.graphics.Canvas) { to.set(0, 0, width, height); c.drawBitmap(bitmap, from, to, plain); settled++ }
+        override fun onDraw(c: android.graphics.Canvas) { to.set(0, 0, width, height); plain.alpha = (fade * 255).roundToInt(); c.drawBitmap(bitmap, from, to, plain); settled++ }
         /** Drawn at least once since it appeared. */
         val shown get() = attached && settled > 1
         fun load(argb: IntArray) { bitmap.setPixels(argb, cutY * W + cutX, W, 0, 0, w, h) }
@@ -67,6 +68,11 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
     /** Off the screen for now, for example during a full-screen video. */
     var hidden = false
         set(v) { field = v; if (v) clear() }
+    /** Steps back while there is something to read; fades instead of vanishing. */
+    var shy = false
+    private var fade = 1f; private var lastFade = 1f
+    /** Seconds since it came out. */
+    var age = 0f; private set
     private val front = Canvas(W, H, OX, OY); private val back = Canvas(W, H, OX, OY)
     private var drawing = back
     private val snug = Frame(OX - 32, OY - 78, 64, 88); private val wide = Frame(0, 0, W, H)
@@ -91,7 +97,9 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         var left = min(owed, 0.12f); val passed = owed; owed = 0f
         while (left > 0.0001f) { val s = min(left, 0.034f); doll.update(s); left -= s }
         if (roomy > 0f) roomy -= passed
+        age += passed; fade = approach(fade, if (shy) 0f else 1f, 9f, passed).let { if (shy && it < 0.03f) 0f else if (!shy && it > 0.97f) 1f else it }
         if (hidden) return
+        if (fade == 0f) { clear(); return }
         screenX = (doll.x * scale).roundToInt(); screenY = floor - (doll.y * scale).roundToInt()
         val px = screenX - OX * scale; val py = screenY - OY * scale
         busy = true; val c = drawing
@@ -101,11 +109,11 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
 
     private fun show(c: Canvas, spill: Boolean, same: Boolean, px: Int, py: Int) {
         drawing = if (c === back) front else back
-        if (hidden) { clear(); return }
+        if (hidden || fade == 0f) { clear(); return }
         if (spill) roomy = 0.7f
         // Standing still between two breaths: nothing to do for the phone.
-        if (same && px == lastX && py == lastY && scale == lastScale && active.shown && roomy <= 0f && !(if (active === snug) wide else snug).attached) return
-        lastX = px; lastY = py; lastScale = scale
+        if (same && px == lastX && py == lastY && scale == lastScale && fade == lastFade && active.shown && roomy <= 0f && !(if (active === snug) wide else snug).attached) return
+        lastX = px; lastY = py; lastScale = scale; lastFade = fade
         // Never swap windows under a finger: that would cut the touch short.
         val want = if (touching) active else if (roomy > 0f) wide else snug
         want.load(c.argb); want.put(px, py)
