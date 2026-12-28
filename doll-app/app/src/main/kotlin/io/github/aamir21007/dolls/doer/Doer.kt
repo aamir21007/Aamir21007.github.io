@@ -71,7 +71,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Mail -> if (go(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${a.who?.email.orEmpty()}")).putExtra(Intent.EXTRA_SUBJECT, a.subject).putExtra(Intent.EXTRA_TEXT, a.body))) done else no("I couldn't find an email app.")
         is Act.Alarm -> alarm(a)
         is Act.Timer -> { Laters.add(c, System.currentTimeMillis() + a.seconds * 1000L, a.label, true); ok("*${Times.show(a.seconds)}*.| Starting… *now!*", clip = Clip.SALUTE) }
-        is Act.Remind -> { val at = a.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); Laters.add(c, at, a.what, false, a.days, a.everySeconds); ok("I'll remind you *${Times.day(a.at.toLocalDate(), LocalDate.now())} at ${Times.clock(a.at.toLocalTime())}*.", clip = Clip.SALUTE) }
+        is Act.Remind -> { val at = a.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); Laters.add(c, at, a.what, false, a.days, a.everySeconds); ok("I'll remind you *${Times.day(a.at.toLocalDate(), LocalDate.now())} at ${clock(a.at.toLocalTime())}*.", clip = Clip.SALUTE) }
         is Act.Event -> { val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, a.title); a.at?.let { i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }; if (go(i)) done else no("I couldn't find a calendar app.") }
         is Act.Unset, is Act.Left -> if (go(Intent(AlarmClock.ACTION_SHOW_ALARMS))) ok("Alarms live in your *clock app.*| Here they are!", quiet = false) else no("I couldn't find a clock app.")
         is Act.Torch -> torch(a.on)
@@ -195,7 +195,7 @@ class Doer(private val c: Context, private val store: Store) {
         val days = ArrayList(a.days.map { it.value % 7 + 1 })
         val i = Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, a.hour).putExtra(AlarmClock.EXTRA_MINUTES, a.minute).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         if (a.label.isNotBlank()) i.putExtra(AlarmClock.EXTRA_MESSAGE, a.label); if (days.isNotEmpty()) i.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, days)
-        return if (go(i)) ok("Alarm set for *${Times.clock(LocalTime.of(a.hour, a.minute))}*.", clip = Clip.SALUTE) else no("I couldn't find a clock app.")
+        return if (go(i)) ok("Alarm set for *${clock(LocalTime.of(a.hour, a.minute))}*.", clip = Clip.SALUTE) else no("I couldn't find a clock app.")
     }
 
     private var lit = false
@@ -277,7 +277,7 @@ class Doer(private val c: Context, private val store: Store) {
     private fun tell(f: Fact): Outcome {
         val now = LocalDateTime.now()
         return when (f) {
-            Fact.TIME -> ok("It's *${now.format(DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(c)) "H:mm" else "h:mm a", Locale.ENGLISH))}*.", quiet = false)
+            Fact.TIME -> ok("It's *${clock(now.toLocalTime())}*.", quiet = false)
             Fact.DATE -> ok("It's *${now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH))}*.", quiet = false)
             Fact.BATTERY -> { val b = Phone.battery(c); ok(if (b < 20) "Only *$b%* left.| ^Feed me.^" else "*$b%* full.", quiet = false) }
             Fact.STORAGE -> { val s = StatFs(Environment.getDataDirectory().path); val free = s.availableBytes / 1e9; val all = s.totalBytes / 1e9; ok("*%.0f GB* free| out of %.0f.".format(Locale.ENGLISH, free, all), quiet = false) }
@@ -285,5 +285,6 @@ class Doer(private val c: Context, private val store: Store) {
         }
     }
 
+    private fun clock(t: LocalTime) = Times.clock(t, android.text.format.DateFormat.is24HourFormat(c))
     private suspend fun waitFor(ms: Long, test: () -> Boolean): Boolean { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { if (test()) return true; delay(120) }; return false }
 }
