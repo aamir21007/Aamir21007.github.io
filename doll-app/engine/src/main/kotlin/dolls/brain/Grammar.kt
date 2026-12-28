@@ -106,14 +106,14 @@ internal object Grammar {
         fixed(Act.Silent(false), "(turn off|leave|exit|stop|end|disable) (silent|quiet) mode", "(silent|quiet) mode off", "[you can] (speak|talk|make sounds) again", "(unmute yourself|start talking|you can (talk|speak) [now])")
         fixed(Act.Theme(true), "[turn on|switch to|go to|enable] (night|dark) mode [on]"); fixed(Act.Theme(false), "[turn on|switch to|go to|enable] (day|light) mode [on]", "(night|dark) mode off", "turn off (night|dark) mode")
         fixed(Act.AllDolls(false), "(go away|hide yourselves|everyone go home|everybody go home|go home everyone|send (everyone|everybody|them [all]) home|hide (all|all the|the|every) (dolls|doll)|turn off [all|the|all the] dolls|dolls off|leave [me alone]|goodbye everyone|disappear)")
-        fixed(Act.AllDolls(true), "(come back|bring (everyone|everybody|them [all]) back|show [all|the|all the] dolls|turn on [the] dolls|dolls on)")
+        fixed(Act.AllDolls(true), "(come back|bring (everyone|everybody|them [all]) (back|out|here)|show [all|the|all the] dolls|turn on [the] dolls|dolls on|(everyone|everybody|all dolls) (come|come out|come here|come back)|come out everyone|come out everybody|party time)")
         rule("(bring [out|back]|show|invite|wake up|get|switch to|change to|turn on|bring in) {who} [out|back|here|over|in|on]", "{who} (come here|come out|come back)", "[i want] {who} (to come [out|here]|please come)") { m -> doll(m["who"], 0.80f)?.let { Act.Doll(it, true) } }
         // People in the address book come first here, in case someone is called Coral.
         rule("(call|summon|page) {who} [over|here|back]", "{who}", sure = 0.95f) { m -> doll(m["who"], 0.88f)?.let { Act.Doll(it, true) } }
         rule("(hey|hi|hello|yo|hiya|good morning|good evening|good afternoon) {who}") { m -> doll(m["who"], 0.84f)?.let { Act.Tell(Fact.HELLO) } }
         rule("(send|put|turn off|hide|dismiss|remove) {who} [home|away|off|back]", "{who} (go home|go away|leave|get out)", "(goodbye|bye) {who}") { m -> doll(m["who"], 0.80f)?.let { Act.Doll(it, false) } }
-        fixed(Act.Nap(true), "(go to (sleep|bed)|take a nap|sleep|have a nap|nap time|time (to|for) (sleep|bed)|get some (sleep|rest)|sleep now|rest)")
-        fixed(Act.Nap(false), "(wake up|good morning wake up|wakey wakey|get up)")
+        fixed(Act.Nap(true), "[everyone|everybody] (go to (sleep|bed)|take a nap|sleep|have a nap|nap time|time (to|for) (sleep|bed)|get some (sleep|rest)|sleep now|rest)")
+        fixed(Act.Nap(false), "[everyone|everybody] (wake up|good morning wake up|wakey wakey|get up)", "wake up (everyone|everybody)")
         fixed(Act.Hide, "(hide|peek|go hide|play hide and seek|hide and seek|move aside|get out of the way|move out of the way|move|step aside|out of the way)")
         fixed(Act.Walk(0f), "(go|walk|run|move|step) [to|over to] [the] left [side]", "left side"); fixed(Act.Walk(1f), "(go|walk|run|move|step) [to|over to] [the] right [side]", "right side"); fixed(Act.Walk(0.5f), "(come|come here|come to me|come over|go to the (middle|center|centre)|walk to the (middle|center|centre)|over here|here boy|here girl)")
 

@@ -175,6 +175,11 @@ class BrainTest {
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
 
+    @Test fun `talking to all of them at once`() = check(
+        "everyone come out" to Act.AllDolls(true), "party time" to Act.AllDolls(true), "everyone go home" to Act.AllDolls(false),
+        "everybody go to sleep" to Act.Nap(true), "wake up everyone" to Act.Nap(false), "go to sleep" to Act.Nap(true),
+    )
+
     @Test fun `calendar entries with the day at the end`() = check(
         "Put dentist in my calendar for Friday at 3" to Act.Event("Dentist", LocalDateTime.of(2026, 3, 13, 15, 0)), "add lunch with Sam to my calendar tomorrow at noon" to Act.Event("Lunch with Sam", LocalDateTime.of(2026, 3, 12, 12, 0)),
         "how full is my battery" to Act.Tell(Fact.BATTERY),

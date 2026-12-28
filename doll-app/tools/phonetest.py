@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Uses the app on an emulator the way a person would, and prints small pictures of every step into the log.
+
+    phonetest.py <signed.apk> [brief]
+
+Pictures come out as blocks between "===SHOT <name>" and "===END"; tools/shots.py turns a log back into files.
+Exits with an error if the app crashed or a step that must work did not.
+"""
+import base64, io, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+from PIL import Image
+
+PKG = "io.github.aamir21007.dolls"
+APK = sys.argv[1]
+BRIEF = "brief" in sys.argv[2:]
+bad = []
+
+def adb(*a, t=60, raw=False):
+    try: r = subprocess.run(["adb", *a], capture_output=True, timeout=t)
+    except subprocess.TimeoutExpired: print("TIMEOUT", a[:4]); return b"" if raw else ""
+    return r.stdout if raw else (r.stdout + r.stderr).decode(errors="replace")
+def sh(*a, t=60): return adb("shell", *a, t=t)
+def say(*a): print(">>", *a, flush=True)
+def check(ok, what):
+    say(("ok   " if ok else "FAIL ") + what)
+    if not ok: bad.append(what)
+    return ok
+
+SDK = int(sh("getprop", "ro.build.version.sdk").strip() or 0)
+W, H = map(int, re.search(r"(\d+)x(\d+)", sh("wm", "size")).groups())
+
+def cap():
+    b = adb("exec-out", "screencap", "-p", t=30, raw=True)
+    try: return Image.open(io.BytesIO(b)).convert("RGB")
+    except Exception as e: say("no picture:", e); return Image.new("RGB", (W, H))
+def emit(name, im, width=400, q=80):
+    if im.width > width: im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+    b = io.BytesIO(); im.save(b, "JPEG", quality=q); s = base64.b64encode(b.getvalue()).decode()
+    print("===SHOT", name); [print(s[i:i + 6000]) for i in range(0, len(s), 6000)]; print("===END", flush=True)
+def shot(name, wait=0.0): time.sleep(wait); emit(name, cap())
+
+def nodes():
+    for _ in range(3):
+        sh("uiautomator", "dump", "/sdcard/u.xml", t=40); x = sh("cat", "/sdcard/u.xml")
+        try: return [n.attrib for n in ET.fromstring(x[x.index("<?xml"):]).iter("node")]
+        except Exception: time.sleep(0.7)
+    return []
+def box(n): return list(map(int, re.findall(r"-?\d+", n["bounds"])))
+def find(text, exact=False):
+    t = text.lower(); best = None
+    for n in nodes():
+        for v in (n.get("text", ""), n.get("content-desc", "")):
+            if v and (v.lower() == t or not exact and t in v.lower()):
+                b = box(n); area = (b[2] - b[0]) * (b[3] - b[1])
+                if area > 0 and (best is None or area < best[1]): best = (b, area)
+    return best[0] if best else None
+def tap(x, y): sh("input", "tap", str(int(x)), str(int(y)))
+def press(text, must=True, wait=0.8, exact=False):
+    b = find(text, exact)
+    if b is None:
+        if must: check(False, f"find “{text}”"); say("on screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")][:60])
+        return False
+    tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(wait); return True
+
+def windows():
+    """Frames of our floating windows: {(left, top, right, bottom)}."""
+    d = sh("dumpsys", "window", "windows"); out = []
+    for part in re.split(r"\n\s*Window #\d+ ", d)[1:]:
+        if "ty=APPLICATION_OVERLAY" not in part or PKG not in part.split("\n", 3)[0] + part[:1500]: continue
+        m = re.search(r"(?:\sframe=|mFrame=)\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
+        if m: out.append(tuple(map(int, m.groups())))
+    return out
+def doll():
+    """The window of a doll: portrait-shaped and not tiny."""
+    for _ in range(6):
+        w = [b for b in windows() if b[2] - b[0] > 60 and 1.0 < (b[3] - b[1]) / max(1, b[2] - b[0]) < 1.6 and b[2] - b[0] < W * 0.6]
+        if w: return max(w, key=lambda b: b[1])
+        time.sleep(0.4)
+    return None
+def running(): return "DollService" in sh("dumpsys", "activity", "services", PKG)
+def order(text): return sh("am", "start-foreground-service", "-n", f"{PKG}/.stage.DollService", "-a", "say", "--ez", "seen", "true", "--es", "text", f"'{text}'")
+def crashes(): return adb("logcat", "-d", "-b", "crash", t=30)
+def strip(name, n=6, gap=0.25, width=230, region=None):
+    """Several moments side by side, to see movement."""
+    ims = []
+    for _ in range(n):
+        im = cap(); im = im.crop(region) if region else im; ims.append(im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)); time.sleep(gap)
+    o = Image.new("RGB", (width * n + 4 * (n - 1), ims[0].height)); [o.paste(i, (k * (width + 4), 0)) for k, i in enumerate(ims)]; emit(name, o, width=o.width)
+def rest(): return [int(x) for x in re.findall(r"TOTAL(?: PSS)?:?\s+(\d+)", sh("dumpsys", "meminfo", PKG))[:1]]
+def cpu(seconds=5):
+    """Share of one core used by the app."""
+    pid = sh("pidof", PKG).split()
+    if not pid: return -1
+    def ticks():
+        f = sh("cat", f"/proc/{pid[0]}/stat").rsplit(")", 1)[-1].split(); return int(f[11]) + int(f[12])
+    a = ticks(); time.sleep(seconds); return round(ticks() - a) / seconds
+
+say("Android", SDK, f"{W}x{H}", "density", sh("wm", "density").strip())
+adb("root"); time.sleep(2); adb("wait-for-device")
+say(adb("install", "-r", "-g" if BRIEF else "-r", APK, t=120).strip()[-200:])
+sh("logcat", "-c"); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "0"); sh("cmd", "statusbar", "collapse")
+
+# ---- First start -----------------------------------------------------------------------------------------
+if BRIEF: sh("appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")
+t0 = time.time(); say(sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", f"{PKG}/.Look_dollop_pom").strip()[-160:]); time.sleep(3)
+shot("welcome-1"); check(find("Start with") is not None, "welcome page is there")
+press("Next doll"); shot("welcome-next", 0.6); press("Previous doll")
+press("Start with", wait=1.4); shot("welcome-2")
+if BRIEF: press("Next", exact=True)
+else:
+    press("Open the switch", wait=2.5); shot("overlay-page"); sh("appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow"); time.sleep(3.5); shot("overlay-back")
+    if find("Lend") is None: sh("input", "keyevent", "4"); time.sleep(2); shot("overlay-back-2")
+time.sleep(1); shot("welcome-3")
+if find("Allow the microphone"):
+    press("Allow the microphone", wait=1.5); shot("mic-question")
+    if not press("While using the app", must=False, wait=2.5): press("Allow", must=False, wait=2.5)
+else: press("Next", must=False, exact=True, wait=1.5)
+shot("welcome-4", 1)
+press("Not now", must=False, wait=1.5) or press("Next", must=False, exact=True, wait=1.5); shot("welcome-5")
+press("Not now", must=False, wait=1.5) or press("Next", must=False, exact=True, wait=1.5); shot("welcome-6")
+press("All done", wait=2.5); shot("home-1"); time.sleep(2)
+if find("Allow", exact=True): press("Allow", exact=True, wait=1.5); shot("home-2")
+check(running(), "dolls are out after the welcome")
+
+# ---- On the home screen ----------------------------------------------------------------------------------
+sh("input", "keyevent", "3"); time.sleep(2.5); shot("out-1"); say("windows", windows()); say("cpu, one doll walking", cpu(4), "%")
+b = doll()
+if check(b is not None, "a doll is standing on the home screen"):
+    tap((b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3); time.sleep(0.5); strip("tap", 6, 0.12); say("windows", windows()); time.sleep(5)
+    b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
+    sh("input", "swipe", str(int(x)), str(int(y)), str(int(W * 0.5)), str(int(H * 0.35)), "500"); strip("thrown", 6, 0.02); time.sleep(3); shot("after-throw")
+    b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
+    sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(1.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
+    b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
+    sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(y)), "700"); time.sleep(0.7); shot("listening"); time.sleep(6); shot("listening-after")
+
+# ---- Commands --------------------------------------------------------------------------------------------
+for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6)]):
+    r = order(what)
+    if "Error" in r or "Exception" in r: say(r.strip()[-300:])
+    time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); time.sleep(3.5 if "timer" not in what else 7); 
+    if "timer" in what: shot("timer-rings"); sh("input", "tap", *map(str, (lambda b: (int((b[0] + b[2]) / 2), int(b[3] - (b[3] - b[1]) * 0.3)))(doll() or (0, 0, W, H)))); time.sleep(1.5)
+order("open settings"); time.sleep(4); shot("do-open-settings"); check("settings" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“open settings” opens the settings")
+
+# ---- Hands -----------------------------------------------------------------------------------------------
+if not BRIEF:
+    sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
+    check("HandsService" in sh("dumpsys", "accessibility"), "the hands service runs")
+    order("show numbers"); time.sleep(2.2); shot("hands-numbers"); order("tap display"); strip("hands-tap", 5, 0.1); time.sleep(3); shot("hands-tapped")
+    order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go back"); time.sleep(2); order("go home"); time.sleep(2.5); shot("hands-home")
+    check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
+    sh("settings", "put", "secure", "accessibility_enabled", "0"); sh("settings", "delete", "secure", "enabled_accessibility_services"); time.sleep(1)
+
+# ---- A party, naps and wandering -------------------------------------------------------------------------
+order("everyone come out"); time.sleep(4); shot("party"); say("cpu, four dolls", cpu(5), "%", "memory kB", rest()); strip("party-moves", 6, 0.3)
+order("go to sleep"); time.sleep(5); shot("naps"); say("cpu, asleep", cpu(4), "%")
+order("wake up"); time.sleep(4)
+if not BRIEF:
+    for k in range(3): time.sleep(7); shot(f"wander-{k + 1}")
+    sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); order("open settings"); time.sleep(4); shot("sideways"); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(2)
+
+# ---- The app's pages -------------------------------------------------------------------------------------
+sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); shot("app-home")
+for name in ("Dolls", "Tricks", "Settings"):
+    press(name, exact=True, wait=1.6); shot("app-" + name.lower()); say(f"cpu on {name}", cpu(2), "%")
+    if name == "Settings" and not BRIEF: sh("input", "swipe", str(W // 2), str(int(H * 0.75)), str(W // 2), str(int(H * 0.3)), "300"); shot("app-settings-2", 1); sh("input", "swipe", str(W // 2), str(int(H * 0.75)), str(W // 2), str(int(H * 0.3)), "300"); shot("app-settings-3", 1); sh("input", "swipe", str(W // 2), str(int(H * 0.3)), str(W // 2), str(int(H * 0.9)), "120"); sh("input", "swipe", str(W // 2), str(int(H * 0.3)), str(W // 2), str(int(H * 0.9)), "120"); time.sleep(1)
+if not BRIEF:
+    press("Home", exact=True, wait=1.5); press("Switch to night", wait=2); shot("app-night"); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
+    press("Settings", exact=True, wait=1.6)
+    if press("Name and icon", must=False, wait=1.8) or press("Name", must=False, wait=1.8):
+        shot("app-naming"); press("Poppet", must=False); shot("app-naming-2"); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)
+        on = [l for l in sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER").split() if PKG in l]; say("launcher entries", on)
+        check(len(on) == 1 and "poppet" in on[0], "the new name reached the home screen"); check(running(), "the dolls survived the new name")
+        sh("input", "swipe", str(W // 2), str(int(H * 0.8)), str(W // 2), str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
+
+    # ---- After a restart ---------------------------------------------------------------------------------
+    sh("am", "force-stop", PKG); time.sleep(1); check(not running(), "stopped"); sh("am", "broadcast", "--include-stopped-packages", "-a", "android.intent.action.BOOT_COMPLETED", "-n", f"{PKG}/.stage.BootReceiver"); time.sleep(4); check(running(), "dolls come back after a restart"); shot("after-boot")
+
+order("everyone go home"); time.sleep(2); strip("goodbye", 4, 0.3)
+c = crashes(); print("===CRASHES"); print(c[-9000:]); print("===WARNINGS")
+print("\n".join([l for l in adb("logcat", "-d", "-v", "brief", t=40).split("\n") if re.search(r"DollService|dolls\b.*(Exception|denied|leak)|WindowLeaked|ForegroundService|StrictMode|ANR in", l)][-60:]))
+check(PKG not in c, "no crash")
+say("done in", round(time.time() - t0), "s;", len(bad), "problems", bad)
+sys.exit(1 if bad else 0)
