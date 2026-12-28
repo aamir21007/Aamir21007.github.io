@@ -15,6 +15,7 @@ fun main(args: Array<String>) {
         "hear" -> hear(args[1])
         "icons" -> icons(args[1], args[2])
         "speed" -> speed()
+        "effort" -> effort()
         "life" -> life(args[1], args[2], args[3].toLong(), args[4])
         else -> println("cast <file>")
     }
@@ -25,6 +26,22 @@ fun speed() {
     val c = Canvas(112, 124, 56, 108); val all = ArrayList<Pair<String, Double>>()
     for (round in 0..2) { all.clear(); for (d in Cast.all) { val p = dolls.motion.Puppet(d, Look(), dolls.motion.Souls.of(d.id).gait); p.play(dolls.motion.Clip.WALK); val t = System.nanoTime(); repeat(200) { p.update(0.033f); p.draw(c) }; all += d.id to (System.nanoTime() - t) / 200e6 } }
     println(all.joinToString { "%s %.2f ms".format(it.first, it.second) } + "  average %.2f ms".format(all.sumOf { it.second } / all.size))
+}
+
+/** Twenty minutes in the life of a doll nobody touches: how many pictures it asks for, and how many of them are new. */
+fun effort() {
+    for (id in listOf("pom", "miso", "quip")) {
+        val world = dolls.mind.World(270f, 560f); val c = dolls.mind.Critter(Cast.all.first { it.id == id }, Look(), world, dolls.mind.Habits(), dolls.mind.Senses(), seed = 5L); c.enter(0.5f)
+        val a = Canvas(112, 124, 56, 108); val b = Canvas(112, 124, 56, 108); var turn = false; var owed = 0f; var drawn = 0; var fresh = 0; var x = 0; var y = 0; val by = HashMap<String, IntArray>(); val total = 20 * 60
+        for (i in 0 until total * 60) {
+            owed += 1 / 60f; if (owed < 1f / c.fps - 0.006f) continue
+            var left = owed; owed = 0f; while (left > 0.0001f) { val s = minOf(left, 0.034f); c.update(s); left -= s }
+            val now = if (turn) a else b; turn = !turn; c.puppet.draw(now); val nx = (c.x * 4).toInt(); val ny = (c.y * 4).toInt()
+            val new = !a.argb.contentEquals(b.argb) || nx != x || ny != y; x = nx; y = ny; drawn++; if (new) fresh++
+            by.getOrPut(c.state.name) { IntArray(2) }.let { it[0]++; if (new) it[1]++ }
+        }
+        println("$id: %.1f pictures a second, %.1f of them new  ".format(drawn / total.toFloat(), fresh / total.toFloat()) + by.entries.sortedByDescending { it.value[0] }.joinToString { "${it.key} ${it.value[0] / total.toFloat()}/${it.value[1] / total.toFloat()}" })
+    }
 }
 
 const val CW = 84

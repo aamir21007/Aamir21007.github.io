@@ -117,6 +117,8 @@ class Store(private val disk: Disk) {
     var askedNotes by kept(false)
     /** Has been told once why no mumbling can be heard. */
     var toldHush by kept(false)
+    /** How far a doll has got with explaining itself: tap, hold, tap twice, throw. */
+    var lesson by kept(0)
     var onPhone by kept(false)
     var asks by kept(true)
     var recipes by kept(emptyList<Recipe>())
@@ -146,7 +148,7 @@ class Store(private val disk: Disk) {
     fun write(): JSONObject = JSONObject().apply {
         put("on", on); put("silent", silent); put("mode", mode.name); put("welcomed", welcomed); put("volume", volume.toDouble()); put("polite", polite); put("buzz", buzz); put("pixelType", pixelType)
         put("size", size); put("roam", roam.name); put("climbs", climbs); put("gravity", gravity); put("napAfter", napAfter.toDouble()); put("thinksAloud", thinksAloud); put("hideSideways", hideSideways); put("hideFull", hideFull); put("boot", boot)
-        put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("keepListening", keepListening); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("asks", asks)
+        put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("keepListening", keepListening); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("lesson", lesson); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("asks", asks)
         put("recipes", JSONArray().also { a -> recipes.forEach { a.put(JSONObject().put("name", it.name).put("says", JSONArray(it.says)).put("steps", JSONArray(it.steps)).put("on", it.on)) } })
         put("list", JSONArray(list)); put("notes", JSONArray(notes))
         put("later", JSONArray().also { a -> later.forEach { a.put(JSONObject().put("id", it.id).put("at", it.at).put("what", it.what).put("timer", it.timer).put("days", JSONArray(it.days.toList())).put("every", it.every)) } })
@@ -160,7 +162,7 @@ class Store(private val disk: Disk) {
         size = j.optInt("size", size); roam = one<Roam>(j, "roam") ?: roam; climbs = j.optBoolean("climbs", climbs); gravity = j.optBoolean("gravity", gravity); napAfter = j.optDouble("napAfter", 75.0).toFloat(); thinksAloud = j.optBoolean("thinksAloud", thinksAloud); hideSideways = j.optBoolean("hideSideways", hideSideways); hideFull = j.optBoolean("hideFull", hideFull); boot = j.optBoolean("boot", boot)
         facts = j.optBoolean("facts", facts); jokes = j.optBoolean("jokes", jokes); thoughts = j.optBoolean("thoughts", thoughts); ownLines = texts(j, "ownLines"); tapListens = j.optBoolean("tapListens", tapListens); keepListening = j.optBoolean("keepListening", keepListening); onPhone = j.optBoolean("onPhone", onPhone); asks = j.optBoolean("asks", asks)
         recipes = j.optJSONArray("recipes")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Recipe(it.optString("name"), texts(it, "says"), texts(it, "steps"), it.optBoolean("on", true)) } } ?: emptyList()
-        list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); welcomeStep = j.optInt("welcomeStep", 0)
+        list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); lesson = j.optInt("lesson", lesson); welcomeStep = j.optInt("welcomeStep", 0)
         later = j.optJSONArray("later")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { o -> Later(o.optInt("id"), o.optLong("at"), o.optString("what"), o.optBoolean("timer"), o.optJSONArray("days")?.let { d -> List(d.length()) { d.optInt(it) }.toSet() } ?: emptySet(), o.optInt("every")) } } ?: emptyList()
         appName = j.optString("appName", appName); appIcon = j.optString("appIcon", appIcon); lead = j.optString("lead", lead)
         j.optJSONObject("dolls")?.let { o -> dolls.forEach { d -> o.optJSONObject(d.id)?.let(d::read) } }

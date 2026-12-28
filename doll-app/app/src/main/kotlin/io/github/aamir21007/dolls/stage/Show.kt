@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
+import android.os.PowerManager
 import android.view.Choreographer
 import android.view.View
 import android.view.WindowInsets
@@ -47,6 +48,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private val context: Context = service
     private val wm = context.sys<WindowManager>()
     private val audio = context.sys<AudioManager>()
+    private val power = context.sys<PowerManager>()
     private val main = Handler(context.mainLooper)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val painter = Executors.newSingleThreadExecutor { Thread(it, "dolls").apply { priority = Thread.NORM_PRIORITY + 1 } }
@@ -168,7 +170,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         for (p in panes.values.toList()) {
             val id = p.doll.model.id; val sound = playing[id]
             p.doll.puppet.talk = if (sound != null) { if (sound.over) { playing.remove(id); 0f } else sound.mouth } else (balloons[id]?.state?.murmur ?: 0f)
-            p.step(dt, floor); busy = maxOf(busy, p.doll.fps)
+            p.step(dt, floor, thrifty); busy = maxOf(busy, p.rate(thrifty))
             balloons[id]?.let { b -> if (b.open) b.follow(p.screenX, p.headY, p.screenY, screenW, roof) }
         }
         spread(dt)
@@ -186,14 +188,29 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         }
     }
 
+    /** On the first day a doll explains itself, one small thing at a time, and waits until each has been tried. */
+    private fun teach() {
+        val now = System.currentTimeMillis(); val n = store.lesson
+        if (n > 3 || now < next || store.silent || !visible || world.tidy || ringing != null || menu != null || listener != null || job?.isActive == true || balloons.values.any { it.open }) return
+        val c = leader() ?: return; if (c.state != Critter.State.FREE) return
+        if (next == 0L) { next = now + 3500; return }
+        // Nobody wants to be told a fourth time.
+        if (told++ >= 3 || n == 1 && !(ear.allowed && ear.possible)) { store.lesson = n + 1; told = 0; return }
+        next = now + 40_000L * told
+        c.react(listOf(Clip.WAVE, Clip.LISTEN, Clip.NOD, Clip.WINK)[n]); speak(c, when (n) { 0 -> if (store.tapListens) "*Hold me!*| I like that." else "*Tap me!*| I like that."; 1 -> if (store.tapListens) "Now *tap me*| and say “tell me a joke”." else "Now *hold me*| and say “tell me a joke”."; 2 -> "Tap me *twice*| to see what else I've got."; else -> "Oh, and you can *throw me.*| I pretend not to like it." }, hold = 9f)
+    }
+    private var next = 0L; private var told = 0
+    /** Lesson [n] has just been tried; the next one waits [pause] seconds. */
+    private fun learned(n: Int, pause: Int) { if (store.lesson == n) { store.lesson = n + 1; told = 0; next = System.currentTimeMillis() + pause * 1000L } }
+
     /** Things that change slowly: battery, music, the hour, the keyboard. */
-    private var battery = -1; private var charging = false; private var beat = 0
+    private var battery = -1; private var charging = false; private var beat = 0; private var thrifty = false
     private val pulse = object : Runnable {
         override fun run() {
             main.removeCallbacks(this); if (asleep) return
             val hour = LocalDateTime.now().hour; senses.night = hour >= 22 || hour < 6
-            senses.music = audio.isMusicActive
-            val h = Hands.now; keys = h?.keyboard; lift(); overhear()
+            senses.music = audio.isMusicActive; thrifty = power.isPowerSaveMode
+            val h = Hands.now; keys = h?.keyboard; lift(); overhear(); teach()
             if (beat++ % 300 == 299) scope.launch { refreshBook() }
             main.postDelayed(this, if (h != null) 400 else 1500)
         }
@@ -259,17 +276,17 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         menu?.close()
         if (ringing != null) { stopRinging(); return }
         if (listener === p.doll && ear.open && !loop) { ear.finish(); return }
-        if (store.tapListens) listen(p.doll, false) else p.doll.poke()
+        if (store.tapListens) listen(p.doll, false) else { learned(0, 7); p.doll.poke() }
     }
-    override fun doubleTap(p: Pane) { hush(p.doll); voice.hush(); openMenu(p) }
-    override fun hold(p: Pane) { menu?.close(); if (ringing != null) { stopRinging(); return }; haptic(p.doll, 0.6f); sinceTap = System.currentTimeMillis(); if (store.tapListens) p.doll.poke() else listen(p.doll, true) }
+    override fun doubleTap(p: Pane) { learned(2, 12); hush(p.doll); voice.hush(); openMenu(p) }
+    override fun hold(p: Pane) { menu?.close(); if (ringing != null) { stopRinging(); return }; haptic(p.doll, 0.6f); sinceTap = System.currentTimeMillis(); if (store.tapListens) { learned(0, 7); p.doll.poke() } else listen(p.doll, true) }
     override fun letGo(p: Pane) {
         if (listener !== p.doll || !ear.open) return
         // A short hold means "listen", a long one works like a walkie-talkie.
         (balloons[p.doll.model.id]?.state?.speech as? Speech.Hearing)?.held = false
         if (System.currentTimeMillis() - sinceTap > 1400) ear.finish()
     }
-    override fun grab(p: Pane, rawX: Float, rawY: Float) { menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
+    override fun grab(p: Pane, rawX: Float, rawY: Float) { learned(3, 0); menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
     override fun drag(p: Pane, rawX: Float, rawY: Float) { val (x, y) = toWorld(rawX, rawY); p.doll.dragTo(x, y) }
     override fun drop(p: Pane) { p.doll.drop(); val d = mine(p.doll); store.change { d.home = p.doll.home; d.edge = p.doll.edge } }
 
@@ -303,7 +320,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (!ear.allowed) { c.succeed(Clip.SHRUG); speak(c, "I need to *borrow the microphone* first.", chips = listOf(Chip("Allow", true) { hush(c); openApp("allow/mic") }), hold = 9f); return }
         if (!ear.possible) { c.fail(); speak(c, "This phone has no *speech service.*| The Google app brings one!", hold = 8f); return }
         if (!service.canHear()) { service.needEars { listen(c, held) }; return }
-        voice.hush(); listener = c; loop = false; c.listen(); hum(c, Sound.LISTEN)
+        learned(1, 14); voice.hush(); listener = c; loop = false; c.listen(); hum(c, Sound.LISTEN)
         show(c, Speech.Hearing().also { it.held = held }); ear.start()
     }
     private var loop = false

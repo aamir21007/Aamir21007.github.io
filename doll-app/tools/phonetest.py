@@ -163,6 +163,18 @@ if not BRIEF:
     time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(2.5); shot("keyboard-typed"); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5)
     sh("settings", "put", "secure", "accessibility_enabled", "0"); sh("settings", "delete", "secure", "enabled_accessibility_services"); time.sleep(1)
 
+# ---- Tiles, shortcuts and Silent Mode --------------------------------------------------------------------
+def said(text): return text in sh("dumpsys", "notification", "--noredact")
+if not BRIEF:
+    sh("input", "keyevent", "3")
+    for t in ("SilentTile", "OutTile"): sh("cmd", "statusbar", "add-tile", f"{PKG}/.stage.{t}")
+    time.sleep(1.5); sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.SilentTile"); time.sleep(2); check(said("Silent Mode:"), "the tile switches Silent Mode on")
+    sh("cmd", "statusbar", "expand-notifications"); shot("shade", 1.5); sh("cmd", "statusbar", "expand-settings"); shot("shade-tiles", 1.5); sh("cmd", "statusbar", "collapse"); time.sleep(1)
+    order("what time is it"); time.sleep(1.6); shot("silent-answer"); time.sleep(3); order("dance"); time.sleep(1.5); shot("silent-dance"); time.sleep(4)
+    sh("am", "start", "-n", f"{PKG}/.stage.Blink", "-a", "quiet"); time.sleep(2.5); check(not said("Silent Mode:"), "the shortcut switches it off again")
+    sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(5); check(not running(), "the tile sends everyone home")
+    sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(4); check(running(), "the tile calls them out again"); shot("back-out")
+
 # ---- A party, naps and wandering -------------------------------------------------------------------------
 sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.3)
 order("go to sleep"); time.sleep(5); shot("naps"); cpu("all asleep")

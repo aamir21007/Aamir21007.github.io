@@ -81,10 +81,13 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
     var screenY = 0; private set
     val headY: Int get() = screenY - ((doll.puppet.painter.standing() + maxOf(0f, doll.puppet.pose.lift)) * scale).toInt()
 
+    /** Pictures a second it needs right now; about half of that while the phone is saving its battery. */
+    fun rate(thrifty: Boolean) = if (thrifty) doll.fps.coerceAtMost(if (touching || doll.state == Critter.State.AIR) 40 else 20) else doll.fps
+
     /** Moves time on. Drawing happens on another thread; a doll whose picture is not finished waits its turn. */
-    fun step(dt: Float, floor: Int) {
+    fun step(dt: Float, floor: Int, thrifty: Boolean) {
         owed += dt
-        if (busy || owed < 1f / doll.fps - 0.004f) return
+        if (busy || owed < 1f / rate(thrifty) - 0.006f) return
         var left = min(owed, 0.12f); val passed = owed; owed = 0f
         while (left > 0.0001f) { val s = min(left, 0.034f); doll.update(s); left -= s }
         if (roomy > 0f) roomy -= passed
