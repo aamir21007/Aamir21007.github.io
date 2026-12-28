@@ -21,7 +21,6 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
-import android.telephony.TelephonyManager
 import android.view.KeyEvent
 import dolls.brain.*
 import dolls.motion.Clip
@@ -187,7 +186,7 @@ class Doer(private val c: Context, private val store: Store) {
         return if (h.tap(h.sendButton() ?: b)) Outcome(true, "Sent to *${a.who.name}!*", Clip.SEND) else ok("It's all written.| Just press *send!*", quiet = false)
     }
     private fun international(n: String): String {
-        val t = c.sys<TelephonyManager>(); val iso = listOf(t?.networkCountryIso, t?.simCountryIso, Locale.getDefault().country).firstOrNull { !it.isNullOrBlank() }?.uppercase() ?: "US"
+        val iso = Phone.lands(c).firstOrNull() ?: Locale.getDefault().country.ifBlank { "US" }
         return PhoneNumberUtils.formatNumberToE164(n, iso) ?: n.filter { it.isDigit() || it == '+' }
     }
 

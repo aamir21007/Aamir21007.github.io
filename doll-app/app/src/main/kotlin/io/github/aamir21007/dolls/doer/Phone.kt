@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import dolls.brain.App
 import dolls.brain.Book
 import dolls.brain.Person
@@ -61,6 +62,9 @@ object Phone {
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).filter { it.activityInfo.packageName != c.packageName }
             .map { App(it.loadLabel(pm).toString(), "${it.activityInfo.packageName}/${it.activityInfo.name}") }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
     }
+
+    /** Countries this phone belongs to: that of its SIM card first, then where it is now. Empty for tablets without a phone part. */
+    fun lands(c: Context): List<String> = runCatching { c.getSystemService(TelephonyManager::class.java)?.let { t -> listOf(t.simCountryIso, t.networkCountryIso) } }.getOrNull().orEmpty().filterNotNull().filter { it.length == 2 }.map { it.uppercase() }
 
     /** WhatsApp leaves an entry for calls with everyone it knows in the address book; opening it starts the call. */
     fun chatCall(c: Context, pack: String, number: String, video: Boolean): Intent? {

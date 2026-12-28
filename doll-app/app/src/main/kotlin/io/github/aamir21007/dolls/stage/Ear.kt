@@ -11,6 +11,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import io.github.aamir21007.dolls.core.Store
+import io.github.aamir21007.dolls.doer.Phone
 import java.util.Locale
 
 /** Turns speech into text with whatever recogniser the phone has. */
@@ -60,6 +61,8 @@ class Ear(private val context: Context, private val store: Store, private val he
             override fun onResults(p: Bundle?) { if (!mine()) return; open = false; val t = texts(p).filter { it.isNotBlank() }; if (t.isEmpty()) heard.trouble(Trouble.NOTHING) else heard.done(t) }
             override fun onError(code: Int) {
                 if (!mine()) return
+                // Not in this kind of English? Then the common one, and the better one next time if the phone can fetch it.
+                if ((code == 12 || code == 13) && !plain && language() != COMMON) { if (local && Build.VERSION.SDK_INT >= 33) runCatching { r.triggerModelDownload(request()) }; plain = true; main.post { if (id == session) begin(local) }; return }
                 // The offline language pack is missing: ask the phone to fetch it.
                 if (local && (code == 12 || code == 13)) { if (aside && !store.onPhone && usual) { noPack = true; main.post { begin(false) }; return }; open = false; if (Build.VERSION.SDK_INT >= 33) runCatching { r.triggerModelDownload(request()) }; heard.trouble(Trouble.OFFLINE); return }
                 if (!retried && (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || code == SpeechRecognizer.ERROR_CLIENT)) { retried = true; main.postDelayed({ if (id == session) begin(local) }, 250); return }
@@ -78,15 +81,28 @@ class Ear(private val context: Context, private val store: Store, private val he
     }
     private fun request() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language()).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (plain) COMMON else language()).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
 
-    /** The commands are English, so listen for the phone's own kind of English. */
-    private fun language(): String { val l = Locale.getDefault(); return if (l.language == "en" && l.country.isNotEmpty()) l.toLanguageTag() else if (l.country in setOf("IN", "PK", "GB", "AU", "CA", "NZ", "ZA", "NG", "KE", "PH", "SG", "IE")) "en-${if (l.country == "PK") "IN" else l.country}" else "en-US" }
+    /**
+     * The commands are English, so listen for the kind of English spoken here. Many phones around the world are set to
+     * "English (United States)" without anybody there speaking like that; the SIM card knows better.
+     */
+    private fun language(): String {
+        val l = Locale.getDefault()
+        val land = listOfNotNull(l.country.takeIf { l.language == "en" && it != "US" }, Phone.lands(context).firstOrNull(), l.country).firstOrNull { it in SPOKEN } ?: return COMMON
+        return "en-" + SPOKEN.getValue(land)
+    }
+    private var plain = false
     private fun texts(p: Bundle?): List<String> = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
 
     /** Enough said: work with what was heard so far. */
     fun finish() { runCatching { recognizer?.stopListening() } }
+    private companion object {
+        const val COMMON = "en-US"
+        /** Country to the closest kind of English that speech services know. */
+        val SPOKEN = mapOf("US" to "US", "GB" to "GB", "IE" to "IE", "AU" to "AU", "NZ" to "NZ", "CA" to "CA", "IN" to "IN", "PK" to "IN", "BD" to "IN", "NP" to "IN", "LK" to "IN", "ZA" to "ZA", "NG" to "NG", "KE" to "KE", "GH" to "GH", "TZ" to "TZ", "UG" to "KE", "PH" to "PH", "SG" to "SG", "MY" to "SG")
+    }
     fun close() { session++; open = false; recognizer?.let { r -> runCatching { r.cancel(); r.destroy() } }; recognizer = null }
 }
