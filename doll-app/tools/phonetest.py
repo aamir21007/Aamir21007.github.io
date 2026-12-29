@@ -88,21 +88,25 @@ def windows():
         m = re.search(r"(?:\sframe=|mFrame=)\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
         if m: out.append(tuple(map(int, m.groups())))
     return out
-def doll():
-    """The window of a doll: portrait-shaped and not tiny."""
-    for _ in range(6):
-        w = [b for b in windows() if b[2] - b[0] > 60 and 1.0 < (b[3] - b[1]) / max(1, b[2] - b[0]) < 1.6 and b[2] - b[0] < W * 0.6]
+def doll(seen=None):
+    """The window of a doll: portrait-shaped and not tiny. Looks a few times, or only among the windows that have been seen already."""
+    for _ in range(6 if seen is None else 1):
+        w = [b for b in (windows() if seen is None else seen) if b[2] - b[0] > 60 and 1.0 < (b[3] - b[1]) / max(1, b[2] - b[0]) < 1.6 and b[2] - b[0] < W * 0.6]
         if w: return max(w, key=lambda b: b[1])
-        time.sleep(0.4)
+        if seen is None: time.sleep(0.4)
     return None
 def spot(b):
     """Where the feet are, to the pixel. A window is 64 by 88 dots with the feet at 78, or 112 by 124 with the feet at 108 while the doll swings something big."""
     big = abs((b[2] - b[0]) / (b[3] - b[1]) - 112 / 124) < 0.01; return round((b[0] + b[2]) / 2), round(b[3] - (16 / 112 if big else 10 / 64) * (b[2] - b[0]))
 def gap():
-    """How far the lowest bubble keeps above the feet of the doll that says it, in dots of the doll. Its window is 64 by 88 of them, with the feet at 78."""
-    d = doll()
+    """How far the lowest bubble keeps above the feet of the doll that says it, in dots of the doll. Its window is 64 by 88 of them, with the feet at 78.
+    All of it comes from one look at the screen. When there were two, a doll that began to hop in between was taken for its own bubble."""
+    for _ in range(6):
+        seen = windows(); d = doll(seen)
+        if d: break
+        time.sleep(0.4)
     if not d or abs((d[2] - d[0]) / (d[3] - d[1]) - 64 / 88) > 0.01: return None
-    k = (d[3] - d[1]) / 88; b = [w[3] for w in windows() if w != d and w[2] - w[0] != d[2] - d[0] and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
+    k = (d[3] - d[1]) / 88; b = [w[3] for w in seen if (round((w[2] - w[0]) / k), round((w[3] - w[1]) / k)) not in ((64, 88), (112, 124)) and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
     return round((d[3] - 10 * k - max(b)) / k, 1) if b else None
 def feet(b): return (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
 def still():
