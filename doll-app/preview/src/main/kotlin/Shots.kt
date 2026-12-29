@@ -93,6 +93,15 @@ fun main(args: Array<String>) {
             }
         }
     }
+    if (on("bar")) shot("$out/bar.png", 1500, 1300, 2.5f, 45) {
+        Row(Modifier.fillMaxSize()) {
+            for (dark in listOf(false, true)) Column(Modifier.weight(1f).fillMaxHeight().background(if (dark) Color(0xFF26323A) else Color(0xFFB9C7CF)).padding(14.dp), Arrangement.spacedBy(8.dp)) {
+                @Composable fun one(level: Float = 0f, make: BarState.() -> Unit = {}) { val b = remember { BarState().also { it.dark = dark; it.level = level; it.make() } }; FlightBar(b, BarKeys({}, {}, {}, {}, {}, { _, _ -> }, {})) }
+                one(); one(0.9f) { thought = Speech.Thought().also { it.hear("open YouTube and search for"); it.hear("open YouTube and search for train videos") } }
+                one { thought = Speech.Thought("Write to Mom that I'm on my way", true).also { it.step("Opening the chat"); it.next = "play some jazz" } }; one { ears = false }; one { always = false }; one { writing = true }
+            }
+        }
+    }
     if (on("glyphs")) shot("$out/glyphs.png", 1200, 700, 2f, 2) { CompositionLocalProvider(LocalTones provides Tones(0f)) { @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.fillMaxSize().background(Color(0xFFEAF1EA)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { for (n in Glyphs.all.keys) { Glyph(n, 48.dp); Badge(n, Color(0xFF3E8E66)) } } } }
     fun app(name: String, dark: Boolean, st: Store, frames: Int = 70, w: Int = 1080, h: Int = 2340, tap: Offset? = null, wheel: Float = 0f, letters: Float = 1f, setup: (Way, Pretend) -> Unit = { _, _ -> }) {
         if (!on(name)) return; val o = Pretend(st).also { it.access = Access(true, true, true, true, true, true, true, true, true, true) }; val way = Way().also { it.star = st.lead }; setup(way, o); st.mode = if (dark) Mode.NIGHT else Mode.DAY
@@ -109,6 +118,8 @@ fun main(args: Array<String>) {
     app("tricks-day", false, old()) { w, _ -> w.to(2) }; app("tricks-night", true, old()) { w, _ -> w.to(2) }
     app("dolls-break", false, old().also { it.swap("pom", "rumpus") }) { w, _ -> w.to(1); w.star = "pom" }
     app("home-physics", true, old().also { it.physics = true })
+    app("home-skydive", true, old().also { it.skydive = true })
+    app("settings-skydive", false, old().also { it.skydive = true }) { w, o -> w.to(3); o.access = o.access.copy(hands = false) }; app("settings-skydive-night", true, old().also { it.skydive = true }) { w, _ -> w.to(3) }
     app("sheet-hindi", true, old(), 90) { w, _ -> w.to(2); w.sheet = { Says(Examples.subjects.first { it.title == "Hindi, too" }) } }
     // A phone with large letters.
     app("big-home", false, old(), letters = 1.3f) { _, o -> o.access = o.access.copy(popup = false) }; app("big-dolls", true, old(), letters = 1.3f) { w, _ -> w.to(1) }; app("big-tricks", false, old(), letters = 1.3f) { w, _ -> w.to(2) }; app("big-settings", true, old(), letters = 1.3f) { w, o -> w.to(3); o.access = o.access.copy(popup = false) }; app("big-dress", false, old(), letters = 1.3f) { w, _ -> w.to(1); w.dressing = "pom" }; app("big-name", false, old(), letters = 1.3f) { w, _ -> w.to(3); w.naming = true }; app("big-welcome", false, store(), letters = 1.3f)

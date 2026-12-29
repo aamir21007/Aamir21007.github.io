@@ -179,7 +179,8 @@ internal object Wardrobe {
             }
             else -> {}
         }
-        when (look.back) {
+        // One thing on the back at a time.
+        if (!d.rocket.strapped) when (look.back) {
             Backwear.CAPE -> {
                 val top = if (f0.orbit > 0f) 30f else f0.neckY
                 val s = capeShape.getOrPut(m) { Shape(shoulder + 5.5f, top * 0.46f, 1.8f, 4, 4, -0.26f) }

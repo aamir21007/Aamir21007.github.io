@@ -160,8 +160,8 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
                 val lane = s.lanes[c.model.id] ?: 6; val x = (off + c.x).roundToInt(); val y = ground + lane - c.y.roundToInt()
                 if (x < -50 || x > w + 50) continue
                 if (c.state != Critter.State.LEAVING || c.y > -4f) shadow(a, x, ground + lane, c.y)
-                c.puppet.draw(canvas, rim, 0.8f); stamp(a, canvas, x - 56, y - 108, if (c.state == Critter.State.LEAVING) ground + lane + 1 else h)
-                if (x in 6..w - 6) heads += Head(c.model.id, x.toFloat(), y - c.puppet.painter.standing() - maxOf(0f, c.puppet.pose.lift))
+                c.puppet.draw(canvas, rim, 0.8f); stamp(a, canvas, x - 56 - c.puppet.shift.toInt(), y - 108 + c.puppet.raise.toInt(), if (c.state == Critter.State.LEAVING) ground + lane + 1 else h)
+                if (x in 6..w - 6) heads += Head(c.model.id, x.toFloat(), y - c.puppet.painter.standing() - maxOf(0f, c.puppet.pose.lift - c.puppet.raise))
             }
         }
         val s = star

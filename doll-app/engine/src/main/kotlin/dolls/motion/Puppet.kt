@@ -92,6 +92,13 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
     /** Extra tumble (thrown) and pendulum swing (held by the head), added on top of any clip. */
     var tumble = 0f
     var pendulum = 0f
+    /**
+     * Moves the drawing about inside its picture, in whole art pixels, so that a flame below and a hat above both fit.
+     * Whoever shows the picture has to put it that much lower ([raise]) and further left ([shift]).
+     */
+    var raise = 0f
+    var shift = 0f
+    val rocket get() = painter.rocket
 
     /** Gives the body a wobble, for example when it lands ([v] < 0) or gets poked. */
     fun jolt(v: Float) = squash.kick(v)
@@ -140,6 +147,7 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
         pose.lean += clamp(lean.step(clamp(-pushX * 0.0011f, -0.5f, 0.5f), dt), -0.6f, 0.6f)
 
         if (tumble != 0f) pose.spin += tumble
+        pose.lift += raise; pose.x += shift
         if (pendulum != 0f) {
             val high = painter.standing() * 0.86f
             pose.lean += pendulum; pose.x -= kotlin.math.sin(pendulum) * high; pose.lift += (1f - kotlin.math.cos(pendulum)) * high
@@ -174,6 +182,7 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
             Where.HAND_L -> { x = c.ox + painter.handL[0]; y = c.oy - painter.handL[1] }
             Where.HAND_R -> { x = c.ox + painter.handR[0]; y = c.oy - painter.handR[1] }
             Where.BODY -> { x = c.ox + dice.range(-9f, 9f); y = c.oy - model.frame.neckY * 0.6f }
+            Where.TAIL -> { x = rocket.tail[0] + dice.range(-1.5f, 1.5f); y = rocket.tail[1] }
         }
         fx.add(kind, x + dx, y - dy, s, tint)
     }
@@ -192,7 +201,7 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
     }
 
     /** Rough height of the drawing above the feet right now. */
-    val headroom get() = c0(model.height + pose.lift + abs(pose.stretch) * 20f)
+    val headroom get() = c0(model.height + pose.lift - raise + abs(pose.stretch) * 20f)
     private fun c0(v: Float) = floor(v) + 1f
 
 }

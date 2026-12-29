@@ -11,20 +11,20 @@ class HeardTest {
     private fun heard() = Heard { brain.sense(it, now) }
 
     @Test fun `a pause does not end the sentence`() {
-        val h = heard(); h.partial("open", 100); h.partial("open YouTube", 700); h.segment(listOf("open YouTube", "open you tube"), 1500); assertFalse(h.over(1700)); assertFalse(h.open)
+        val h = heard(); h.partial("open", 100); h.partial("open YouTube", 700); h.segment(listOf("open YouTube", "open you tube"), 1500); assertFalse(h.over(1600)); assertFalse(h.open)
         h.partial("and then", 2000); assertTrue(h.open); h.segment(listOf("and then"), 2600)
         // "And then …": somebody is thinking about the rest.
-        assertFalse(h.over(5000)); h.partial("play despacito", 5200); h.segment(listOf("play despacito", "play the spacito"), 6000)
+        assertFalse(h.over(4900)); h.partial("play despacito", 5200); h.segment(listOf("play despacito", "play the spacito"), 6000)
         assertEquals("open YouTube and then play despacito", h.text); assertEquals("open YouTube ¦ and then ¦ play despacito", h.guesses[0]); assertEquals(3, h.guesses.size)
         assertFalse(h.over(6800)); assertTrue(h.over(9000)); assertEquals(listOf<Act>(Act.Watch("despacito", app)), brain.understand(h.guesses, now)!!.steps)
     }
 
     @Test fun `what has been said decides how long it waits`() {
         fun wait(s: String): Long { val h = heard(); h.segment(listOf(s), 0); return h.patience() }
-        val whole = wait("turn on the torch"); assertTrue(whole in 1200..1800, "$whole")
-        for (s in listOf("turn on the torch and", "text Mom that", "torch jalao aur", "call", "open YouTube and then", "text Mom", "पहले टॉर्च जलाओ फिर")) assertTrue(wait(s) > 3000, s)
-        for (s in listOf("text Mom I'm on my way", "note that the gas is empty")) assertTrue(wait(s) in 2000..2800, "$s ${wait(s)}")
-        assertTrue(wait("turn on the torch that's all") < 700); assertEquals(listOf<Act>(Act.Torch(true)), brain.understand(listOf("turn on the torch that's all"), now)!!.steps)
+        val whole = wait("turn on the torch"); assertEquals(1000, whole)
+        for (s in listOf("turn on the torch and", "text Mom that", "torch jalao aur", "call", "open YouTube and then", "text Mom", "पहले टॉर्च जलाओ फिर")) assertTrue(wait(s) >= 3000, s)
+        for (s in listOf("text Mom I'm on my way", "note that the gas is empty")) assertTrue(wait(s) in 1400..2000, "$s ${wait(s)}")
+        assertTrue(wait("turn on the torch that's all") < 500); assertEquals(listOf<Act>(Act.Torch(true)), brain.understand(listOf("turn on the torch that's all"), now)!!.steps)
     }
 
     @Test fun `somebody who is still speaking is never cut off`() {

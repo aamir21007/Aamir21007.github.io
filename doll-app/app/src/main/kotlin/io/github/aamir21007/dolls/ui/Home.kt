@@ -74,7 +74,7 @@ fun Home() {
                         Quick(if (store.silent) "mute" else "sound", if (store.silent) "Silent Mode" else "Chatty", store.silent, Modifier.weight(1f).drift(0.05f)) { store.silent = !store.silent }
                         Quick("fall", if (broad) "Doll physics" else "Physics", store.physics, Modifier.weight(1f).drift(0.10f)) { store.physics = !store.physics }
                         Quick("hanger", "Dress up", false, Modifier.weight(1f).drift(0.15f)) { way.star = store.out.firstOrNull()?.id ?: store.lead; way.dressing = way.star; scope.launch { way.go(1) } }
-                        Quick("star", "Tricks", false, Modifier.weight(1f).drift(0.20f)) { scope.launch { way.go(2) } }
+                        if (o.canPress) Quick("rocket", "Skydive", store.skydive, Modifier.weight(1f).drift(0.20f)) { rockets(!store.skydive, store, o, way) } else Quick("star", "Tricks", false, Modifier.weight(1f).drift(0.20f)) { scope.launch { way.go(2) } }
                     }
                 }
             }

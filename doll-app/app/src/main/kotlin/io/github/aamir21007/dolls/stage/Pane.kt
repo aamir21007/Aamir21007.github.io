@@ -20,6 +20,7 @@ import dolls.art.Canvas
 import dolls.art.lift
 import dolls.core.approach
 import dolls.mind.Critter
+import io.github.aamir21007.dolls.doer.Hands
 import java.util.concurrent.Executor
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -97,7 +98,7 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
     /** Feet on the real screen. */
     var screenX = 0; private set
     var screenY = 0; private set
-    val headY: Int get() = screenY - ((doll.puppet.painter.standing() + maxOf(0f, doll.puppet.pose.lift)) * scale).toInt()
+    val headY: Int get() = screenY - ((doll.puppet.painter.standing() + maxOf(0f, doll.puppet.pose.lift - doll.puppet.raise)) * scale).toInt()
 
     /** Pictures a second it needs right now; about half of that while the phone is saving its battery. */
     fun rate(thrifty: Boolean) = if (thrifty) doll.fps.coerceAtMost(if (touching || doll.state == Critter.State.AIR) 40 else 20) else doll.fps
@@ -112,8 +113,11 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         age += passed; fade = approach(fade, if (shy) 0f else 1f, 9f, passed).let { if (shy && it < 0.03f) 0f else if (!shy && it > 0.97f) 1f else it }
         if (hidden) return
         if (fade == 0f) { clear(); return }
+        // Up in the air the sheet above all apps carries it, if there is one.
+        lofty = (doll.flying || doll.away) && !touching && Hands.now != null
         screenX = (doll.x * scale).roundToInt(); screenY = floor - (doll.y * scale).roundToInt()
-        val px = screenX - OX * scale; val py = screenY - OY * scale
+        // In flight the doll is drawn off its usual place in the picture; the window makes up for it.
+        val px = screenX - (OX + doll.puppet.shift.toInt()) * scale; val py = screenY - (OY - doll.puppet.raise.toInt()) * scale
         busy = true; val c = drawing
         val fx = doll.puppet.fx; if (active === snug && touching) { fx.left = snug.cutX; fx.top = snug.cutY; fx.right = snug.cutX + snug.w } else { fx.left = 0; fx.top = 0; fx.right = W }
         paint.execute { doll.puppet.draw(c); val spill = spills(c); val same = front.argb.contentEquals(back.argb); main.post { busy = false; if (gone) return@post; show(c, spill, same, px, py) } }
@@ -121,7 +125,8 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
 
     private fun show(c: Canvas, spill: Boolean, same: Boolean, px: Int, py: Int) {
         drawing = if (c === back) front else back
-        if (hidden || fade == 0f) { clear(); return }
+        if (hidden || fade == 0f || SystemClock.uptimeMillis() < aside) { clear(); return }
+        if (lofty) { val h = Hands.now; if (h != null) { soar(h, c, px, py); return } }
         if (spill) roomy = 0.7f
         // Standing still between two breaths: nothing to do for the phone.
         if (same && px == lastX && py == lastY && scale == lastScale && fade == lastFade && active.shown && roomy <= 0f && !(if (active === snug) wide else snug).attached) return
@@ -131,7 +136,27 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         want.load(c.argb); want.put(px, py); want.fit(doll.puppet.painter.standing().toInt())
         if (want !== active) { if (want.shown) { active.drop(); active = want } else if (active.attached) { active.load(c.argb); active.put(px, py) } else active = want }
         else { val other = if (active === snug) wide else snug; if (other.attached && active.shown) other.drop() }
+        // Back in its own window: the picture on the sheet goes as soon as this one can be seen.
+        if (carried > 0 && active.shown) land() else if (carried > 0) Hands.now?.carry(this, sky.also { b -> b.setPixels(c.argb, 0, W, 0, 0, W, H) }, px, py, scale)
     }
+
+    // ---- In the air ----------------------------------------------------------------------------------
+
+    private var lofty = false
+    /** Pictures it has been carried for, on the sheet above all apps. */
+    private var carried = 0
+    private val sky: Bitmap by lazy { Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888) }
+    private fun soar(h: Hands, c: Canvas, px: Int, py: Int) {
+        sky.setPixels(c.argb, 0, W, 0, 0, W, H); h.carry(this, sky, px, py, scale); lastX = Int.MIN_VALUE
+        // The window goes when the sheet has certainly been drawn; in between both show the same.
+        if (++carried == 3) { snug.drop(); wide.drop() } else if (carried < 3 && active.attached) { active.load(c.argb); active.put(px, py) }
+    }
+    private fun land() { if (carried > 0) { carried = 0; Hands.now?.carry(this, null) } }
+
+    /** Gone for a moment, because something behind it is about to be touched. */
+    private var aside = 0L
+    fun covers(x: Float, y: Float): Boolean { if (hidden || !active.attached || carried > 2) return false; val p = active.params; return x >= p.x && x < p.x + p.width && y >= p.y && y < p.y + p.height }
+    fun duck(ms: Long) { aside = SystemClock.uptimeMillis() + ms; clear() }
 
     /** Whether something was drawn outside the small window. */
     private fun spills(c: Canvas): Boolean {
@@ -142,7 +167,7 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
 
     private var lastX = 0; private var lastY = 0; private var lastScale = 0
     private var gone = false
-    private fun clear() { snug.drop(); wide.drop() }
+    private fun clear() { snug.drop(); wide.drop(); land() }
     fun close() { gone = true; main.removeCallbacks(long); clear() }
 
     // ---- Fingers -------------------------------------------------------------------------------------

@@ -102,6 +102,14 @@ sealed interface Act {
     /** Skips an advertisement, or closes whatever else is in the way. */
     data object Skip : Act
     data class Type(val text: String) : Act
+    /** Says [text] in the chat that is open, or under the post: written and sent. Without any text, what stands there already is sent. */
+    data class Here(val text: String, /** Under this post, even if the line for it is not to be seen yet. */ val comment: Boolean = false) : Act
+    /** Shows where something is on the screen, without pressing it. */
+    data class Show(val what: String) : Act
+    /** Presses everything on the screen that says [what], one after the other. */
+    data class Each(val what: String) : Act
+    /** Skydive Mode: the rocket is on, the doll listens all the time and flies to whatever it presses. */
+    data class Skydive(val on: Boolean) : Act
     data class Scroll(val dir: Dir, val toEnd: Boolean = false) : Act
     data class Swipe(val dir: Dir) : Act
     data class Note(val text: String) : Act
@@ -153,7 +161,16 @@ sealed interface Act {
 }
 
 /** What a question is waiting for. */
-enum class Gap { PERSON, BODY, WHICH, SURE, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST, /** An app that is not here. */ SHOP }
+enum class Gap { PERSON, BODY, WHICH, SURE, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST, /** An app that is not here. */ SHOP, /** The words for the chat that is open. */ HERE, /** An app the doll has thought of itself. */ APP }
 
 /** What a phrase came to mean. */
 class Plan(val steps: List<Act>, val score: Float, val heard: String)
+
+/** What is on the screen at this moment, as far as words can point at it. */
+class Scene(
+    /** The app in front. */ val app: String = "",
+    /** The names of everything that can be pressed, from top to bottom. */ val labels: List<String> = emptyList(),
+    /** Somebody's chat, or a line for a comment: a line to write in, and a button that sends it. */ val chat: Boolean = false,
+    /** Words are waiting in that line. */ val draft: Boolean = false,
+    /** The home screen. */ val home: Boolean = false,
+)

@@ -123,7 +123,7 @@ fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean
     var hour by remember { mutableFloatStateOf(clock()) }; LaunchedEffect(Unit) { while (true) { delay(20_000); hour = clock() } }
     val dark = store.dark(systemDark, hour); val night by animateFloatAsState(if (dark) 1f else 0f, tween(1100)); val tones = remember(night) { Tones(night) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(route) { if (route != null) { if (store.welcomed) { way.sheet = null; way.naming = false; way.dressing = null; way.follow(route) { scope.launch { it() } } }; if (route == "allow/mic") outside.ask(Need.MIC); routed() } }
+    LaunchedEffect(route) { if (route != null) { if (store.welcomed) { way.sheet = null; way.naming = false; way.dressing = null; way.follow(route) { scope.launch { it() } } }; if (route == "allow/mic") outside.ask(Need.MIC); if (route == "allow/hands" && store.welcomed) way.sheet = { HandsTalk { way.sheet = null } }; routed() } }
     SideEffect { scenery.night = night; scenery.hour = if (dark) 23f else hour.coerceIn(7.4f, 17.4f); scenery.mayTalk = way.tab != 3 && !way.naming; scenery.backdrop.slide = way::slide }
     LaunchedEffect(scenery) { scenery.onTell = { id, text -> scope.launch { val b = scenery.bubbles.getOrPut(id) { BubbleState() }; b.dark = store.dark(systemDark, clock()); val s = Speech.Line(text); b.open = true; b.speech = s; tick++; delay(2300L + dolls.talk.Marks.words(text) * 340L); if (b.speech === s) b.speech = null } } }
     LaunchedEffect(dark) { outside.shade(dark) }

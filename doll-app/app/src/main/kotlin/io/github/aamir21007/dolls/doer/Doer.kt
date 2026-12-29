@@ -79,16 +79,20 @@ class Doer(private val c: Context, private val store: Store) {
     fun title(a: Act): String = when (a) {
         is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> if (a.what.startsWith("site:")) "Looking for “${a.what.substringAfter(' ')}” on ${a.what.substring(5).substringBefore(' ')}" else "Looking for “${a.what}”" + (a.app?.let { " in ${it.label}" } ?: ""); is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Watch -> "Finding “${a.what}”"; is Act.Media -> "On it"
         is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Pick -> if (a.what.isBlank()) "Picking that one" else "Picking the right one"; is Act.Start -> "Pressing play"; is Act.Part -> "Opening ${a.name.removePrefix("my ")}" + (a.app?.let { " in ${it.label}" } ?: ""); is Act.Talk -> "Opening the chat with ${a.who.name}"; is Act.Skip -> "Getting that out of the way"; is Act.Site -> "Opening ${a.address}"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
-        is Act.Wait -> "Waiting ${Times.show(a.seconds)}"
+        is Act.Wait -> "Waiting ${Times.show(a.seconds)}"; is Act.Here -> if (a.text.isEmpty()) "Sending it" else if (a.comment) "Writing a comment" else "Writing it here"; is Act.Show -> "Looking for “${a.what}”"; is Act.Each -> if (a.what.isBlank()) "Picking them all" else "Picking “${a.what}”"
+        is Act.Shoot -> if (a.kind == "photo") "Taking a picture" else "Opening the camera"
         else -> "On it"
     }
 
-    suspend fun act(a: Act, spark: (Hands.Target) -> Unit): Outcome = carry(a, spark).also { note("${if (it.ok) "did" else if (it.stuck != null) "asks about" else "gave up on"} ${a.javaClass.name.substringAfterLast('$').substringAfterLast('.')}") }
-    private suspend fun carry(a: Act, spark: (Hands.Target) -> Unit): Outcome = when (a) {
-        is Act.Open -> open(a.app)
+    suspend fun act(a: Act, spark: suspend (Hands.Target) -> Unit): Outcome = carry(a, spark).also { note("${if (it.ok) "did" else if (it.stuck != null) "asks about" else "gave up on"} ${a.javaClass.name.substringAfterLast('$').substringAfterLast('.')}") }
+    private suspend fun carry(a: Act, spark: suspend (Hands.Target) -> Unit): Outcome = when (a) {
+        is Act.Open -> launch(a.app, spark)
+        is Act.Here -> here(a, spark)
+        is Act.Show -> show(a, spark)
+        is Act.Each -> each(a, spark)
         is Act.Search -> search(a, spark)
         is Act.Site -> site(a)
-        is Act.Pick -> { val app = a.app; if (app != null) { val o = open(app); if (o.ok) { waitFor(7000) { hands?.front == app.id.substringBefore('/') }; delay(1500); pick(a, spark) } else o } else pick(a, spark) }
+        is Act.Pick -> { val app = a.app; if (app != null) { val o = open(app); if (o.ok) { waitFor(7000) { hands?.front == app.id.substringBefore('/') }; rest(1500); pick(a, spark) } else o } else pick(a, spark) }
         is Act.Part -> part(a, spark)
         is Act.Talk -> { val app = chat(); if (if (a.via == Via.WHATSAPP && app != null) go(view("https://api.whatsapp.com/send?phone=${international(a.who.number).removePrefix("+")}", app)) else go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", a.who.number, null)))) done else no("I couldn't open that chat.") }
         is Act.Start -> start(spark)
@@ -121,10 +125,10 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Ringer -> ringer(a.mode)
         is Act.Quiet -> { val n = c.sys<NotificationManager>(); if (!n.isNotificationPolicyAccessGranted) { Phone.askQuiet(c); no("Flip the switch next to my name,| then ask me again.") } else { n.setInterruptionFilter(if (a.on) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL); ok(if (a.on) "_Do not disturb._| Shh." else "The world may call again!") } }
         is Act.Panel -> panel(a)
-        is Act.Shoot -> shoot(a.kind)
+        is Act.Shoot -> shoot(a.kind, spark)
         is Act.Hand -> hand(a.press)
         is Act.Tap -> tap(a, spark)
-        is Act.TapNumber -> { val h = hands; if (h == null) noHands else { val t = h.number(a.n); if (t == null) no("I can't see a number ${a.n}.") else { spark(t); delay(420); h.numbers(false); if (h.tap(t)) done else no("Number ${a.n} won't budge.") } } }
+        is Act.TapNumber -> { val h = hands; if (h == null) noHands else { val t = h.number(a.n); if (t == null) no("I can't see a number ${a.n}.") else { spark(t); h.numbers(false); if (h.tap(t)) done else no("Number ${a.n} won't budge.") } } }
         is Act.Type -> { val h = hands; if (h == null) noHands else if (h.type(a.text) || write(h, a.text, spark)) done else no("Tap into a text box first,| then I'll type.") }
         is Act.Scroll -> { val h = hands; if (h == null) noHands else { var moved = h.scroll(a.dir); if (a.toEnd) { var n = 0; while (moved && n++ < 40) { delay(160); moved = h.scroll(a.dir) }; moved = true }; if (h.numbered) { delay(600); h.numbers(true) }; if (moved) done else no("That's as far as it goes.") } }
         is Act.Swipe -> { val h = hands; if (h == null) noHands else { h.swipe(a.dir); done } }
@@ -149,7 +153,7 @@ class Doer(private val c: Context, private val store: Store) {
     /** Waits until a call is over: nobody wants music or another app in the middle of it. */
     suspend fun over() { if (waitFor(12_000) { audio.mode != AudioManager.MODE_NORMAL }) { while (audio.mode != AudioManager.MODE_NORMAL) delay(700); delay(900) } }
 
-    private suspend fun call(a: Act.Call, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun call(a: Act.Call, spark: suspend (Hands.Target) -> Unit): Outcome {
         val chat = if (a.via == Via.WHATSAPP) listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pm.getLaunchIntentForPackage(it) != null } else null
         if (chat != null) {
             val n = international(a.who.number); Phone.chatCall(c, chat, n, a.video)?.let { if (go(it)) return done }
@@ -157,7 +161,7 @@ class Doer(private val c: Context, private val store: Store) {
             if (!go(view("https://api.whatsapp.com/send?phone=${n.removePrefix("+")}", chat))) return no("WhatsApp won't open.")
             val h = hands; var t: Hands.Target? = null; if (h != null) waitFor(7000) { t = h.find(if (a.video) "video call" else "voice call"); t != null }
             val b = t ?: return ok("Here's the chat.| The call button is at the *top!*", quiet = false)
-            spark(b); delay(480); return if (h!!.tap(b)) done else ok("Here's the chat.| The call button is at the *top!*", quiet = false)
+            spark(b); return if (h!!.tap(b)) done else ok("Here's the chat.| The call button is at the *top!*", quiet = false)
         }
         if (a.via == Via.WHATSAPP && !a.video) return no("WhatsApp isn't on this phone.")
         val u = Uri.fromParts("tel", a.who.number, null)
@@ -174,7 +178,7 @@ class Doer(private val c: Context, private val store: Store) {
         return if (go(*tries.toTypedArray())) done else no("${a.label} won't open.")
     }
 
-    private suspend fun search(a: Act.Search, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun search(a: Act.Search, spark: suspend (Hands.Target) -> Unit): Outcome {
         val q = enc(a.what); val ok = when (a.where) {
             Where.WEB -> go(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, a.what), view("https://www.google.com/search?q=$q"))
             Where.IMAGES -> go(view("https://www.google.com/search?tbm=isch&q=$q"))
@@ -191,8 +195,15 @@ class Doer(private val c: Context, private val store: Store) {
 
     // ---- Finding the way through an app that nobody has explained --------------------------------------
 
-    /** Reading a page takes a moment. The doll goes on moving meanwhile. */
-    private suspend fun see(h: Hands) = withContext(Dispatchers.Default) { h.look() }
+    /** Skydive Mode: no waiting for its own sake, and apps are opened by their picture on the home screen. */
+    var swift = false
+    /** Reading a page takes a moment. The doll goes on moving meanwhile. In Skydive Mode it has often been read already. */
+    private suspend fun see(h: Hands) = h.sight ?: quick { h.look() }
+    private suspend fun <T> quick(f: () -> T): T = withContext(Dispatchers.Default) { f() }
+    /** A page gets a moment to follow. Whatever comes next looks again anyway until it is there, so this is short. */
+    private suspend fun rest(ms: Long) = delay(if (swift) maxOf(60, ms / 4) else ms / 2)
+    /** Tries again and again until there is something, or [ms] are over. */
+    private suspend fun <T : Any> within(ms: Long, f: suspend () -> T?): T? { val end = System.currentTimeMillis() + ms; while (true) { f()?.let { return it }; if (System.currentTimeMillis() >= end) return null; delay(if (swift) 60 else 120) } }
     private fun Hands.Page.things(): List<Pick.Thing> { val m = c.resources.displayMetrics; val w = m.widthPixels.toFloat(); val h = m.heightPixels.toFloat(); return items.map { Pick.Thing(it.label, it.at.left / w, it.at.top / h, it.at.width() / w, it.at.height() / h, it.field) } }
     /** Something about [what] is there, and not only in the line it was typed into. */
     private fun Hands.Page.shows(what: String) = what.lowercase().split(' ').filter { it.length > 2 }.ifEmpty { listOf(what.lowercase()) }.let { w -> items.any { !it.field && it.label.lowercase().let { l -> w.any { x -> x in l } } } }
@@ -202,10 +213,10 @@ class Doer(private val c: Context, private val store: Store) {
         while (true) {
             val p = see(h); val now = what(p.things())?.let { p.items[it] }; val was = last
             if (now != null && was != null && now.label == was.label && Math.abs(now.at.top - was.at.top) < 8) return now
-            last = now; if (System.currentTimeMillis() > end) return now; delay(260)
+            last = now; if (System.currentTimeMillis() > end) return now; delay(if (swift) 110 else 260)
         }
     }
-    private suspend fun press(h: Hands, t: Hands.Target, spark: (Hands.Target) -> Unit): Boolean { spark(t); delay(400); return h.tap(t).also { note("pressed “${t.label.take(80)}”: $it") } }
+    private suspend fun press(h: Hands, t: Hands.Target, spark: suspend (Hands.Target) -> Unit): Boolean { spark(t); return h.tap(t).also { note("pressed “${t.label.take(80)}”: $it") } }
     /** What is on somebody's screen has no place in a log. Only the test robot asks for it. */
     private fun note(what: String) { if (Log.isLoggable("dolls", Log.DEBUG)) Log.d("dolls", "step $what") }
     /** Some app is playing a song or a film. The dolls' own noises do not count. */
@@ -219,65 +230,66 @@ class Doer(private val c: Context, private val store: Store) {
 
     private suspend fun site(a: Act.Site): Outcome {
         val i = view("https://${a.address}"); val web = pm.resolveActivity(i, 0)?.activityInfo?.packageName; if (!go(i)) return no("I couldn't open a browser.")
-        place = a.address.substringBefore('/'); val h = hands; if (h != null) { waitFor(6000) { h.front == web }; delay(1400) }; return done
+        place = a.address.substringBefore('/'); val h = hands; if (h != null) { waitFor(6000) { h.front == web }; rest(1400) }; return done
     }
 
     /** Searches inside an app: by the front door if it has one, by hand if not. Without an app, on the page that is open. */
-    private suspend fun inside(a: Act.Search, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun inside(a: Act.Search, spark: suspend (Hands.Target) -> Unit): Outcome {
         val app = a.app
         if (app != null) {
             val pack = app.id.substringBefore('/'); val i = Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(SearchManager.QUERY, a.what).putExtra("query", a.what)
             if (pm.queryIntentActivities(i, 0).isNotEmpty() && go(i)) { sought(a.what); return done }
             val opened = open(app); if (!opened.ok) return opened; val h = hands ?: return ok("Here's ${app.label}.| The searching is up to you!", quiet = false)
-            waitFor(7000) { h.front == pack }; delay(700)
+            waitFor(7000) { h.front == pack }; rest(700)
         }
         // The browser can search a single website just as well.
         suspend fun web() = search(Act.Search((if (place.isEmpty()) "" else "site:$place ") + a.what, Where.WEB), spark)
         val h = hands ?: return web(); var tries = 0
-        for (round in 0..7) {
+        val end = System.currentTimeMillis() + 9000; var round = -1
+        while (++round < 5 || System.currentTimeMillis() < end) {
             val p = see(h); val all = p.things()
             Pick.family(p.text, all).takeIf { it.isNotEmpty() }?.let { return Outcome(false, "Who's watching?", stuck = "*Who's watching?*", options = it, then = listOf(Act.Wait(2), a.copy(app = null))) }
             val t = Pick.search(all)?.let { p.items[it] }
             // The cursor is waiting already, or here is a line to write in.
-            if (t?.field == true || tries > 0 && h.cursor) { if (t?.field == true) press(h, t, spark); delay(250); if (h.fill(t?.takeIf { it.field }, a.what)) { note("wrote ${a.what}"); delay(450); enter(h, a.what, spark); sought(a.what); return done } }
+            if (t?.field == true || tries > 0 && h.cursor) { if (t?.field == true) press(h, t, spark); rest(250); if (h.fill(t?.takeIf { it.field }, a.what)) { note("wrote ${a.what}"); rest(450); enter(h, a.what, spark); sought(a.what); return done } }
             if (t != null && !t.field && tries < 3) { tries++; press(h, t, spark); waitFor(2200) { h.cursor } }
-            else { Pick.away(all)?.let { press(h, p.items[it], spark) }; if (app == null && round >= 2 && Pick.web(all)) return web(); delay(700) }
-            delay(300)
+            else { Pick.away(all)?.let { press(h, p.items[it], spark) }; if (app == null && round >= 2 && Pick.web(all)) return web(); rest(900) }
+            rest(300)
         }
         h.numbers(true); return Outcome(false, "I can't find the *search* here.", stuck = "I can't find the *search* here.| Which *number* is it?", options = listOf("Skip it"), then = listOf(Act.Wait(1), Act.Type(a.what), Act.Hand(Press.ENTER)))
     }
     /** Nobody has tapped into a line yet: into the one that asks for words, then. */
-    private suspend fun write(h: Hands, text: String, spark: (Hands.Target) -> Unit): Boolean {
+    private suspend fun write(h: Hands, text: String, spark: suspend (Hands.Target) -> Unit): Boolean {
         val p = see(h); val t = p.items.firstOrNull { it.field && !it.secret && it.label != Pick.ADDRESS } ?: p.items.lastOrNull { LINE.matches(it.label.trim()) } ?: return false
-        press(h, t, spark); waitFor(2500) { h.cursor }; delay(250); return h.type(text)
+        press(h, t, spark); waitFor(2500) { h.cursor }; rest(250); return h.type(text)
     }
     private val LINE = Regex("(?:(?:text|rcs|sms|chat|type|write|enter|send)(?: an?| your)? ?message|message|(?:add|write|leave) an? (?:public )?(?:comment|reply|note|caption|review|message)|comment|reply|(?:type|write) (?:here|something)|note|title|aa|search\\b.{0,40})[ .…:]*", RegexOption.IGNORE_CASE)
     /** Sends off what has been written: with the key on the keyboard, or with whatever the page has for it. */
-    private suspend fun enter(h: Hands, what: String, spark: (Hands.Target) -> Unit) {
+    private suspend fun enter(h: Hands, what: String, spark: suspend (Hands.Target) -> Unit) {
         if (h.press(Press.ENTER)) return; val p = see(h); val i = p.items.indexOfFirst { !it.field && it.label.lowercase() in SENDS }.takeIf { it >= 0 } ?: p.items.indexOfFirst { !it.field && it.label.equals(what, true) }
         if (i >= 0) press(h, p.items[i], spark)
     }
 
-    private suspend fun pick(a: Act.Pick, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun pick(a: Act.Pick, spark: suspend (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands; val named = a.what.isNotBlank(); val choose = { all: List<Pick.Thing> -> if (named) Pick.best(all, a.what) else Pick.nth(all, a.place) }
         if (System.currentTimeMillis() - since > 60_000) sought = ""
-        if (sought.isNotEmpty() && System.currentTimeMillis() - since < 15_000) { val end = System.currentTimeMillis() + 4500; while (!see(h).shows(sought) && System.currentTimeMillis() < end) delay(250); delay(700) }
+        if (sought.isNotEmpty() && System.currentTimeMillis() - since < 15_000) { val end = System.currentTimeMillis() + 4500; while (!see(h).shows(sought) && System.currentTimeMillis() < end) delay(120); rest(700) }
         var t = spot(h, if (named && a.place != 0) 5000 else 8000, choose)
         // Something may be in the way, or it is further down.
-        if (t == null) { val p = see(h); if (sought.isEmpty() || !p.shows(sought)) Pick.away(p.things())?.let { press(h, p.items[it], spark); delay(900); t = spot(h, 2500, choose) } }
+        if (t == null) { val p = see(h); if (sought.isEmpty() || !p.shows(sought)) Pick.away(p.things())?.let { press(h, p.items[it], spark); rest(900); t = spot(h, 2500, choose) } }
         if (t == null && named && a.place != 0) t = spot(h, 1500) { Pick.nth(it, a.place) }
-        if (t == null && named && h.scroll(Dir.DOWN)) { delay(700); t = spot(h, 2500, choose) }
+        if (t == null && named && h.scroll(Dir.DOWN)) { rest(900); t = spot(h, 2500, choose) }
         val x = t; if (x == null) { h.numbers(true); return Outcome(false, "I can't tell which one that is.", stuck = (if (named) "I can't see “${a.what}” here." else "I can't tell which one that is.") + "| Which *number* is it?", options = listOf("Skip it")) }
         press(h, x, spark)
         // That was only a suggestion for the search if the line still stands there, with the same words in it.
-        if (named && x.label.equals(sought, true)) { delay(1500); val p = see(h); if (p.items.any { it.field && it.label.equals(sought, true) }) spot(h, 4000) { all -> Pick.best(all, a.what)?.takeIf { !all[it].label.equals(sought, true) } }?.let { press(h, it, spark) } }
+        if (named && x.label.equals(sought, true)) { delay(if (swift) 700 else 1200); val p = see(h); if (p.items.any { it.field && it.label.equals(sought, true) }) spot(h, 4000) { all -> Pick.best(all, a.what)?.takeIf { !all[it].label.equals(sought, true) } }?.let { press(h, it, spark) } }
         sought = ""; val app = h.front; note("picked in $app"); return Outcome(true, tend = if (app == Phone.TUBE || app in Phone.FILMS) ({ ads(h, app) }) else null)
     }
     /** To a part of an app: by its tab, or through what is one's own there. What has no button is searched for. */
-    private suspend fun part(a: Act.Part, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun part(a: Act.Part, spark: suspend (Hands.Target) -> Unit): Outcome {
         val app = a.app; if (app != null) { val o = open(app); if (!o.ok) return o }
         val h = hands ?: return if (app == null) noHands else ok("Here's ${app.label}.| The way to *${a.name}* is yours!", quiet = false)
-        if (app != null) { waitFor(7000) { h.front == app.id.substringBefore('/') }; delay(700) }
+        if (app != null) { waitFor(7000) { h.front == app.id.substringBefore('/') }; rest(700) }
         if (app != null && !Pick.known(a.name)) {
             spot(h, 1600) { Pick.part(it, a.name) }?.let { return if (press(h, it, spark)) done else no("That won't budge.") }
             return search(Brain.inside(app, a.name.replace(KIND, "")), spark).let { if (it.ok) it.with(listOf(Act.Pick(a.name))) else it }
@@ -288,18 +300,18 @@ class Doer(private val c: Context, private val store: Store) {
             val p = see(h); val all = p.things()
             Pick.family(p.text, all).takeIf { it.isNotEmpty() }?.let { return Outcome(false, "Who's watching?", stuck = "*Who's watching?*", options = it, then = listOf(Act.Wait(2), a.copy(app = null))) }
             val away = Pick.away(all); val me = if (own) null else Pick.mine(all)
-            if (away != null) { press(h, p.items[away], spark); delay(900) } else if (me != null) { own = true; press(h, p.items[me], spark); delay(1300) } else if (pages++ < 3 && h.scroll(Dir.DOWN)) delay(700) else break
+            if (away != null) { press(h, p.items[away], spark); rest(900) } else if (me != null) { own = true; press(h, p.items[me], spark); rest(1300) } else if (pages++ < 3 && h.scroll(Dir.DOWN)) rest(700) else break
         }
         h.numbers(true); return Outcome(false, "I can't find “${a.name}”.", stuck = "I can't see “${a.name}” here.| Which *number* is it?", options = listOf("Skip it"))
     }
     private val KIND = Regex(" (?:profile|account|page|channel)$", RegexOption.IGNORE_CASE)
     /** Presses play on the page of a film. Some start all by themselves. */
-    private suspend fun start(spark: (Hands.Target) -> Unit): Outcome {
-        val h = hands ?: return done; delay(1200); val end = System.currentTimeMillis() + 6000
-        while (!playing && System.currentTimeMillis() < end) { val p = see(h); val i = Pick.start(p.things()); if (i != null && !playing) { press(h, p.items[i], spark); break }; delay(300) }
+    private suspend fun start(spark: suspend (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return done; rest(1200); val end = System.currentTimeMillis() + 6000
+        while (!playing && System.currentTimeMillis() < end) { val p = see(h); val i = Pick.start(p.things()); if (i != null && !playing) { press(h, p.items[i], spark); break }; delay(200) }
         return done
     }
-    private suspend fun skip(spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun skip(spark: suspend (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands
         // The button for it often takes a few seconds to appear.
         val t = spot(h, 12_000) { Pick.skip(it) ?: Pick.away(it) } ?: return no("I can't see anything to *skip* here.")
@@ -312,7 +324,7 @@ class Doer(private val c: Context, private val store: Store) {
     }
     private val AD = Regex("\\bad(?:s|vertisement)?\\b", RegexOption.IGNORE_CASE); private val SENDS = setOf("search", "go", "submit", "done", "enter", "submit search", "search button")
 
-    private suspend fun play(a: Act.Play, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun play(a: Act.Play, spark: suspend (Hands.Target) -> Unit): Outcome {
         val app = a.app ?: Phone.players(c).let { l -> l.firstOrNull { it.id == store.player } ?: l.firstOrNull() }; val fits = Outcome(true, clip = Clip.DANCE_BOUNCE)
         if (app == null) return if (go(view("https://www.youtube.com/results?search_query=${enc(a.what.ifBlank { MIX })}"))) done else no("I couldn't find a music app.")
         val pack = app.id.substringBefore('/'); if (pack == Phone.TUBE) return watch(Act.Watch(a.what.ifBlank { MIX }, app), spark)
@@ -330,7 +342,7 @@ class Doer(private val c: Context, private val store: Store) {
 
     /** Where to look for [what]: films have apps of their own, YouTube has everything else. */
     fun cinemas(what: String): List<App> = Phone.cinemas(c).let { l -> if (FILM.containsMatchIn(what)) l else l.filter { it.id.startsWith("${Phone.TUBE}/") } }
-    private suspend fun watch(a: Act.Watch, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun watch(a: Act.Watch, spark: suspend (Hands.Target) -> Unit): Outcome {
         val app = a.app; val what = a.what.replace(Regex(" (?:full )?(?:movie|film)$", RegexOption.IGNORE_CASE), "")
         val r = if (app == null || app.id.startsWith("${Phone.TUBE}/")) search(Act.Search(a.what, Where.YOUTUBE), spark) else inside(Act.Search(what, Where.APP, app), spark)
         return if (hands != null) r.with(listOf(Act.Pick(what, 1), Act.Start)) else if (r.ok && r.say == null) ok("Here's what I've *found.*| Tap the one you like!", quiet = false) else r
@@ -339,7 +351,7 @@ class Doer(private val c: Context, private val store: Store) {
     /** Whether there is a WhatsApp to send with. */
     val chats get() = chat() != null
     private fun chat(): String? = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pm.getLaunchIntentForPackage(it) != null }
-    private suspend fun send(a: Act.Send, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun send(a: Act.Send, spark: suspend (Hands.Target) -> Unit): Outcome {
         val sent = Outcome(true, "Sent to *${a.who.name}!*", Clip.SEND)
         if (a.via == Via.SMS) {
             // Straight from here if Android allows it: nothing opens, and nobody has to press anything.
@@ -356,7 +368,7 @@ class Doer(private val c: Context, private val store: Store) {
         waitFor(14_000) { t = if (pack == null || h.front == pack) h.sendButton() else null; if (t == null && pack != null && h.front == pack) gone = h.read().let { "on WhatsApp" in it && ("isn't" in it || "isn’t" in it || "not on" in it) }; t != null || gone }
         if (gone) { h.find("OK")?.let(h::tap); return Outcome(false, "*${a.who.name}* isn't on WhatsApp.", stuck = "*${a.who.name}* isn't on WhatsApp.| Send it as a *text* instead?", options = listOf("Yes, as a text")) }
         val b = t ?: return Outcome(false, "I can't find the *send* button.", stuck = "It's written, but I can't find the *send* button.| What should I press?")
-        spark(b); delay(420)
+        spark(b)
         // The button goes away once the message is out. If it stays, it gets another press.
         repeat(3) { val now = h.sendButton() ?: return sent; h.tap(now); if (waitFor(1600) { h.sendButton() == null }) return sent }
         return Outcome(false, "The *send* button won't budge.", quiet = false)
@@ -418,8 +430,8 @@ class Doer(private val c: Context, private val store: Store) {
         if (!go(*i, s(Settings.ACTION_SETTINGS))) return no("I couldn't open that page.")
         val on = a.on ?: return done; val h = hands ?: return ok("Here's the switch.| It's yours to flip!", quiet = false)
         if (a.sheet == Sheet.DARK) return dark(h, on)
-        delay(1100); val r = h.flip(on) ?: return ok("Here's the page.| The switch is yours!", quiet = false)
-        delay(700); h.press(Press.BACK)
+        delay(700); val r = within(1600) { h.flip(on) } ?: return ok("Here's the page.| The switch is yours!", quiet = false)
+        delay(450); h.press(Press.BACK)
         return ok(if (r) "${a.sheet.label.replaceFirstChar { it.uppercase() }} is *${if (on) "on" else "off"}*." else "It was already ${if (on) "on" else "off"}!")
     }
 
@@ -437,12 +449,21 @@ class Doer(private val c: Context, private val store: Store) {
     }
     private val DARK = Regex("^(?:dark|night)(?: (?:mode|theme))?\\b", RegexOption.IGNORE_CASE); private val LIGHT = Regex("^(?:light|day)(?: (?:mode|theme))?(?:,|$)|^dark (?:mode|theme)\\b", RegexOption.IGNORE_CASE)
 
-    private fun shoot(kind: String): Outcome {
+    private suspend fun shoot(kind: String, spark: suspend (Hands.Target) -> Unit): Outcome {
+        val h = hands
+        // With the camera open already, or as soon as it is: that is a job for a finger.
+        suspend fun snap(ms: Long): Boolean { val t = if (h == null) null else within(ms) { quick { SHUTTER.firstNotNullOfOrNull { n -> h.find(n)?.takeIf { it.label.length < 40 } } } }; return t != null && press(h!!, t, spark) }
+        if (kind == "photo" && h != null && camera(quick { h.front }) && snap(900)) return Outcome(true, clip = Clip.SELFIE)
         if (kind == "voice") return if (go(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION))) done else no("I couldn't find a *recorder* app.")
         val i = if (kind == "video") Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA) else Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         if (kind == "selfie") i.putExtra("android.intent.extras.CAMERA_FACING", 1).putExtra("android.intent.extras.LENS_FACING_FRONT", 1).putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
-        return if (go(i)) Outcome(true, if (kind == "selfie") "Say *cheese!*" else null, if (kind == "selfie") Clip.SELFIE else null) else no("I couldn't find a camera app.")
+        if (!go(i)) return no("I couldn't find a camera app.")
+        if (kind == "photo" && h != null && waitFor(3500) { camera(h.front) }) { delay(900); if (snap(2500)) return Outcome(true, clip = Clip.SELFIE) }
+        return Outcome(true, if (kind == "selfie") "Say *cheese!*" else null, if (kind == "selfie") Clip.SELFIE else null)
     }
+
+    private val SHUTTER = listOf("Shutter", "Take photo", "Take picture", "Capture", "Shutter button", "Capture photo")
+    private fun camera(app: String?) = app != null && ("camera" in app.lowercase() || app == pm.resolveActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), 0)?.activityInfo?.packageName)
 
     private suspend fun hand(p: Press): Outcome {
         if (p == Press.HOME) return if (go(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))) done else no("Home is hiding.")
@@ -465,18 +486,107 @@ class Doer(private val c: Context, private val store: Store) {
 
     private val EMPTY = Regex("\\bno (?:recent|recently|open|running)\\b", RegexOption.IGNORE_CASE)
 
-    private suspend fun tap(a: Act.Tap, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun tap(a: Act.Tap, spark: suspend (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands
         if ((a.label == "answer" || a.label == "decline" || a.label == "end call") && ringing(a.label)) return done
         CONTROLS[a.label]?.let { return control(h, a.label, it, spark) }
         // Not in sight? It may be just outside of the screen or further down the page. Come back if it is not there either.
-        suspend fun look() = h.find(a.label) ?: h.reveal(a.label)?.let { r -> delay(650); h.find(a.label) ?: r }
-        var t = look(); var pages = 0
-        while (t == null && pages < 4 && h.scroll(Dir.DOWN)) { pages++; delay(650); t = look() }
-        if (t == null) { repeat(pages) { h.scroll(Dir.UP); delay(260) }; h.numbers(true); return Outcome(false, "I can't find “${a.label}”.", stuck = "I can't see “${a.label}” here.| Which *number* is it?", options = listOf("Skip it")) }
-        spark(t); delay(420)
-        return if (h.tap(t, a.long)) done else no("“${t.label}” won't budge.")
+        suspend fun look() = quick { h.find(a.label) ?: h.reveal(a.label) }?.let { r -> if (visible(r)) r else { delay(if (swift) 350 else 650); quick { h.find(a.label) } ?: r } }
+        // A page that has only just been opened gets time to appear.
+        var t = within(if (System.currentTimeMillis() - moved < 4000) 2200 else if (swift) 500 else 0) { quick { h.find(a.label) } } ?: look(); var pages = 0
+        while (t == null && pages < 4 && quick { h.scroll(Dir.DOWN) }) { pages++; delay(if (swift) 420 else 650); t = look() }
+        if (t == null) { repeat(pages) { quick { h.scroll(Dir.UP) }; delay(260) }; h.numbers(true); return Outcome(false, "I can't find “${a.label}”.", stuck = "I can't see “${a.label}” here.| Which *number* is it?", options = listOf("Skip it")) }
+        spark(t)
+        return if (h.tap(t, a.long)) { moved = System.currentTimeMillis(); note("tapped “${t.label.take(80)}”"); done } else no("“${t.label}” won't budge.")
     }
+    /** When something was opened or pressed last: what comes now may still be on its way. */
+    private var moved = 0L
+    private fun visible(t: Hands.Target): Boolean { val m = c.resources.displayMetrics; return !t.at.isEmpty && t.at.top >= 0 && t.at.bottom <= m.heightPixels + 200 }
+
+    /** What can be said about the page that is open: what stands on it, and whether somebody's chat is waiting for words. */
+    fun scene(p: Hands.Page): Scene {
+        val send = p.items.any { !it.field && POST.matches(it.label.trim()) }
+        val chat = p.items.any { it.field && !it.secret && LINE.matches(it.label.trim()) && !SHELF.matches(it.label.trim()) } || p.cursor && send
+        return Scene(p.app, p.items.filter { !it.secret && !it.field && it.label.isNotBlank() }.map { it.label }, chat, p.draft && send, home(p.app))
+    }
+
+    // ---- Skydive Mode --------------------------------------------------------------------------------
+
+    /** The app that shows the home screen. */
+    private val launcher: String? by lazy { pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }
+    fun home(app: String?) = app != null && app == launcher
+    private val SHELF = Regex("^(?:search|find|suche)\\b.{0,30}$", RegexOption.IGNORE_CASE)
+
+    /**
+     * To the app's own picture, on the home screen or in the list of all apps, and presses it. Whatever cannot be found
+     * that way within a few seconds is opened straight away.
+     */
+    private suspend fun launch(a: App, spark: suspend (Hands.Target) -> Unit): Outcome {
+        val h = hands; val pack = a.id.substringBefore('/'); moved = System.currentTimeMillis()
+        if (!swift || h == null) return open(a)
+        if (quick { h.front } == pack) return done
+        val end = System.currentTimeMillis() + 4200; fun left() = end - System.currentTimeMillis()
+        fun icon(p: Hands.Page): Hands.Target? { val all = p.items.filter { !it.field }; val i = Find.best(all.map { Find.Name(it.label.substringBefore(',')) }, a.label, 0.93f) ?: return null; return all[i].takeIf { visible(it) } }
+        suspend fun go(t: Hands.Target): Boolean { val ok = press(h, t, spark); moved = System.currentTimeMillis(); return ok && waitFor(2200) { h.front.let { it != null && !home(it) } } }
+        // Maybe it is in sight already. If not: home.
+        var p = see(h)
+        if (!home(p.app)) { h.press(Press.HOME); p = within(1600) { quick { h.look() }.takeIf { home(it.app) && it.items.size > 1 } } ?: return open(a); delay(120); p = quick { h.look() } }
+        icon(p)?.let { note("its picture is on the home screen"); return if (go(it)) done else open(a) }
+        // All apps are one swipe away. Where there is a line to search them, that is quicker than leafing through.
+        h.swipe(Dir.UP); delay(420); var n = 0
+        while (left() > 0 && n++ < 7) {
+            p = quick { h.look() }; if (!home(p.app)) break
+            icon(p)?.let { note("its picture is among all apps"); return if (go(it)) done else open(a) }
+            val line = p.items.firstOrNull { it.field }
+            if (line != null && n < 3) { if (quick { h.fill(line, a.label) }) { delay(450); continue } }
+            if (!quick { h.scroll(Dir.DOWN) } && !quick { h.scroll(Dir.RIGHT) }) break; delay(320)
+        }
+        return open(a)
+    }
+
+    /** Writes into the chat that is open, or below the post, and sends it. Without words it sends what stands there. */
+    private suspend fun here(a: Act.Here, spark: suspend (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return noHands; val sent = Outcome(true, if (a.comment) "*Posted!*" else "*Sent!*", Clip.SEND)
+        fun button(p: Hands.Page, before: Boolean = false): Hands.Target? = (if (before) null else h.sendButton()) ?: p.items.filter { !it.field && POST.matches(it.label.trim()) }.maxByOrNull { it.at.centerX() + it.at.centerY() / 4 }
+        if (a.text.isEmpty()) {
+            val p = see(h); if (!p.draft && p.items.any { it.field }) return Outcome(false, "There's nothing to send yet.", stuck = "The line is *empty.*| What should I write?", options = listOf("Skip it"))
+            val b = quick { button(p) } ?: return Outcome(false, "I can't find the *send* button.", stuck = "I can't find the *send* button here.| What should I press?")
+            return if (press(h, b, spark)) sent else no("The *send* button won't budge.")
+        }
+        var p = see(h); var line = p.items.lastOrNull { it.field && !it.secret && it.label != Pick.ADDRESS && !SHELF.matches(it.label.trim()) } ?: p.items.lastOrNull { !it.field && LINE.matches(it.label.trim()) }
+        // Under a video or a post the line often hides behind a button.
+        if (line == null) { val i = Find.best(p.items.map { Find.Name(it.label) }, if (a.comment) "comment" else "reply", 0.8f) ?: Find.best(p.items.map { Find.Name(it.label) }, if (a.comment) "reply" else "message", 0.8f); if (i != null) { press(h, p.items[i], spark); line = within(2500) { p = quick { h.look() }; p.items.lastOrNull { (it.field || LINE.matches(it.label.trim())) && !it.secret && it.label != Pick.ADDRESS } } } }
+        val l = line ?: return Outcome(false, "I can't find a line to write in.", stuck = "I can't find a *line to write in* here.| Which *number* is it?", options = listOf("Skip it"), then = listOf(Act.Wait(1), a)).also { h.numbers(true) }
+        if (!h.cursor || !l.field) { press(h, l, spark); waitFor(1800) { h.cursor } }
+        if (!quick { h.type(a.text) } && !quick { h.fill(l.takeIf { it.field }, a.text) }) return no("I can't write in here.")
+        note("wrote ${a.text}")
+        val b = within(2500) { quick { button(h.look()) } } ?: return Outcome(false, "It's written, but I can't find the button.", stuck = "It's written, but I can't find the *send* button.| What should I press?")
+        return if (press(h, b, spark)) { moved = System.currentTimeMillis(); sent } else no("The *send* button won't budge.")
+    }
+    private val POST = Regex("(?:send|post|reply|comment|publish|submit|share now|tweet)(?: (?:message|comment|reply|post|sms|text|now|button))?|(?:post|send) (?:your |a )?(?:comment|reply|message)", RegexOption.IGNORE_CASE)
+
+    /** Shows where something is, without pressing it. */
+    private suspend fun show(a: Act.Show, spark: suspend (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return noHands
+        val t = quick { h.find(a.what) ?: h.reveal(a.what) }?.let { r -> if (visible(r)) r else { delay(500); quick { h.find(a.what) } ?: r } } ?: return no("I can't see “${a.what}” here.")
+        spark(t); h.frame(t); note("showed “${t.label.take(80)}”"); return ok("*Here* it is!", clip = Clip.PROUD)
+    }
+
+    /** Ticks or presses everything that says what was asked for, page after page. */
+    private suspend fun each(a: Act.Each, spark: suspend (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return noHands; val had = HashSet<String>(); var n = 0
+        if (a.what.isBlank()) quick { h.find("select all") }?.let { return if (press(h, it, spark)) done else no("That won't budge.") }
+        for (page in 0..11) {
+            while (n < 200) {
+                val p = quick { h.look() }; val hits = if (a.what.isBlank()) p.items.indices.filter { p.items[it].ticked == false } else Find.all(p.items.map { Find.Name(it.label, field = it.field) }, a.what)
+                val i = hits.firstOrNull { k -> val t = p.items[k]; t.ticked != true && visible(t) && key(t) !in had } ?: break
+                had += key(p.items[i]); if (!press(h, p.items[i], spark)) break; n++; delay(if (swift) 60 else 150)
+            }
+            if (!quick { h.scroll(Dir.DOWN) }) break; delay(if (swift) 380 else 600)
+        }
+        moved = System.currentTimeMillis(); return if (n == 0) no(if (a.what.isBlank()) "I can't see anything to tick here." else "I can't see “${a.what}” here.") else ok("*$n* ${if (n == 1) "is" else "are"} picked.", quiet = false)
+    }
+    private fun key(t: Hands.Target) = t.label.replace(Regex(", (?:selected|checked|ticked|not checked|unchecked)\\b"), "")
 
     /** Calls are taken and ended by Android itself, if it lets us. That works even from across the room. */
     private suspend fun ringing(what: String): Boolean {
@@ -486,7 +596,7 @@ class Doer(private val c: Context, private val store: Store) {
     }
 
     /** The buttons on a film hide until somebody touches the picture. */
-    private suspend fun control(h: Hands, name: String, what: Regex, spark: (Hands.Target) -> Unit): Outcome {
+    private suspend fun control(h: Hands, name: String, what: Regex, spark: suspend (Hands.Target) -> Unit): Outcome {
         for (round in 0..2) {
             spot(h, if (round == 0) 300 else 1100) { all -> all.indices.firstOrNull { !all[it].field && what.containsMatchIn(all[it].label) } }?.let { return if (press(h, it, spark)) done else no("That won't budge.") }
             val m = c.resources.displayMetrics; val screen = see(h).items.firstOrNull { it.label.contains("video player", true) || it.label.contains("player view", true) }

@@ -6,6 +6,9 @@ import java.time.LocalDateTime
 class Brain(var book: Book = Book()) {
     /** Waiting for the rest of a command, for example the text of a message. */
     var open: Act.Ask? = null
+    /** What is on the screen, if a doll can see it. */
+    @Volatile var scene: Scene? = null
+    private val chat get() = scene?.chat == true
     /** Who was written to or called last, and when: "him", "her" and "them", for a quarter of an hour. */
     private var them: Pair<Person, LocalDateTime>? = null
     /** The last message, just as long: "send the same to Priya". */
@@ -18,13 +21,54 @@ class Brain(var book: Book = Book()) {
 
     /**
      * Speech recognisers offer several guesses; the one that makes the most sense wins.
-     * Returns null when nothing fits.
+     * Returns null when nothing fits. [loose]: a command may be hidden among other words.
      */
-    fun understand(said: List<String>, now: LocalDateTime = LocalDateTime.now()): Plan? {
-        val guesses = said.map(Heard::trimmed)
+    fun understand(said: List<String>, now: LocalDateTime = LocalDateTime.now(), loose: Boolean = true): Plan? {
+        val guesses = said.map(Heard::trimmed).filter { it.isNotBlank() }
         val waiting = open
         if (waiting != null) { open = null; for (g in guesses) answer(waiting, g, now)?.let { return finish(it, now) } }
-        return guesses.take(5).mapIndexedNotNull { i, g -> read(g, now, 0)?.let { Plan(it.steps, it.score * (1f - i * 0.03f), it.heard) } }.maxByOrNull { it.score }?.let { finish(it, now) }
+        fun best(all: List<String>, less: Float) = all.mapIndexedNotNull { i, g -> read(g, now, 0)?.let { Plan(it.steps, it.score * (1f - i * 0.03f) * less, it.heard) } }.maxByOrNull { it.score }
+        var plan = best(guesses.take(7), 1f)
+        // Nothing sensible? Then words were lost, misheard or wrapped into many others.
+        if (vain(plan)) (best(guesses.take(3).flatMap(Mend::ways).distinct().take(9), 0.97f) ?: best(guesses.take(2).map(Mend::clean).filter { it !in guesses }, 0.97f))?.takeIf { !vain(it) }?.let { plan = it }
+        if (loose && vain(plan)) guesses.take(3).firstNotNullOfOrNull { within(Mend.clean(it), now) }?.let { plan = it }
+        return plan?.let { finish(it, now) }
+    }
+    /** Better than nothing at the most. */
+    private fun vain(p: Plan?) = p == null || p.steps.all { it is Act.Cannot && it.ask?.gap == Gap.SHOP || it is Act.Huh } || p.score < 0.8f && p.steps.size == 1
+    /** Somewhere in all of this is a command: "so I was wondering if you could maybe open WhatsApp". */
+    private fun within(raw: String, now: LocalDateTime): Plan? {
+        val p = Phrase(raw); if (p.size !in 4..40) return null
+        for (i in 1 until p.size - 1) {
+            if (p.word(i) !in STARTS || p.word(i) == "what" || p.word(i) == "whats" || p.word(i) == "find" || p.word(i - 1) in UNLIKE || p.word(i - 1) == "to" && (i < 2 || p.word(i - 2) !in WISHES)) continue
+            val r = read(p.part(i).text, now, 2)?.takeIf { it.score >= 0.92f && it.steps.none { a -> a is Act.Cannot || a is Act.Huh || a is Act.Look || a is Act.Say } } ?: continue
+            return Plan(r.steps, r.score * 0.9f, raw)
+        }
+        return null
+    }
+    /**
+     * Nobody has been called, somebody just speaks near the phone. Whether they really want [p] done: people also talk to
+     * each other, and nothing may happen because of that. [near]: they have only just asked for something.
+     */
+    fun meant(p: Plan?, near: Boolean): Boolean {
+        val a = p?.steps?.firstOrNull() ?: return false; val said = p.heard.lowercase()
+        return when (a) {
+            // Clearly an order, only not one that can be carried out like that: this deserves an answer.
+            is Act.Huh -> false; is Act.Cannot -> near && (p.score >= 0.89f && a.ask?.gap == Gap.PERSON || COMMAND.containsMatchIn(said))
+            is Act.Look -> near && p.score >= 0.7f && !(GOSSIP.containsMatchIn(said) && !ASKED.containsMatchIn(said)); is Act.Chat, is Act.Say -> near && p.score >= (if (a is Act.Say) 0.9f else 0.7f)
+            is Act.Tell -> near || a.fact in FACTS; is Act.TapNumber -> near && p.score >= 0.7f; else -> p.score >= if (near) 0.8f else 0.86f
+        }
+    }
+
+    private val COMMAND = Regex("^(?:please |now |then |and |ok(?:ay)?,? |(?:can|could|would) you (?:please )?)*(?:open|start|launch|play|call|send|message|text|search|find|look for|go to|turn|switch|set|close|show|tap|click|press|select|delete)\\b")
+    /** "Did you see the match?", "Should we eat something?": that is what people ask each other, unless it goes on like "can you tell me ...". */
+    private val GOSSIP = Regex("^(?:so |and |but |hey |oh |well |yeah |no |ok(?:ay)?,? )*(?:did|do|does|have|has|had|are|am|was|were|will|would|should|shall|can|could|may|might|don.t|didn.t|haven.t|aren.t|won.t|can.t)\\s+(?:you|we|i|they|he|she|your|my|our)\\b")
+    private val ASKED = Regex("^\\W*(?:(?:can|could|would|will) you|do you know)\\b")
+
+    /** The same for somebody who speaks without calling anybody. Null if that is nobody's business here; then nothing of it is remembered. */
+    fun overhear(said: List<String>, near: Boolean, now: LocalDateTime = LocalDateTime.now()): Plan? {
+        val ask = open; val a = them; val b = told; val c = just; val d = sky; val p = understand(said, now, loose = false); if (meant(p, near)) return p
+        open = ask; them = a; told = b; just = c; sky = d; return null
     }
 
     /** Whether [plan] is too weak to be acted on: better to ask what was meant. */
@@ -35,6 +79,7 @@ class Brain(var book: Book = Book()) {
         val waiting = open; val p = (if (waiting != null) answer(waiting, said, now) else null) ?: read(said, now, 0) ?: return Heard.Sense.WORDS
         return when (val a = p.steps.last()) { is Act.Ask -> if (a.gap == Gap.WHICH || a.gap == Gap.SURE) Heard.Sense.WHOLE else Heard.Sense.OPEN; is Act.Huh -> Heard.Sense.WORDS
             is Act.Send, is Act.Note, is Act.Type, is Act.Remind, is Act.Mail, is Act.ListAdd, is Act.Look, is Act.Search, is Act.Event, is Act.Say, is Act.Play, is Act.Watch, is Act.At, is Act.Pick -> Heard.Sense.TEXT
+            is Act.Here -> if (a.text.isEmpty()) Heard.Sense.WHOLE else Heard.Sense.TEXT
             is Act.Cannot -> Heard.Sense.WORDS; else -> if (p.score < 0.85f) Heard.Sense.WORDS else Heard.Sense.WHOLE }
     }
 
@@ -101,6 +146,8 @@ class Brain(var book: Book = Book()) {
     }
     /** Nobody would write this to somebody else. */
     private fun mine(a: Act, said: String) = when (a) { is Act.Call -> a.who.name != a.who.number; is Act.Send -> a.who.name != a.who.number && !said.startsWith("ask ") && !said.startsWith("tell "); is Act.Open, is Act.Alarm, is Act.Timer, is Act.Torch, is Act.Volume, is Act.Bright -> true; is Act.Hand -> a.press == Press.SHOT; is Act.Play -> said.startsWith("play some") || said.startsWith("put on") || said.startsWith("play the song") || a.app != null; is Act.Watch -> a.app != null; is Act.Media -> "music" in said || "song" in said; is Act.Search -> said.startsWith("search") || said.startsWith("google"); is Act.Go -> said.startsWith("navigate"); is Act.Quit -> true; else -> false }
+    /** "Tell Mom I'm fine and tell Papa I'm late": said the same way twice, so both are for the doll. */
+    private fun twice(p: Phrase, next: Phrase, a: Act, before: Act) = a is Act.Send && before is Act.Send && a.who != before.who && a.who.name != a.who.number && next.size > 2 && p.word(0) == next.word(0)
     /** Whether a message speaks about somebody else, who might be "her" as well. */
     private fun others(a: Act.Send): Boolean { val w = Phrase(a.body).line.split(' ').toSet(); return book.people.any { p -> p.number != a.who.number && Like.plain(p.name).substringBefore(' ').let { it.length > 2 && it in w } } }
     /** Things only a phone or a doll can be asked for. */
@@ -123,11 +170,15 @@ class Brain(var book: Book = Book()) {
         PAY.firstNotNullOfOrNull { it.matchEntire(p.line) }?.let { val a = PAYS.firstNotNullOfOrNull { n -> book.apps.firstOrNull { it.label.lowercase().startsWith(n) } }; return if (a != null) Plan(listOf(Act.Open(a), Act.Say("The *paying* part is yours!", "NOD")), 0.95f, raw) else Plan(listOf(Act.Cannot("*Money* stays in your hands.| And I can’t see a payment app here.")), 0.95f, raw) }
         // "And send the same to Priya."
         (SAME.firstNotNullOfOrNull { it.matchEntire(p.line) } ?: IT.takeIf { just }?.matchEntire(p.line))?.let { m -> told?.takeIf { java.time.Duration.between(it.second, now).abs().toMinutes() < 15 }?.first?.let { s -> read("text ${m.groupValues[1]} saying ${s.body}", now, 5)?.takeIf { r -> r.score > 0.8f && r.steps.all { it is Act.Send || it is Act.Ask } }?.let { r -> return Plan(r.steps.map { a -> if (a is Act.Send) a.copy(via = s.via) else if (a is Act.Ask) a.copy(via = s.via) else a }, r.score, raw) } } }
+        // "New message", and there is a button with that name.
+        if (scene != null && VERBLESS.matches(p.line)) seen(p.trimmed(book.names).withoutTail(), null)?.let { return Plan(it.steps, it.score, raw) }
+        // "Write a message to Ali that …", "say hello to Mom": one plain form for all of them.
+        if (depth < 6) Post.wish(p.trimmed(book.names), book, chat)?.let { w -> post(w, 0.97f, now, raw)?.let { return it } }
         // What comes after "and then" is the next command, not part of the message before it.
         if (depth < 7) for (i in 1 until p.size - 1) {
             val g = JOINS.firstOrNull { g -> val n = g.count { it == ' ' } + 1; i + n < p.size && p.part(i, i + n).line == g } ?: continue
             val left = chains(p.part(0, i), now, depth) ?: continue; val next = p.part(i + g.count { it == ' ' } + 1); val clear = g != "and" && g != "plus"; val words = left.any { it is Act.Type || it is Act.Send }
-            val right = about(left, now) { read(next.text, now, depth + 1) }?.takeIf { it.score >= (if (clear) 0.74f else 0.88f) && it.steps[0].let { a -> a !is Act.Cannot && a !is Act.Huh && (clear || !words || mine(a, next.line)) } } ?: continue
+            val right = about(left, now) { read(next.text, now, depth + 1) }?.takeIf { it.score >= (if (clear) 0.74f else 0.88f) && it.steps[0].let { a -> a !is Act.Cannot && a !is Act.Huh && (clear || !words || mine(a, next.line) || twice(p, next, a, left.last())) } } ?: continue
             return Plan(left + right.steps, minOf(0.95f, right.score), raw)
         }
         chains(p, now, depth)?.let { return Plan(it, 0.95f, raw) }
@@ -151,7 +202,7 @@ class Brain(var book: Book = Book()) {
             // "text mom I'm late and call dad": loose joins must not cut into a message.
             val clear = g != "and" && g != "plus"; val a = left.steps.last()
             // "Tell Mom good night and set an alarm for seven": the second half can only be meant for the phone.
-            val next = p.part(i + n); val mine = a is Act.Send && (MINE.containsMatchIn(next.line) || !clear && !(HIM.containsMatchIn(next.line) && others(a)) && about(left.steps, now) { read(next.text, now, 6) }?.let { it.score > 0.89f && mine(it.steps[0], next.line) } == true)
+            val next = p.part(i + n); val mine = a is Act.Send && (MINE.containsMatchIn(next.line) || !clear && !(HIM.containsMatchIn(next.line) && others(a)) && about(left.steps, now) { read(next.text, now, 6) }?.let { it.score > 0.89f && (mine(it.steps[0], next.line) || twice(p, next, it.steps[0], a)) } == true)
             // "Type hello and press enter", "what is … and who is …".
             if (!clear && a is Act.Type && PRESSES.containsMatchIn(next.line)) read(next.text, now, 6)?.let { return Plan(left.steps + it.steps, minOf(left.score, it.score), raw) }
             if (a is Act.Look && next.size > 2 && next.word(0) in WONDER && p.word(0) in WONDER) about(left.steps, now) { read(next.text, now, depth + 1) }?.takeIf { it.score >= 0.7f }?.let { return Plan(left.steps + it.steps, minOf(left.score, it.score), raw) }
@@ -172,6 +223,8 @@ class Brain(var book: Book = Book()) {
             return Plan(listOf(Act.Huh((START.matchEntire(p.part(0, i).line)?.let { m -> p.part(i - m.groupValues[1].split(' ').size, i).text } ?: p.part(0, i).text).trimEnd(',', ';', '.'))) + right.steps, 0.9f, raw)
         }
         if (half != null && (whole == null || whole.steps[0] is Act.Cannot || whole.score < 0.86f || (whole.steps[0] as? Act.Play)?.what?.let { LINKS.containsMatchIn(it.lowercase()) } == true)) return half
+        // "Send hello", and no name far and wide.
+        if (depth < 6 && (whole == null || whole.score < 0.8f)) Post.loose(p.trimmed(book.names), book, chat)?.let { w -> post(w, 0.9f, now, raw)?.let { return it } }
         return whole ?: Grammar.times(p.trimmed(book.names).withoutTail(), now).firstNotNullOfOrNull { (rest) -> one(rest, now)?.takeIf { it.steps.single() is Act.Cannot && it.score > 0.85f } }
     }
 
@@ -180,14 +233,27 @@ class Brain(var book: Book = Book()) {
         /** What was said in that place, spelled as it was said. */
         fun raw(m: MatchResult, g: Int): String { val r = m.groups[g]!!; val a = p.line.substring(0, r.range.first).count { it == ' ' }; return p.part(a, a + r.value.count { it == ' ' } + 1).text.trim().trimEnd('.', ',', '!', '?').ifEmpty { r.value } }
         for ((r, who, app, body) in DMS) r.matchEntire(p.line)?.let { m -> if (m.groupValues[who] in NOBODY || m.groupValues[who].startsWith("me ")) return@let; return when (val o = one(Phrase("open " + m.groupValues[app].replace(Regex("^insta$"), "instagram").replace(Regex("^snap$"), "snapchat")), now)?.steps?.single()) { is Act.Open -> write(o.app, raw(m, who), raw(m, body)); null -> null; else -> listOf(o) } }
-        COMMENT.matchEntire(p.line)?.let { m -> return listOf(Act.Tap("comment"), Act.Wait(1), Act.Type(raw(m, 1)), Act.Tap("send")) }
-        REPLY.matchEntire(p.line)?.let { m -> val t = them?.takeIf { java.time.Duration.between(it.second, now).abs().toMinutes() < 15 }?.first; return if (t != null) listOf(Act.Send(t, Grammar.tidy(raw(m, 1)), told?.first?.takeIf { it.who == t }?.via ?: Via.SMS)) else listOf(Act.Type(raw(m, 1)), Act.Tap("send")) }
+        COMMENT.matchEntire(p.line)?.let { m -> return listOf(Act.Here(Grammar.tidy(raw(m, 1)), true)) }
+        Post.typed(p.trimmed(book.names))?.let { return listOf(Act.Type(it)) }
+        (Post.here(p.trimmed(book.names), book, chat) as? Post.Here)?.let { w -> return listOf(Act.Here(Grammar.tidy(w.text), w.comment)) }
+        // "Type John in the name field": first the field, then the words.
+        IN_SEARCH.matchEntire(p.line)?.let { m -> return listOf(Act.Search(raw(m, 1), Where.APP)) }
+        FIELD.matchEntire(p.line)?.let { m -> val f = m.groupValues[2]; return if (f in setOf("search", "google search")) listOf(Act.Search(raw(m, 1), Where.APP)) else listOf(Act.Tap(f), Act.Type(raw(m, 1))) }
+        REPLY.matchEntire(p.line)?.let { m -> val t = them?.takeIf { java.time.Duration.between(it.second, now).abs().toMinutes() < 15 }?.first; return if (t != null) listOf(Act.Send(t, Grammar.tidy(raw(m, 1)), told?.first?.takeIf { it.who == t }?.via ?: Via.SMS)) else listOf(Act.Here(Grammar.tidy(raw(m, 1)))) }
         LATEST.firstNotNullOfOrNull { it.matchEntire(p.line) }?.let { m -> val t = one(Phrase("open the chat with " + m.groupValues[1] + m.groupValues.getOrElse(2) { "" }), now)?.steps?.single(); return when (t) { is Act.Talk -> listOf(t, Act.Wait(2), Act.Hand(Press.READ)); is Act.Ask, is Act.Cannot -> listOf(t); else -> null } }
         SEEK.matchEntire(p.line)?.let { m -> val s = Times.span(m.groupValues[2]) ?: return@let; return List((s / 10).coerceIn(1, 30)) { Act.Media(if (Regex("^(?:rewind|go back|skip back|jump back|move back)|back(?:ward)?s?$").containsMatchIn(p.line)) Key.REWIND else Key.FORWARD) } }
         SHARE.matchEntire(p.line)?.let { m -> val to = m.groupValues[1]; val a = one(Phrase("open $to"), now)?.takeIf { it.score > 0.9f }?.steps?.single() as? Act.Open; val chat = book.apps.firstOrNull { it.label.equals("whatsapp", true) }
             return listOf(Act.Tap("share"), Act.Wait(2)) + if (a != null) listOf(Act.Tap(a.app.label.lowercase())) else if (chat != null) listOf(Act.Tap("whatsapp"), Act.Wait(2), Act.Pick(raw(m, 1)), Act.Tap("send"), Act.Wait(1), Act.Tap("send")) else listOf(Act.Pick(raw(m, 1))) }
         return null
     }
+    private fun post(w: Post.Said, sure: Float, now: LocalDateTime, raw: String): Plan? = when (w) {
+        is Post.Reads -> read(w.text, now, 6)?.let { Plan(it.steps, it.score, raw) }; is Post.Asks -> Plan(listOf(ask(w)), sure, raw)
+        is Post.Here -> Plan(listOf(Act.Here(Grammar.tidy(w.text), w.comment)), sure, raw); is Post.What -> Plan(listOf(Act.Ask("What should I *write?*", Gap.HERE)), sure, raw); is Post.Things -> Plan(listOf(Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.")), sure, raw)
+        is Post.Group -> book.apps.firstOrNull { it.label.equals("whatsapp", true) }?.let { Plan(listOf(Act.Search(w.name, Where.APP, it), Act.Pick(w.name), Act.Here(Grammar.tidy(w.body))), 0.93f, raw) }
+    }
+    /** With a chat open, words are all that is missing. */
+    private fun ask(w: Post.Asks): Act = if (chat && w.via == Via.SMS && w.body.isEmpty()) Act.Ask("What should I *write?*", Gap.HERE) else if (chat && w.via == Via.SMS) Act.Here(Grammar.tidy(w.body)) else Act.Ask("Who is it for?", Gap.PERSON, via = w.via, body = Grammar.tidy(w.body))
+
     /** Other messengers have no door for this: find the person, write, press send. In some of them the chats have a place of their own. */
     private fun write(app: App, who: String, body: String): List<Act> = (if (INBOX.containsMatchIn(app.label.lowercase())) listOf(Act.Part(app, "messages"), Act.Search(who, Where.APP)) else listOf(Act.Search(who, Where.APP, app))) + listOf(Act.Pick(who), Act.Type(body), Act.Tap("send"))
 
@@ -207,6 +273,8 @@ class Brain(var book: Book = Book()) {
             val left = (extra(p.part(0, i), now) ?: one(p.part(0, i), now))?.takeIf { it.score >= 0.88f } ?: continue; val a = left.steps.last()
             if (a == Act.Tell(Fact.HELLO) || a is Act.Ask || a is Act.Cannot || a is Act.Huh || a is Act.Send || a is Act.Note || a is Act.Type || a is Act.Remind && !(w is Act.Ask && w.gap == Gap.REMIND_WHEN) || a is Act.ListAdd || a is Act.Mail || a is Act.Say || a is Act.Event || a == Act.Cancel) continue
             val right = about(left.steps, now) { read(p.part(i).text, now, depth + 1) }?.takeIf { it.score >= 0.86f } ?: continue; val b = right.steps[0]
+            // "Open WhatsApp send hello to Ali", and only Ali is missing.
+            if (a is Act.Open && (b is Act.Ask || b is Act.Cannot) && ((b as? Act.Ask) ?: (b as Act.Cannot).ask).let { it?.gap == Gap.PERSON && it.body.isNotBlank() }) return Plan(left.steps + right.steps, minOf(left.score, right.score), p.text)
             if (b is Act.Cannot || b is Act.Huh || free && !plainly(b) || b is Act.Ask && b.gap != Gap.WHICH || soft && (right.score < 0.95f || b is Act.AllDolls || !plainly(b) && b !is Act.Do)) continue
             return Plan(left.steps + right.steps, minOf(left.score, right.score), p.text)
         }
@@ -295,7 +363,23 @@ class Brain(var book: Book = Book()) {
                 break
             }
         }
-        return best
+        return seen(short, best) ?: best
+    }
+
+    /** Something on the screen, called by its name: "edit", "open my voicemail", "the settings icon". Real commands come first. */
+    private fun seen(p: Phrase, plan: Plan?): Plan? {
+        val s = scene ?: return null; if (s.labels.isEmpty() || p.size == 0 || p.size > 9) return null
+        val m = TOUCH.matchEntire(p.line) ?: return null; val name = m.groupValues[2]; val told = m.groupValues[1].isNotEmpty() || m.groupValues[3].isNotEmpty(); if (name.length < 2 || !told && name in SPOKEN) return null
+        val twins = TWINS.filter { name in it }.flatten(); var hit: String? = null; var fits = 0f; var exact = false
+        for (l in s.labels) {
+            val plain = Like.plain(l).removeSuffix(" button").removeSuffix(" tab"); if (plain.isEmpty() || plain.count { it == ' ' } > 8) continue
+            // "Voicemail, 3 new" is the voicemail as well; a long line that only begins alike is something else.
+            val v = when { plain == name -> 1f; plain.replace(" ", "") == name.replace(" ", "") -> 0.99f; plain in twins -> 0.97f; plain.startsWith("$name ") && plain.length < name.length + 26 -> if (told) 0.95f else 0.92f; told && twins.any { plain.startsWith("$it ") && plain.length < it.length + 20 } -> 0.93f; told -> Like.score(name, l).takeIf { it >= 0.93f && plain.length < name.length + 26 } ?: 0f; else -> 0f }
+            if (v > fits) { fits = v; hit = l; exact = v >= 0.97f }
+        }
+        val l = hit ?: return null; val a = plan?.steps?.first()
+        val worse = plan == null || a is Act.Tap && !a.long || plan.score < 0.9f || a is Act.Cannot || a is Act.Look || a is Act.Huh || exact && (a is Act.Ask && plan.steps.size == 1 && (a.gap == Gap.PERSON || a.gap == Gap.SHOP) || a is Act.Part && a.app == null || a is Act.Search && a.where == Where.WEB || a is Act.Open && !s.home && plan.score < 0.95f || !told && !s.home && a == Act.Hand(Press.NOTIFICATIONS))
+        return if (worse && fits >= 0.9f) Plan(listOf(Act.Tap(l)), maxOf(0.9f, 0.97f * fits), p.text) else null
     }
 
     /** The person's own commands beat everything else. */
@@ -330,6 +414,11 @@ class Brain(var book: Book = Book()) {
             Gap.REMIND_WHAT -> if (fresh != null && fresh.score > 0.97f) null else if (ask.body.isBlank()) read("remind me to $raw", now, 3) else Times.moment(ask.body, now)?.let { plan(Act.Remind(it.at, Grammar.tidy(raw), it.days)) }
             // "The Play Store", "on the web", or the name again, said better.
             Gap.SHOP -> if (SHOP.containsMatchIn(p.line) || YES.matches(p.line) || Hindi.yes(raw) == true) plan(Act.Search(ask.body, Where.STORE)) else if (WEB.containsMatchIn(p.line)) plan(Grammar.web(ask.body)?.let { Act.Site(it) } ?: Act.Search(ask.body, Where.WEB)) else one(Phrase("open " + raw.replace(AGAIN, "")), now)?.takeIf { it.steps[0] is Act.Open || it.steps[0] is Act.Site } ?: fresh?.takeIf { it.score > 0.85f && it.steps[0] !is Act.Cannot }
+            // Only the words were missing. "Never mind" and clear commands are none.
+            Gap.HERE -> if (fresh != null && fresh.score > 0.95f && fresh.steps[0].let { it is Act.Hand || it is Act.Open || it is Act.Quit || it is Act.Skydive }) null else plan(Act.Here(Grammar.tidy(raw.replace(Regex("^(?:(?:write|type|say|send)(?: that| this)?|just|that) (?=\\S)", RegexOption.IGNORE_CASE), ""))))
+            // "Shall I open YouTube?" Yes, no, or another one.
+            Gap.APP -> { val app = book.apps.firstOrNull { it.id == ask.body }; val yes = Hindi.yes(raw) ?: if (AGREES.matches(p.line)) true else if (REFUSES.matches(p.line)) false else null
+                if (yes == true && app != null) plan(Act.Open(app)) else if (yes == false) plan(Act.Say("Okay! Just say where to.", "NOD")) else Grammar.app(p.trimmed().withoutTail().line, book)?.takeIf { it.second > 0.9f && p.size < 5 }?.let { plan(Act.Open(it.first)) } }
             Gap.NOTE -> plan(Act.Note(Grammar.tidy(raw)))
             Gap.LIST -> read("add $raw to my list", now, 3)
             Gap.HAND -> HANDS.entries.firstOrNull { (_, w) -> w.any { it in p.line.split(' ') } }?.let { plan(Act.Duel(it.key)) }
@@ -342,6 +431,22 @@ class Brain(var book: Book = Book()) {
         fun inside(app: App, said: String): Act.Search = Grammar.inside(app, said)
         /** Below this it is only a guess. */
         const val WEAK = 0.68f
+        /** A verb behind one of these is no command: "I open it every day", "the call was long". */
+        private val UNLIKE = "the a an my your his her their our this that no not dont didnt doesnt never cant couldnt wont wouldnt i we he she they who people always".split(' ').toSet()
+        /** "I need you to open WhatsApp" is a wish, "I was going to call Mom" is none. */
+        private val WISHES = "you want like need love wish have".split(' ').toSet()
+        private val FACTS = setOf(Fact.TIME, Fact.DATE, Fact.BATTERY, Fact.STORAGE, Fact.JOKE, Fact.FACT)
+        private val AGREES = Regex("(?:oh |well |um |uh )*(?:yes|yeah|yep|yup|ya|yah|sure|okay|ok|alright|right|go|go ahead|go for it|do it|open it|please|please do|yes please|of course|definitely|absolutely|lets go|lets do it|why not|perfect|great|fine|correct|exactly|good idea|sounds good|fly|take off|you can|lets fly)(?: (?:please|do it|go ahead|open it|sure|go|fly|that one|thats it|do that|lets go))*")
+        private val REFUSES = Regex("(?:oh |well |um |uh )*(?:no|nope|nah|not now|no thanks|no thank you|dont|do not|later|maybe later|not that|not that one|something else|another one|a different one|none|nothing|leave it|never mind|nevermind|cancel|stop)(?: (?:thanks|thank you|now|please|dont|not now|later))*")
+        private val VERBLESS = Regex("(?:(?:a|the) )?(?:new|another|next)? ?(?:message|chat|text|comment|post|reply|email|mail|note)")
+        private val TOUCH = Regex("((?:(?:open|tap|press|click|hit|select|choose|push|touch|go to|show|show me|pick|switch to|enter|use|start|check|see|view|take me to|go into|jump to|find|turn to|move to)(?: up)?(?: on| to| in| into)? )?)(?:(?:the|my|this|that|your|a|an) )*(.+?)( (?:button|icon|tab|option|section|link|field|logo))?")
+        /** Said to other people all day long. Only with "tap" or "open" in front do they mean a button. */
+        private val SPOKEN = "you me it that this home back more all yes no ok okay up down one two three and the so well hi hello hey what now here there not on off go stop see how who why when i".split(' ').toSet()
+        /** Different names for the same button. */
+        internal val TWINS = listOf("new message|new chat|start chat|compose|new conversation|start new chat|start new conversation|write a message|new text|send message|create", "search|find|search bar|magnifying glass|search icon", "menu|more|more options|options|three dots|the three dots|open navigation drawer|navigation menu|open menu|hamburger menu|overflow menu",
+            "profile|account|me|you|my profile", "settings|gear|preferences|gear icon|settings and privacy", "attach|attachment|paper clip|paperclip|add attachment|add files", "voice message|voice note|microphone|mic|record|record voice message|hold to record", "like|heart|love|thumbs up|like this|like it", "comment|comments|reply", "share|forward|send to|share this", "save|bookmark|add to watch later",
+            "full screen|fullscreen|enter full screen|enter fullscreen", "call|voice call|audio call|phone call|start voice call", "video call|video chat|start video call|video calling", "done|finish|finished|confirm|ok|okay|apply|save", "next|continue|proceed|forward|go on", "cancel|dismiss|not now|close|no thanks|discard|exit", "delete|remove|trash|bin|delete it|delete them|delete this|move to trash|move to bin",
+            "edit|modify|change|edit it", "select all|all|mark all|select everything", "send|send message|send it|post", "allow|accept|agree|i agree|grant", "deny|decline|reject|don't allow|dont allow", "log in|login|sign in", "download|install|get", "refresh|reload", "history|recents", "clear|ac|all clear|clear all|c|clear text|clear search|clear query", "filter|filters", "sort|sort by", "notifications|alerts|bell").map { it.split('|').toSet() }
         /** A border between two sentences, as speech recognisers and people who type leave it. */
         private val EDGE = Regex("\\s*¦\\s*|[,;!?।]\\s+|(?<=[a-z\\d]{2})\\.\\s+")
         /** Starts like an English command, whatever comes after. */
@@ -373,6 +478,8 @@ class Brain(var book: Book = Book()) {
             Dm(Regex("(?:please )?(?:send|text|write|say|message) (.+) to (.+?) (?:on|via|in|through|using) ($CHAT)"), 2, 3, 1))
         private val TO = listOf(Triple(Regex("(?i)(?:send|say|write) (.+) to (\\S+(?: \\S+)?)"), 2, 1), Triple(Regex("(?i)(?:send (?:a )?message to|message|text|tell|dm|write to) (\\S+(?: \\S+)?) (?:that|saying) (.+)"), 1, 2))
         private val COMMENT = Regex("(?:please )?(?:comment|(?:leave|write|post|add|make) a comment)(?: saying| that| on (?:this|the) (?:video|post|photo|reel|picture))* (?!on\\b|section\\b)(.+)")
+        private val IN_SEARCH = Regex("(?:please )?(?:search|search for|look for|look up|find) (.+) (?:in|on|with|using|into) (?:the|this) search (?:bar|box|field|line)")
+        private val FIELD = Regex("(?:please )?(?:type|write|enter|put|fill|fill in|insert) (.+) (?:in|into|on|inside|for) the (.+?) (?:field|box|bar|line|area|column)")
         private val REPLY = Regex("(?:please )?(?:reply|respond)(?: back)?(?: with| saying| that)? (?!to\\b|it\\b|on\\b)(.+)")
         private val LATEST = listOf(Regex("(?:please )?(?:read|show|tell)(?: me| out)? (?:the |my )?(?:last|latest|new|newest|recent|unread) (?:messages?|texts?|chats?|whatsapp messages?) (?:from|by|of|with) (.+?)( on whatsapp)?"), Regex("what did (.+?) (?:say|write|send|text|message)(?: to)?(?: me)?( on whatsapp)?"))
         private val SEEK = Regex("(?:please )?(?:forward|fast forward|skip ahead|skip forward|jump ahead|skip|jump|rewind|go back|skip back|jump back|go forward|move ahead|move forward|move back)(?: (?:the|this|that) (?:video|song|film|movie|music|episode)| it)?( ahead| forward| back| backwards?)?(?: by| for)? ((?:an? |half a |\\w+ |\\w+ \\w+ )(?:seconds?|minutes?|secs?|mins?))(?: ahead| forward| back| backwards?)?")

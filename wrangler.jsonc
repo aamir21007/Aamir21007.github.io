@@ -1,0 +1,8 @@
+{
+  // The website is plain files, served as they are. Cloudflare sets this up by itself when it builds the main branch,
+  // but not when it builds any other branch: those builds stopped with "Missing entry-point to Worker script or to
+  // assets directory". There is no name in here because several projects build this repository, each with its own.
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "assets": { "directory": "." }
+}

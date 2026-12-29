@@ -95,15 +95,17 @@ class DollService : Service() {
         fun act(a: String, n: Int) = PendingIntent.getService(this, n, Intent(this, DollService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
         fun button(label: String, a: String, n: Int) = Notification.Action.Builder(null, label, act(a, n)).build()
         val names = store.out.map { it.name }; val who = when (names.size) { 0 -> "Nobody is out"; 1 -> "${names[0]} is out"; else -> names.dropLast(1).joinToString(", ") + " and ${names.last()} are out" }
-        return Notification.Builder(this, "out").setSmallIcon(R.drawable.stat_doll).setContentTitle(who).setContentText(if (store.silent) "Silent Mode: listening and doing, no chatter" else if (store.answers > 0 && canHear()) "Say “Hey ${store.doll(store.lead).takeIf { it.out }?.name ?: names.firstOrNull() ?: "Pom"}” and what you want" else "Tap for a chat, hold to give a command")
+        return Notification.Builder(this, "out").setSmallIcon(R.drawable.stat_doll).setContentTitle(who).setContentText(if (rockets()) (if (store.silent) "Skydive and Silent Mode: say what you want, nobody talks back" else "Skydive Mode: just say what you want") else if (store.silent) "Silent Mode: listening and doing, no chatter" else if (store.answers > 0 && canHear()) "Say “Hey ${store.doll(store.lead).takeIf { it.out }?.name ?: names.firstOrNull() ?: "Pom"}” and what you want" else "Tap for a chat, hold to give a command")
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false)
             .addAction(button("Talk", TALK, 1)).addAction(button(if (store.silent) "Unmute" else "Silent", QUIET, 2)).addAction(button("Send home", STOP, 3))
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }.build()
     }
+    /** Skydive Mode is on, and nothing is missing for it. */
+    private fun rockets() = store.skydive && canHear() && io.github.aamir21007.dolls.doer.Hands.now != null
     private var said = ""
     private val late = android.os.Handler(android.os.Looper.getMainLooper())
     fun refresh() {
-        val s = "${store.out.map { it.name }}${store.silent}${store.answers}${store.lead}${canHear()}"; if (s == said || stage == null && said.isNotEmpty()) return; said = s
+        val s = "${store.out.map { it.name }}${store.silent}${store.answers}${store.lead}${canHear()}${rockets()}"; if (s == said || stage == null && said.isNotEmpty()) return; said = s
         runCatching { sys<NotificationManager>().notify(1, note()) }
         runCatching { TileService.requestListeningState(this, android.content.ComponentName(this, OutTile::class.java)); TileService.requestListeningState(this, android.content.ComponentName(this, SilentTile::class.java)) }
     }

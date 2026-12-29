@@ -32,7 +32,10 @@ import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.platform.faces
 import io.github.aamir21007.dolls.sys
+import io.github.aamir21007.dolls.ui.BarKeys
+import io.github.aamir21007.dolls.ui.BarState
 import io.github.aamir21007.dolls.ui.BubbleState
+import io.github.aamir21007.dolls.ui.FlightBar
 import io.github.aamir21007.dolls.ui.LocalFaces
 import io.github.aamir21007.dolls.ui.LocalFeel
 import io.github.aamir21007.dolls.ui.MenuItem
@@ -89,6 +92,11 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
     fun hide() { if (state.speech == null) return; state.speech = null; view?.postDelayed(remove, 420) }
     fun drop() { state.speech = null; view?.let { it.removeCallbacks(remove); runCatching { wm.removeViewImmediate(it) } }; view = null; push = 0f }
 
+    /** Whether it is in front of that place, and out of the way for a moment. */
+    fun covers(x: Float, y: Float): Boolean { val v = view ?: return false; if (!open || v.width == 0) return false; v.getLocationOnScreen(spot); return x >= spot[0] && x < spot[0] + v.width && y >= spot[1] && y < spot[1] + v.height }
+    private val spot = IntArray(2)
+    fun duck(ms: Long) { val v = view ?: return; val f = params.flags; params.alpha = 0f; params.flags = f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; runCatching { wm.updateViewLayout(v, params) }; v.postDelayed({ if (view === v) { params.alpha = 1f; params.flags = f and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); runCatching { wm.updateViewLayout(v, params) } } }, ms) }
+
     /** [area] is the part of the screen that windows are measured against. */
     fun follow(x: Int, head: Int, foot: Int, width: Int, roof: Int, area: Rect) { headX = x; headY = head; footY = foot; screenW = width; top = roof; this.area = area; aim() }
     fun settle() = place(false)
@@ -112,6 +120,50 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
         val g = hold or (if (state.below) Gravity.TOP else Gravity.BOTTOM)
         if (force || params.x != px || params.y != py || params.gravity != g) { params.x = px; params.y = py; params.gravity = g; runCatching { wm.updateViewLayout(v, params) } }
     }
+}
+
+/** The window of the flight bar: small, always on top, and wherever somebody has pushed it. */
+@SuppressLint("ViewConstructor")
+class BarWindow(private val context: Context, private val wm: WindowManager, private val owner: Owner, private val store: Store, private val dark: () -> Boolean, ears: () -> Unit, say: (String) -> Unit, stop: () -> Unit, off: () -> Unit) {
+    val state = BarState()
+    private val density = context.resources.displayMetrics.density; private val params = floating(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT); private var view: ComposeView? = null
+    private var screenW = 0; private var screenH = 0; private var roof = 0
+    /** Its middle, and its upper edge. */
+    private var midX = 0f; private var top = 0f
+    private val keys = BarKeys(ears, ::write, say, stop, off, { dx, dy -> midX += dx; top += dy; place() }, { store.barX = midX / screenW; store.barY = top / screenH })
+    val open get() = view != null && state.open
+
+    /** [w], [h] and [roof] are the size of the screen and the height of its status bar. */
+    fun show(w: Int, h: Int, roof: Int) {
+        state.dark = dark(); val turned = w != screenW || h != screenH; screenW = w; screenH = h; this.roof = roof
+        if (turned) { midX = (if (store.barX < 0) 0.5f else store.barX) * w; top = if (store.barY < 0) roof + 2 * density else store.barY * h }
+        if (view != null) { if (!state.open) state.open = true; if (turned) place(); return }
+        val v = ComposeView(context); owner.adopt(v); view = v; state.open = true
+        v.setContent { Dressed(context, store) { FlightBar(state, keys) { if (!state.open) drop() } } }
+        // It grows with the words in it, to both sides.
+        v.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) v.post { place() } }
+        place(); runCatching { wm.addView(v, params) }.onFailure { view = null }
+    }
+    fun hide() { if (view != null) { write(false); state.open = false } }
+    fun drop() { view?.let { runCatching { wm.removeViewImmediate(it) } }; view = null }
+
+    private fun place() {
+        val w = (view?.width ?: 0).takeIf { it > 0 } ?: (190 * density).roundToInt(); val h = view?.height ?: 0; if (screenW == 0) return
+        midX = midX.coerceIn(w / 2f, maxOf(w / 2f, screenW - w / 2f)); top = top.coerceIn(roof * 0.5f, maxOf(roof.toFloat(), screenH - h - 40 * density))
+        val x = (midX - w / 2f).roundToInt(); val y = top.roundToInt(); if (view?.isAttachedToWindow == true && params.x == x && params.y == y) return
+        params.x = x; params.y = y; view?.let { v -> if (v.isAttachedToWindow) runCatching { wm.updateViewLayout(v, params) } }
+    }
+    /** For writing it needs the keyboard, which otherwise belongs to the app below. */
+    private fun write(on: Boolean) {
+        if (state.writing == on) return; state.writing = on
+        params.flags = if (on) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        params.softInputMode = if (on) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        view?.let { v -> runCatching { wm.updateViewLayout(v, params) } }
+    }
+    private val spot = IntArray(2)
+    /** Whether it is in front of that place, and out of the way for a moment. */
+    fun covers(x: Float, y: Float): Boolean { val v = view ?: return false; if (v.width == 0) return false; v.getLocationOnScreen(spot); return x >= spot[0] && x < spot[0] + v.width && y >= spot[1] && y < spot[1] + v.height }
+    fun duck(ms: Long) { val v = view ?: return; params.alpha = 0f; params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; runCatching { wm.updateViewLayout(v, params) }; v.postDelayed({ if (view === v) { params.alpha = 1f; params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); runCatching { wm.updateViewLayout(v, params) } } }, ms) }
 }
 
 /** The little glass menu that opens on a double tap. The phone blurs what is behind it when it can. */

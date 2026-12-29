@@ -14,7 +14,7 @@ data class Access(
     /** Text messages go out without another app. */
     val texts: Boolean = false,
 )
-/** Turning speech into text without the internet: it works, needs a language pack, is on its way, cannot be done, or only the phone knows. */
+/** Turning Hindi into text without the internet: it works, needs a language pack, is on its way, cannot be done, or only the phone knows. */
 enum class Ears { READY, MISSING, COMING, NONE, UNSURE }
 enum class Need { OVERLAY, MIC, NOTES, HANDS, PEOPLE, CALLS, TEXTS, QUIET, BRIGHT, EXACT, AWAKE, POPUP, ABOUT }
 
@@ -60,7 +60,7 @@ interface Outside {
     val sharesMic: Boolean get() = true
     /** Lets the lead doll say something in real words. */
     fun sample()
-    /** Has the phone fetch its English language pack. */
+    /** Has the phone fetch its Hindi language pack. */
     fun fetchEars()
     /** Apps on this phone that play songs or, with [films], films. */
     fun players(films: Boolean): List<App>

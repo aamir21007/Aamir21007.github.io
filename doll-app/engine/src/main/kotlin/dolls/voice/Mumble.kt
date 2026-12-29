@@ -58,7 +58,7 @@ object Mumble {
         val dice = Dice(seed)
         return when (sound) {
             Sound.POP -> pop(); Sound.BELL -> bell(); Sound.LISTEN -> blips(listOf(0f, 7f), 0.055f, 0.5f); Sound.DING -> blips(listOf(0f, 4f, 7f, 12f), 0.075f, 0.6f)
-            Sound.NOPE -> blips(listOf(5f, 0f), 0.10f, 0.5f); Sound.SENT -> whoosh(); Sound.MUNCH -> munch(dice)
+            Sound.NOPE -> blips(listOf(5f, 0f), 0.10f, 0.5f); Sound.SENT -> whoosh(); Sound.MUNCH -> munch(dice); Sound.WHOOSH -> zoom(dice); Sound.BUCKLE -> buckle()
             else -> sing(phrase(sound, soul, dice, words, question), soul, dice, shift)
         }
     }
@@ -241,6 +241,20 @@ object Mumble {
         for (i in x.indices) { val u = i / x.size.toFloat(); if (i and 31 == 0) { a.tune(lerp(500f, 2600f, u * u), 260f); b.tune(lerp(900f, 3900f, u * u), 500f) }; x[i] = b.run(a.run(d.range(-1f, 1f))) * Ease.hump(u) * (1 - u * 0.4f) }
         return finish(x, 0.05f)
     }
+
+    /** A toy rocket going past: air, a little rumble, and a whistle that slides up. */
+    private fun zoom(d: Dice): Wave {
+        val x = FloatArray((0.40f * R).toInt()); val a = Pole(); val b = Pole(); val low = Pole(); var ph = 0f; val top = d.range(1180f, 1420f)
+        for (i in x.indices) {
+            val u = i / x.size.toFloat(); if (i and 31 == 0) { a.tune(lerp(700f, 2300f, Ease.hump(u * 0.8f)), 420f); b.tune(lerp(1500f, 3600f, u), 900f); low.tune(150f, 120f) }
+            ph += lerp(420f, top, Ease.out(u)) / R; val n = d.range(-1f, 1f); val swell = min(1f, u / 0.10f) * (1f - u) * (1f - u * 0.4f)
+            x[i] = (b.run(a.run(n)) + low.run(n) * 0.5f + sin(ph * TAU) * 0.10f * (1f - u)) * swell
+        }
+        return finish(x, 0.05f)
+    }
+
+    /** Click-clack: something has been strapped on. */
+    private fun buckle(): Wave { val x = FloatArray((0.30f * R).toInt()); ring(x, 0f, 1760f, 0.8f, 62f, WOOD); ring(x, 0.075f, 880f, 1f, 40f, WOOD); ring(x, 0.078f, 220f, 0.7f, 26f, WOOD); return finish(x, 0.07f) }
 
     private fun munch(d: Dice): Wave {
         val x = FloatArray((1.35f * R).toInt()); val a = Pole(); val b = Pole()

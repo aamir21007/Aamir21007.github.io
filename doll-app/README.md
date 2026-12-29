@@ -12,8 +12,8 @@ Open one of these on the phone and tap the finished download:
 * **[Dolls-lite.apk](download/Dolls-lite.apk)**: the same without the part that presses buttons. Some phones
   refuse to install apps that ask for that.
 
-Either one can be installed over the other later; nothing is lost. Both are about 50 MB, most of it the ears and the
-voice, so that neither needs the internet.
+Either one can be installed over the other later; nothing is lost. From version 3.0 on both are about 110 MB, most of it
+the ears and the voice, so that neither needs the internet.
 
 ## How a command is carried out
 
@@ -22,8 +22,10 @@ No AI service is involved. What the dolls understand, they understand on the pho
 0. **Being called** (`stage/Mic.kt`, `brain/Names.kt`). "Hey, Pom!" is noticed by a small listener that runs on the
    phone and knows nothing but the names of the dolls that are out. It hears through the phone, or through earphones
    when the phone is out of reach (`stage/Phones.kt`). Nothing is recorded or sent. A new name works at once.
-1. **Listening** (`stage/Ear.kt`, `brain/Heard.kt`). The phone's own speech service turns speech into text, in English
-   and Hindi. `Heard` decides when somebody has finished: a complete command needs a short pause, a sentence that
+1. **Listening** (`stage/Ear.kt`, `stage/Scribe.kt`, `brain/Heard.kt`). A scribe inside the app writes down English, on
+   the phone alone. The sound of the last half minute is kept in memory (`stage/Mic.kt`), so it begins with the very
+   first word, and names from the contacts, the apps and the screen are told to it as hints (`voice/Script.kt`). The
+   phone's own speech service listens to the same sound, for Hindi and as a second opinion. `Heard` decides when somebody has finished: a complete command needs a short pause, a sentence that
    ends in "and" or "aur" a long one, a message that is being dictated something in between. "That's all" ends it at
    once. What the dolls hear appears in a thought cloud while it is being said.
 2. **Understanding** (`brain/Brain.kt`, `brain/Grammar.kt`). A sentence may hold several wishes: "first do this, and
@@ -32,10 +34,13 @@ No AI service is involved. What the dolls understand, they understand on the pho
    always answer in English. Messages are put into the right words on the way (`brain/Relay.kt`): "ask Ali if he is
    coming" is sent as "Are you coming?". What cannot be put safely is not sent.
    For anything about money the payment app opens; paying stays with the person.
+   `brain/Post.kt` is about writing: "write a message to Ali that ..." is a message to Ali, never the word "message". With
+   somebody's chat on the screen, "write that I'm late" goes to that somebody. `brain/Mend.kt` repairs words that were
+   nearly heard right, going by the names on the phone and what stands on the screen.
 3. **Doing** (`doer/Doer.kt`, `stage/Show.kt`). One step after the other, without asking back. The full edition also
    presses buttons, types and scrolls in other apps (`app/src/full/`). It has not been told how those apps work: it
    looks for the search, writes, picks the entry that fits and presses play, going by what a person would see
-   (`brain/Pick.kt`). A step that fails takes only those with it that build on it.
+   (`brain/Pick.kt`, `brain/Find.kt`). A step that fails takes only those with it that build on it.
 4. **Looking things up** (`core/Finder.kt`). Weather, news, exchange rates, translations and facts come from free
    services that need no account. Anything else opens as a web search.
 5. **Asking.** What makes no sense, lacks something or gets stuck halfway is asked about, and the job goes on with the
@@ -53,11 +58,29 @@ Commands wait for each other. "Stop", the cross in the cloud, or "Stop it" in th
 "Close yourself" shuts the whole app down. A few seconds to change one's mind before calls and messages can be
 switched on in the settings.
 
-**What leaves the phone.** A lookup sends the question itself to the service that answers it. Speech goes wherever the
-phone's speech service sends it; many phones can do it offline. Listening for names never leaves the phone. Nothing
+**What leaves the phone.** A lookup sends the question itself to the service that answers it. The app's own ears never
+send anything. What the phone's speech service gets to hear goes wherever it sends it: many phones can do it offline, and
+"Only on this phone" insists on that. In Skydive Mode it is asked only about what made no sense in English. Nothing
 else leaves. What the dolls read on the screen
 stays in the app, password fields are never read, and the last tap on "Pay", "Delete" and the like is left to a human
 finger (`core/Guard.kt`).
+
+## Skydive Mode
+
+A switch in the settings, on the home page and in the doll's menu, or "turn on Skydive Mode". Off: everything is as
+described above. On, with the full edition and its hands:
+
+* **Rockets.** Every doll gets one strapped on (`art/Rocket.kt`, `suitUp` in `mind/Critter.kt`) and flies to whatever is
+  about to be pressed (`press`, and `aim` in `stage/Show.kt`): 0.2 to 0.45 seconds from anywhere. Android does not let
+  touches through another app's window, so while a doll is in the air it is drawn on the sheet of the hands.
+* **Ears that never close.** No "hey" is needed. One second of quiet ends a command (`Heard(brisk = true)`). What makes no
+  sense as a command is left alone (`Brain.overhear`, `judge` in `stage/Show.kt`): people also talk to each other.
+* **Eyes on the screen.** The page is read again whenever something on it changes (`watch` in `HandsService.kt`), so the
+  next command starts from what is there now.
+* **Suggestions.** "Shall we fly to YouTube?" A yes is enough. They go by which apps are opened when (`brain/Hunch.kt`),
+  which is remembered on the phone only while suggestions are on.
+* **The flight bar** (`ui/Bar.kt`) shows what is heard and done, with buttons to close the ears, to write, to stop, and to
+  end the mode.
 
 ## Doll physics
 
@@ -85,7 +108,8 @@ too often walks off, and somebody else stands in for five minutes (`mind/Critter
 * **More questions a minute from Wikipedia**: it answers more often if the app names a contact, a website or an e-mail
   address. There is none in it; add yours to `AGENT` in `app/.../core/Net.kt` if you want to.
 * **More Hindi**: `brain/Hindi.kt`, with new sentences in `HindiTest.kt`.
-* **How long the dolls wait for the next word**: `patience()` in `brain/Heard.kt`.
+* **How long the dolls wait for the next word**: `patience()` in `brain/Heard.kt`. In Skydive Mode it is always one second.
+* **What a rocket looks like**: `art/Rocket.kt`. **How fast it flies**: `fly()` in `mind/Critter.kt`.
 * **How easily they answer to their names**: the numbers after `#` in `calls()` in `voice/Sounds.kt`. Lower ones notice
   more, and get it wrong more often.
 * **Who speaks with which voice**: `OWN` and `PACE` in `stage/Talker.kt`. **What they say in a chat**: `talk/Pal.kt`.
@@ -129,6 +153,8 @@ Ears and voice run on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apac
 [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT License). The names are spotted by a model that the
 sherpa-onnx project publishes, with its English word list; the voices are
 [KittenTTS](https://github.com/KittenML/KittenTTS) nano (Apache License 2.0). `tools/parts.py` lists every file with the
-place it comes from and its fingerprint.
+place it comes from and its fingerprint. The scribe is the English zipformer that the
+[icefall](https://github.com/k2-fsa/icefall) project trained on GigaSpeech, as published by sherpa-onnx (Apache License
+2.0). [Silero VAD](https://github.com/snakers4/silero-vad) (MIT License) tells it when somebody is speaking.
 
 Everything else, including all dolls, their mumbles, animations and texts, was made for this app.

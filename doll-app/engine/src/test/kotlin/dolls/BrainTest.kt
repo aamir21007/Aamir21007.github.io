@@ -197,7 +197,7 @@ class BrainTest {
         // What cannot be put safely is not sent.
         for (s in listOf("ask Sam about the thing", "text Sam and ask him something", "send Sam 500 rupees", "send the report to Sam", "send my keys to Mom", "send Mom money")) assertTrue(brain().understand(listOf(s), now)?.steps?.none { it is Act.Send } ?: true, "$s → ${act(s)}")
         for (s in listOf("send Sam a message on whatsapp saying meet me at 5", "send hello to 0300 1234567 on whatsapp", "say happy birthday to Mom on whatsapp", "ask Sam on whatsapp if he is coming", "ask Sam if he is coming on whatsapp")) assertEquals(Via.WHATSAPP, (act(s) as? Act.Send)?.via, "$s → ${act(s)}")
-        assertEquals("Meet me at 5", (act("send Sam a message on whatsapp saying meet me at 5") as Act.Send).body); assertTrue(act("say hi to Mom") is Act.Say)
+        assertEquals("Meet me at 5", (act("send Sam a message on whatsapp saying meet me at 5") as Act.Send).body); assertEquals(Act.Send(mom, "Hi", Via.SMS), act("say hi to Mom")); assertTrue(act("say hi to my little friend") is Act.Say)
     }
 
     @Test fun `one message to several people`() {
@@ -437,8 +437,8 @@ class BrainTest {
     }
     @Test fun `wishes that take several steps`() {
         fun say(s: String, vararg a: Act) = assertEquals(a.toList(), acts(s), s)
-        say("like the first post", Act.Tap("like")); say("open the comments", Act.Tap("comments")); say("comment nice video", Act.Tap("comment"), Act.Wait(1), Act.Type("nice video"), Act.Tap("send"))
-        say("reply I'm busy", Act.Type("I'm busy"), Act.Tap("send"))
+        say("like the first post", Act.Tap("like")); say("open the comments", Act.Tap("comments")); say("comment nice video", Act.Here("Nice video", true))
+        say("reply I'm busy", Act.Here("I'm busy"))
         say("play the next video", Act.Media(Key.NEXT)); say("play the previous episode", Act.Media(Key.PREVIOUS)); say("forward the video by 10 seconds", Act.Media(Key.FORWARD)); say("rewind 30 seconds", Act.Media(Key.REWIND), Act.Media(Key.REWIND), Act.Media(Key.REWIND)); say("go back", Act.Hand(Press.BACK))
         say("cut the call", Act.Tap("end call")); say("who is calling", Act.Hand(Press.READ)); say("set a timer for 5 minutes and tell me a joke while waiting", Act.Timer(300, ""), Act.Tell(Fact.JOKE))
         assertTrue(acts("share this video with rahul").let { it[0] == Act.Tap("share") && it.any { a -> a is Act.Pick && a.what == "rahul" } }); assertTrue(acts("read my last message from mom").let { it[0] is Act.Talk && it.last() == Act.Hand(Press.READ) })
@@ -447,7 +447,7 @@ class BrainTest {
         for (s in listOf("open instagram and message sara hello there", "message zoya on instagram saying hello there", "open instagram and tell zoya that hello there")) { val a = acts(s); assertEquals(Act.Part(app("Instagram"), "messages"), a[0], s); assertEquals("hello there", a.filterIsInstance<Act.Type>().single().text.lowercase(), s); assertEquals(Act.Tap("send"), a.last(), s); assertTrue(a.none { it is Act.Send }, s) }
         // The next command never ends up in the message.
         for (s in listOf("message sam on telegram saying hi and then play some music", "open telegram and send hi to zoya then play some music")) { val a = acts(s); assertEquals("hi", a.filterIsInstance<Act.Type>().single().text.lowercase(), s); assertTrue(a.last() == Act.Media(Key.PLAY) || a.last() is Act.Play, s) }
-        say("comment nice video and then go back", Act.Tap("comment"), Act.Wait(1), Act.Type("nice video"), Act.Tap("send"), Act.Hand(Press.BACK)); say("like this post and open the comments", Act.Tap("like"), Act.Tap("comments"))
+        say("comment nice video and then go back", Act.Here("Nice video", true), Act.Hand(Press.BACK)); say("like this post and open the comments", Act.Tap("like"), Act.Tap("comments"))
     }
     @Test fun `the same message again comes before sharing the screen`() {
         val b = brain(); b.understand(listOf("text sam I'm late"), now)

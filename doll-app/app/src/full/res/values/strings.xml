@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hands_name">Doll hands</string>
-    <string name="hands_what">Lets a doll press buttons, type and scroll for you, but only when you tell it to.\n\nIt looks at the screen only at the moment a command needs it, for example to find the button you named. Nothing is stored and nothing leaves your phone. Passwords are never read.</string>
+    <string name="hands_what">Lets a doll press buttons, type and scroll for you, but only when you tell it to.\n\nIt looks at the screen when a command needs it, for example to find the button you named. Only in Skydive Mode, which you switch on yourself in the app, does it follow the screen all the time, so that it can act at once. What it reads is not kept and never leaves your phone. For its suggestions in that mode it remembers which apps you open, on this phone only. Passwords are never read.</string>
     <string name="hands_short">Lets a doll tap, type and scroll when you ask it to.</string>
 </resources>

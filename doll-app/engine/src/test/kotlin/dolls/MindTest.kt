@@ -50,6 +50,7 @@ class MindTest {
                     held -= 1 / 30f
                     c.dragTo(dice.range(-20f, 270f), dice.range(-20f, 540f)); if (held <= 0f) c.drop()
                 } else when (dice.int(900)) {
+                    12 -> c.suitUp(dice.chance(0.5f)); 13 -> c.suitDown(dice.chance(0.5f)); in 14..18 -> if (c.rocket) c.press(dice.range(0f, w.w), dice.range(0f, w.h)) {}
                     0 -> c.poke(); 1 -> { c.grab(c.x, c.y + 20f); held = dice.range(0.1f, 2f) }; 2 -> repeat(7) { c.poke() }
                     3 -> w.floor = if (w.floor == 0f) 140f else 0f; 4 -> c.listen(); 5 -> c.succeed(); 6 -> c.release(); 7 -> c.goTo(dice.f()); 8 -> c.sleepNow()
                     9 -> c.perform(Trick.entries[dice.int(Trick.entries.size)]); 10 -> { w.w = dice.range(180f, 420f); w.h = dice.range(260f, 640f) }; 11 -> c.tuck(if (dice.chance(0.5f)) 1 else -1)

@@ -12,7 +12,11 @@ import kotlin.math.sin
 /** Little pictures that pop out of a doll. */
 enum class Puff(val life: Float) {
     HEART(1.5f), SPARKLE(0.9f), STAR(1.1f), NOTE(1.6f), ZZZ(2.2f), SWEAT(0.9f), DUST(0.45f), BANG(0.9f), ASK(1.1f), ANGER(0.9f),
-    CRUMB(0.6f), CONFETTI(1.7f), BUBBLE(1.8f), STEAM(0.9f), SPARK(0.4f), WAVE(0.7f), DROP(0.6f), LEAF(2.0f), GEAR(1.2f), PIXEL(0.8f), PLANE(1.1f), TEAR(0.9f), KNOCK(0.5f)
+    CRUMB(0.6f), CONFETTI(1.7f), BUBBLE(1.8f), STEAM(0.9f), SPARK(0.4f), WAVE(0.7f), DROP(0.6f), LEAF(2.0f), GEAR(1.2f), PIXEL(0.8f), PLANE(1.1f), TEAR(0.9f), KNOCK(0.5f),
+    /** What a rocket leaves behind. It stays where it was let go, while the doll is long gone. */
+    SMOKE(0.55f), EMBER(0.30f),
+    /** Air rushing past somebody who falls. */
+    WIND(0.32f)
 }
 
 /** Pixel-art particles, drawn on the same grid as the doll. Fixed pool, no garbage. */
@@ -53,6 +57,9 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.PLANE -> { p.vx = side * 16f; p.vy = -8f }
             Puff.TEAR -> { p.vx = side * dice.range(16f, 30f) * spread; p.vy = -dice.range(16f, 30f) }
             Puff.KNOCK -> { p.vx = 0f; p.vy = 0f }
+            Puff.SMOKE -> { p.vx = dice.range(-9f, 9f); p.vy = dice.range(-7f, 5f) }
+            Puff.EMBER -> { p.vx = dice.range(-16f, 16f); p.vy = dice.range(4f, 22f) }
+            Puff.WIND -> { p.vx = 0f; p.vy = -dice.range(260f, 380f) }
         }
         alive++
     }
@@ -67,7 +74,7 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
                 Puff.ZZZ -> p.x += sin((p.age * 0.7f) * TAU) * 5f * dt
                 Puff.SWEAT, Puff.CRUMB, Puff.DROP, Puff.PIXEL, Puff.TEAR -> p.vy += 90f * dt
                 Puff.CONFETTI -> { p.vy += 62f * dt; p.vx *= 1f - 1.4f * dt; p.x += sin((p.age * 2.2f + p.seed) * TAU) * 9f * dt }
-                Puff.SPARKLE, Puff.STAR, Puff.DUST, Puff.STEAM -> { p.vx *= 1f - 3f * dt; p.vy *= 1f - 3f * dt }
+                Puff.SPARKLE, Puff.STAR, Puff.DUST, Puff.STEAM, Puff.SMOKE -> { p.vx *= 1f - 3f * dt; p.vy *= 1f - 3f * dt }
                 Puff.LEAF -> p.x += sin((p.age * 0.9f + p.seed) * TAU) * 14f * dt
                 Puff.PLANE -> { p.vx += p.side * 46f * dt; p.vy -= 46f * dt }
                 else -> {}
@@ -75,6 +82,9 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             p.x += p.vx * dt; p.y += p.vy * dt
         }
     }
+
+    /** The doll has moved by so much, in art pixels, and everything in the air is to stay where it is. */
+    fun leave(dx: Float, dy: Float) { for (p in pool) if (p.on) { p.x -= dx; p.y += dy } }
 
     /** The visible part of the canvas; particles dissolve as they reach its edge instead of being cut. */
     var left = 0; var top = 0; var right = Int.MAX_VALUE
@@ -104,6 +114,9 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.CONFETTI -> if (((p.age * 9 + p.seed * 4).toInt() and 1) == 0) dot2 else bar
             Puff.BUBBLE -> if (p.seed < 0.5f) bubbleS else bubble
             Puff.STEAM -> dustL
+            Puff.SMOKE -> if (u < 0.25f) cloudL else if (u < 0.55f) cloud else if (u < 0.8f) dustL else dustS
+            Puff.EMBER -> if (u < 0.5f) dot2 else dot1
+            Puff.WIND -> gust
             Puff.SPARK -> dot1
             Puff.WAVE -> wave
             Puff.LEAF -> leaf
@@ -118,6 +131,9 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.SWEAT, Puff.DROP, Puff.TEAR -> 0xFF7CCBEA.toInt()
             Puff.KNOCK -> 0xFFFFF7E6.toInt()
             Puff.DUST, Puff.STEAM -> 0xFFE9E2D6.toInt()
+            Puff.SMOKE -> if (p.seed < 0.4f) 0xFFFFF7E9.toInt() else 0xFFE9E2D6.toInt()
+            Puff.EMBER -> if (u < 0.4f) 0xFFFFE07A.toInt() else 0xFFFF8A3C.toInt()
+            Puff.WIND -> if (p.seed < 0.5f) 0xFFFFFFFF.toInt() else 0xFFA9DCE8.toInt()
             Puff.BANG -> 0xFFE8574A.toInt(); Puff.ASK -> 0xFFFFF1D6.toInt(); Puff.ANGER -> 0xFFE8574A.toInt()
             Puff.CRUMB -> 0xFFB9804D.toInt()
             Puff.CONFETTI, Puff.PIXEL -> party[(p.seed * party.size).toInt().coerceAtMost(party.size - 1)]
@@ -254,6 +270,34 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             """
             hh
             hh
+            """)
+        private val gust = Stamp(
+            """
+            h
+            h
+            h
+            h
+            h
+            h
+            h
+            h
+            h
+            """)
+        private val cloud = Stamp(
+            """
+            .hhh.
+            hoohh
+            hohhh
+            .hhh.
+            """)
+        private val cloudL = Stamp(
+            """
+            ..hhh..
+            .hoohh.
+            hoohhhh
+            hohhhhh
+            .hhhhh.
+            ..hhh..
             """)
         private val bang = Stamp(
             """

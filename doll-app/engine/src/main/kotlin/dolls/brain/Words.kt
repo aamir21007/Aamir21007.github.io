@@ -11,6 +11,7 @@ class Phrase internal constructor(private val heard: List<String>, private val p
     val size get() = plain.size
     val line = plain.joinToString(" ")
     val text get() = heard.joinToString(" ")
+    val words: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) { plain.toHashSet() }
     fun word(i: Int) = plain[i]
 
     fun part(from: Int, to: Int = size) = Phrase(heard.subList(from, to), plain.subList(from, to))

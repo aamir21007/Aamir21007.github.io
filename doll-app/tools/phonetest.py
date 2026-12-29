@@ -163,7 +163,7 @@ def cpu(what, seconds=4):
 
 say("Android", SDK, f"{W}x{H}", "density", sh("wm", "density").strip())
 adb("root"); time.sleep(2); adb("wait-for-device")
-say(adb("install", "-r", "-g" if BRIEF else "-r", APK, t=120).strip()[-200:])
+say(adb("install", "-r", "-g" if BRIEF else "-r", APK, t=300).strip()[-200:])
 sh("logcat", "-c"); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "0"); sh("cmd", "statusbar", "collapse")
 
 # ---- First start -----------------------------------------------------------------------------------------
@@ -249,7 +249,8 @@ if not log("speaking after"):
     order("flurble the gizmo"); until(lambda: log("speaking after"), 30); until(lambda: log(" heard "), 20); shot("asks-late"); order("never mind"); time.sleep(3)
 check(bool(log("speaking after")), "what is unclear is asked in real words"); check(bool([l for l in log(" heard ") if not l.split(" heard ")[1].startswith("0.0")]), "and it really comes out of the loudspeaker"); say(*[l.split("dolls   :")[-1].strip() for l in log(" heard ")[-4:]]); say("voice:", *[l.split("dolls   :")[-1].strip() for l in log("voice ready")[-1:] + log("speaking after")[-3:]])
 # One doll calls another with the speaking voice, and the ears have to notice it. No microphone is needed for that.
-def echo(text, more=""): return sh(f"am start-foreground-service -n {PKG}/.stage.DollService -a echo --ez seen true --es text {shlex.quote(text)} {more}")
+def echoing(text, more=""): return f"am start-foreground-service -n {PKG}/.stage.DollService -a echo --ez seen true --es text {shlex.quote(text)} {more}"
+def echo(text, more=""): return sh(echoing(text, more))
 sh("input", "keyevent", "3"); time.sleep(1.5); name = re.split(r", | and ", out())[0]; say("calling", name)
 # Before Android 10 it is off until somebody switches it on, because no other app could use the microphone then.
 for k in range(3 if SDK >= 29 else 0):
@@ -262,8 +263,13 @@ n = len(log("speaking after")); order("what time is it"); time.sleep(3); shot("c
 say("not well:", *[l for l in log("no ears") + log("no voice") + log("talking")][:3]); cpu("waiting for its name")
 
 # ---- Hands -----------------------------------------------------------------------------------------------
+def said(text): return text in sh("dumpsys", "notification", "--noredact")
+def last(what, n=1): return [l.split("dolls   :")[-1].strip() for l in log(what)[-n:]]
+def hands(on):
+    if on: sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
+    else: sh("settings", "put", "secure", "accessibility_enabled", "0"); sh("settings", "delete", "secure", "enabled_accessibility_services"); time.sleep(1)
 if not BRIEF:
-    sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
+    hands(True)
     check("HandsService" in sh("dumpsys", "accessibility"), "the hands service runs")
     order("open settings"); time.sleep(3.5); order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.6, first=ordering("tap display")); time.sleep(4); shot("hands-tapped"); check(find("Brightness level") is not None, "“tap display” opens the display page")
     order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
@@ -291,7 +297,9 @@ if not BRIEF:
         for a in ("chat.apk", "films.apk"): adb("install", "-r", a, t=120)
         sh("input", "keyevent", "3"); time.sleep(6); order("send a WhatsApp message to 5551234 saying the robot says hi and then go home"); time.sleep(3.5); shot("whatsapp")
         check(until(lambda: any(l.startswith("sent to 5551234: The robot says hi") for l in pressed()), 45), "a WhatsApp message goes out by itself"); check(until(lambda: "launcher" in front(), 20), "and then it goes on"); shot("whatsapp-sent")
-        order("play the lantern keepers on Hotstar"); check(until(lambda: log("step asks about Watch"), 45), "“Who's watching?” is a question for the person"); time.sleep(1.5); shot("film-who"); order("Mia")
+        # In somebody's chat, words are for that somebody, and they are sent instead of only being written.
+        order("send a WhatsApp message to 5551234 saying are you there"); until(lambda: any("Are you there" in l for l in pressed()), 45); free(); order("write a message that I will be there at five"); check(until(lambda: any(l.startswith("sent to 5551234: I will be there at five") for l in pressed()), 30), "“write a message” in an open chat really sends one"); shot("chat-message")
+        sh("input", "keyevent", "3"); time.sleep(1.5); order("play the lantern keepers on Hotstar"); check(until(lambda: log("step asks about Watch"), 45), "“Who's watching?” is a question for the person"); time.sleep(1.5); shot("film-who"); order("Mia")
         done = until(lambda: any(l.startswith("playing ") for l in pressed()), 75); shot("film-playing"); check(done and any(l.startswith("playing The lantern keepers · Film") for l in pressed()), "gets past the offer, searches, picks the film itself and presses play")
         check(until(lambda: "skipped the ad" in pressed(), 25), "skips the advertisement"); shot("film-skipped"); say("pressed:", *pressed(), sep="\n   "); check(not any(l.startswith("wrong") for l in pressed()), "nothing else was pressed"); order("stop"); time.sleep(1)
         sh("am", "force-stop", "in.startv.hotstar"); logged = len(pressed()); order("open downloads on Hotstar"); check(until(lambda: log("step asks about Part"), 40), "asks again who is watching"); order("Ben"); check(until(lambda: "tab Downloads" in pressed()[logged:], 40), "finds the downloads in an app"); shot("film-downloads")
@@ -312,10 +320,27 @@ if not BRIEF:
     b = find("Text message") or find("SMS") or find("Message"); 
     if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
     time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(2.5); shot("keyboard-typed"); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
-    sh("settings", "put", "secure", "accessibility_enabled", "0"); sh("settings", "delete", "secure", "enabled_accessibility_services"); time.sleep(1)
+    hands(False)
+
+# ---- Skydive Mode ----------------------------------------------------------------------------------------
+# The ears never close, the screen is followed all the time, and the doll flies to what it presses. Nothing here may look at the
+# page from outside, because that takes its hands away for a moment. What happens is read from its log.
+sh("setprop", "log.tag.dolls", "DEBUG"); sh("input", "keyevent", "3"); time.sleep(1.5); hands(True); free()
+strip("rocket-on", 9, 0.55, first=ordering("turn on skydive mode")); check(until(lambda: log("rockets on"), 15), "“turn on skydive mode” brings the rockets"); check(until(lambda: said("Skydive Mode:"), 15), "the note says that they listen"); shot("rocket-ready"); say("windows", windows())
+if check(until(lambda: log("suggests an app"), 40), "it comes up with an app"):
+    time.sleep(1.2); shot("rocket-suggests"); n = len(log("step did Open")); order("yes"); check(until(lambda: len(log("step did Open")) > n, 25), "a yes is enough to open it"); time.sleep(2.5); shot("rocket-suggested")
+sh("input", "keyevent", "3"); time.sleep(2); free(); cpu("listening and looking all the time", 6)
+# Spoken into its ears by another doll: no name, no finger, no microphone needed.
+for words in ("Open the settings.", "Please open the settings now.", "Open settings."):
+    echo(words)
+    if until(lambda: "settings" in front(), 22): break
+check("settings" in front(), "an order without a name is heard and carried out"); say("ears:", *last("scribe:", 4), *last("overheard", 4), sep="\n   "); free()
+n = len(log("flight:")); strip("rocket-flies", 9, 0.28, first=ordering("tap display"), lead=0.1); check(until(lambda: len(log("flight:")) > n, 15), "the doll flies to the button"); time.sleep(1.5); shot("rocket-pressed"); order("go back"); free(); order("scroll down"); free(); time.sleep(1)
+n = len(log("overheard:")); echo("You could literally do anything."); ok = until(lambda: len(log("overheard:")) > n, 25); say("heard:", *last("overheard", 2)); check(ok and "not for us" in last("overheard:")[0], "what is no order is left alone")
+order("show me the search button"); time.sleep(1.2); shot("rocket-shows"); free(); say("flights:", *last("flight:", 8)); check(bool(log("flight:")) and not any("never" in l for l in last("flight:", 8)), "it always gets there")
+order("go home"); free(); time.sleep(1); order("turn off skydive mode"); time.sleep(0.8); shot("rocket-off"); check(until(lambda: log("rockets off"), 15), "“turn off skydive mode” takes them off again"); check(until(lambda: not said("Skydive Mode:"), 15), "and the note says so"); time.sleep(3); say("not well:", *last("no scribe", 2), *last("no ear for", 2), *last("ears: ", 4), sep="\n   "); hands(False)
 
 # ---- Tiles, shortcuts and Silent Mode --------------------------------------------------------------------
-def said(text): return text in sh("dumpsys", "notification", "--noredact")
 if not BRIEF:
     sh("input", "keyevent", "3")
     for t in ("SilentTile", "OutTile"): sh("cmd", "statusbar", "add-tile", f"{PKG}/.stage.{t}")
@@ -359,6 +384,10 @@ for name in ("Dolls", "Tricks", "Settings"):
     press(name, exact=True, wait=1.6); shot("app-" + name.lower()); cpu("page " + name, 3)
     if name != "Dolls": scroll("the page " + name); shot(f"app-{name.lower()}-2")
     if name == "Settings" and not BRIEF:
+        # How far down it is depends on what stands above it.
+        for _ in range(4):
+            if find("Mumbling"): break
+            y = H * 0.7; x = str(int(beside(y))); sh("input", "swipe", x, str(int(y)), x, str(int(H * 0.4)), "400"); time.sleep(1)
         m = find("Mumbling"); percent = lambda: [n.get("text") for n in nodes() if re.fullmatch(r"\d+%", n.get("text", ""))]
         if check(m is not None, "the mumbling slider is in sight"):
             # A swipe that starts on the slider itself scrolls the page and leaves the volume alone.

@@ -38,6 +38,8 @@ enum class Clip(val length: Float, val loop: Boolean = false) {
     // Travel (the stage moves the doll; these move its body)
     WALK(1f, true), RUN(1f, true), CLIMB(1f, true), HANG(3f, true), FLOAT(3.4f, true), GLIDE(2.6f, true), RIDE(1.6f, true), CRUISE(1.2f, true),
     CROUCH(0.3f), LEAP(0.5f, true), FALL(0.6f, true), LAND(0.45f), DANGLE(1f, true), PEEK(4f, true),
+    // Skydive Mode, with a rocket on the back
+    SUIT_UP(2.1f), LAUNCH(0.5f), ROCKET(0.5f, true), SKYDIVE(2f, true), HOVER(2f, true), POKE(0.36f),
     // One of a kind
     SIGNATURE(3f),
 }
@@ -90,7 +92,8 @@ class Actor(val model: DollModel, val gait: Gait, val dice: Dice) {
     }
 }
 
-enum class Where { HEAD, FACE, FEET, HAND_L, HAND_R, BODY }
+enum class Where { HEAD, FACE, FEET, HAND_L, HAND_R, BODY,
+    /** Where the rocket's smoke comes out. */ TAIL }
 class PuffAsk(val kind: Puff, val where: Where, val dx: Float, val dy: Float, val side: Float, val tint: Int)
 
 /** Smooth keyframes: `key(t, 0f, 0f, 0.3f, 1f, …)` as time, value pairs. */
@@ -564,6 +567,40 @@ internal object Clips {
                 val out = key(t, 0f, 0f, 0.5f, 1f, 3.2f, 1f, 3.8f, 0f)
                 p.lean = -0.22f * out; p.x = -3f * out; p.look = -0.25f; p.gazeX = -1.6f + key(t, 1.4f, 0f, 1.7f, 2f, 2.4f, 2f, 2.7f, 0f); p.armL = 0.9f * out; p.reachL = 1.1f
                 m.mouth = Mouth.SMALL_O; m.brows = Brows.UP
+            }
+            // ---- With a rocket ---------------------------------------------------------------------
+            Clip.SUIT_UP -> { // Looks up, holds out its back, and is very pleased with what it got.
+                val up = key(t, 0f, 0f, 0.18f, 1f, 0.72f, 1f, 0.84f, 0f); val hit = key(t, 0.78f, 0f, 0.86f, 1f, 1.02f, 0f); val yes = key(t, 1.02f, 0f, 1.24f, 1f, 1.85f, 1f, 2.08f, 0f)
+                p.nod = -0.26f * up + 0.12f * hit; p.gazeY = 2f * up; p.gazeX = 1f * up; p.look = 0.30f * up; p.tilt = 0.10f * up
+                p.armL = 0.75f * up + 0.9f * hit + 1.05f * yes; p.armR = 0.75f * up + 0.9f * hit + 2.35f * yes; p.reachR = 0.4f * yes; p.reachL = 1.5f * yes; p.longR = 1.6f * yes
+                p.stretch = 0.06f * up - 0.24f * hit + 0.05f * yes; p.lift = Ease.hump((t - 1.02f) / 0.34f) * 7f; p.sway = 0.05f * yes
+                m.eyes = if (t < 0.84f) (if (t < 0.3f) Eyes.WIDE else Eyes.SPARK) else if (t < 1.02f) Eyes.SQUINT else if (t < 1.8f) Eyes.STAR else Eyes.HAPPY; m.mouth = if (t < 0.8f) Mouth.SMALL_O else Mouth.GRIN; m.brows = Brows.UP; m.blush = 0.9f
+                if (once(0.86f)) puff(Puff.SPARKLE, Where.BODY, n = 5)
+            }
+            Clip.LAUNCH -> { // Down into the knees, eyes shut, here goes.
+                val shake = osc(t, 17f) * 0.7f; p.stretch = key(t, 0f, 0f, 0.2f, -0.24f, 0.5f, -0.20f); p.x = shake; p.armL = 0.55f; p.reachL = -0.7f; p.armR = 0.55f; p.reachR = -0.7f; p.nod = -0.12f; p.gazeY = 2f
+                m.eyes = if (t < 0.2f) Eyes.OPEN else Eyes.SQUINT; m.mouth = Mouth.GRIN; m.brows = Brows.CROSS; if (t > 0.16f && every(0.06f)) puff(Puff.SMOKE, Where.FEET, dx = dice.range(-12f, 12f))
+            }
+            Clip.ROCKET -> { // One fist first, like everyone who has ever flown.
+                p.turn = 0.62f; p.stretch = 0.06f + osc(clock, 11f) * 0.014f; p.armR = 2.96f + osc(clock, 7f) * 0.05f; p.longR = 3.4f; p.armL = 0.42f; p.reachL = -0.7f
+                p.legL = -0.22f + osc(clock, 9f) * 0.10f; p.legR = -0.30f - osc(clock, 9f) * 0.10f; p.look = -0.10f; p.nod = -0.14f; p.gazeY = 1f; p.earL = -0.55f; p.earR = -0.55f; p.wag = osc(clock, 6f) * 0.25f; p.tailUp = -0.5f
+                m.eyes = Eyes.HAPPY; m.mouth = Mouth.GRIN; m.brows = Brows.UP; m.blush = 1f
+            }
+            Clip.SKYDIVE -> { // On its belly in the air, like a star, and everything flutters.
+                val f = osc(clock, 8.5f); val s = osc(clock, 0.55f)
+                p.armL = 1.86f + f * 0.10f + s * 0.10f; p.armR = 1.86f - f * 0.10f - s * 0.10f; p.longL = 3.4f; p.longR = 3.4f; p.reachL = 0.10f; p.reachR = 0.10f
+                p.outL = 1.12f + f * 0.08f; p.outR = 1.12f - f * 0.08f; p.stepL = 3.6f; p.stepR = 3.6f; p.nod = -0.10f
+                p.tilt = -s * 0.12f; p.stretch = -0.03f + f * 0.016f; p.earL = 0.75f + f * 0.16f; p.earR = 0.75f - f * 0.16f; p.tailUp = 0.7f; p.wag = f * 0.35f; p.gazeX = s * 1.4f; p.gazeY = -1f
+                m.eyes = if (drift(clock * 0.9f, 4) > 0.62f) Eyes.WIDE else Eyes.HAPPY; m.mouth = if (m.eyes == Eyes.WIDE) Mouth.BIG_O else Mouth.GRIN; m.brows = Brows.UP; m.blush = 1f
+                if (every(0.05f)) puff(Puff.WIND, Where.BODY, dx = dice.range(-34f, 34f), dy = dice.range(4f, 34f))
+            }
+            Clip.HOVER -> {
+                val b = osc(clock, 0.9f); p.lift = 1.6f + b * 1.5f; p.turn = 0.30f; p.stretch = 0.03f - b * 0.015f; p.armL = 0.95f + b * 0.12f; p.armR = 0.95f - b * 0.12f; p.legL = 0.10f + osc(clock, 0.9f, 0.2f) * 0.18f; p.legR = -0.12f + osc(clock, 0.9f, 0.55f) * 0.18f
+                p.tilt = osc(clock, 0.45f) * 0.07f; p.wag = osc(clock, 1.2f) * 0.3f; p.look = (drift(clock * 0.8f, 6) - 0.5f) * 0.6f; p.gazeX = p.look * 3f; m.mouth = Mouth.SMILE; m.brows = Brows.UP
+            }
+            Clip.POKE -> { // Boop.
+                val on = key(t, 0f, 0.55f, 0.05f, 1f, 0.16f, 1f, 0.34f, 0f); p.armR = on * 1.60f; p.longR = on * 5.4f; p.turn = 0.30f + on * 0.32f; p.lean = on * 0.13f; p.look = 0.12f; p.gazeX = 2f; p.armL = 0.5f; p.reachL = -0.5f; p.legL = -0.2f * on; p.stretch = key(t, 0f, 0.08f, 0.06f, -0.13f, 0.2f, 0.06f, 0.36f, 0f)
+                m.eyes = if (t < 0.17f) Eyes.SQUINT else Eyes.HAPPY; m.mouth = if (t < 0.17f) Mouth.SMALL_O else Mouth.GRIN; m.brows = Brows.UP; m.blush = 1f
             }
             Clip.SIGNATURE -> signature(this)
         }

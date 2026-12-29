@@ -196,6 +196,8 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
     val headTop = FloatArray(2); val headMid = FloatArray(2)
     /** Has had a hard knock: wears a plaster until it is forgotten. */
     var sore = false
+    /** What it carries in Skydive Mode, instead of anything else on its back. */
+    val rocket = Rocket()
 
     init { recolour() }
 
@@ -214,6 +216,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         rgb[GEAR2] = partner(gear)
         rgb[HAT] = model.shade(look, Spot.HAT); rgb[HAT2] = partner(rgb[HAT]); rgb[SPECS] = model.shade(look, Spot.GLASSES)
         rgb[NECK] = model.shade(look, Spot.NECK); rgb[NECK2] = partner(rgb[NECK]); rgb[BACK] = model.shade(look, Spot.BACK); rgb[BACK2] = partner(rgb[BACK])
+        rgb[FIRE] = 0xFF8A3C; rgb[GLOW] = 0xFFE07A
         for (i in 0 until SLOTS) {
             Hue.ramp(rgb[i]).copyInto(ramps[i])
             inks[i] = Hue.ink(rgb[i])
@@ -297,7 +300,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
     ) {
         pose(p); wet = (time * 7f).toInt() and 1 == 0
         for (part in model.parts) {
-            if (!look.wears(part.worn)) continue
+            if (!look.wears(part.worn) || part.worn == Worn.BACK && rocket.strapped) continue
             // Longer arms scale along their length only.
             val tuck = if (look.hat.snug) part.tuck else if (look.hat.covers) part.tuck * 0.22f else 0f
             work.set(bone(part.bone)).move(part.x, part.y - tuck, part.z - tuck * 0.45f)
@@ -309,8 +312,9 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
             c.solid(part.shape, work, part.colour, part.team, part.line, part.fur, part.paint, part.gloss, part.shade, part.bias, part.calm)
         }
         Wardrobe.solids(c, this, look, p, time)
+        rocket.draw(c, this, time)
         face(c, p, mood)
-        for (d in model.decals) if (look.wears(d.worn)) decal(c, d)
+        for (d in model.decals) if (look.wears(d.worn) && !(d.worn == Worn.BACK && rocket.strapped)) decal(c, d)
         if (sore) plaster(c)
         Wardrobe.stamps(c, this, look, p, time)
         if (prop != Prop.NONE) Props.draw(c, this, p, prop, propArg, time)
@@ -539,7 +543,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
     }
 
     companion object {
-        const val SLOTS = 35
+        const val SLOTS = 37
         // Shared slot numbers. 0..11 are free for each doll.
         const val HAIR = 12; const val NOSE = 13; const val LENS = 14
         const val GEAR = 15; const val GEAR2 = 16; const val METAL = 17; const val DARK = 18; const val LEAF = 19
@@ -548,6 +552,8 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         const val P_PINK = 24; const val P_GREY = 25; const val P_GOLD = 26; const val P_GLASS = 27
         // Each thing worn has a colour of its own, and a second one that goes with it.
         const val HAT = 28; const val HAT2 = 29; const val SPECS = 30; const val NECK = 31; const val NECK2 = 32; const val BACK = 33; const val BACK2 = 34
+        /** The flame of the rocket. */
+        const val FIRE = 35; const val GLOW = 36
         fun partner(c: Int) = if (Hue.lightness(c) > 0.90f) 0xF2747A else 0xFFF6E4
         private val PROP_RGB = intArrayOf(0xE8574A, 0x3FA7C4, 0xC58A54, 0xFFF7E6, 0xF99BB4, 0xB9C3C6, 0xF5BE4B, 0xBFE8EC)
 

@@ -1,0 +1,151 @@
+package io.github.aamir21007.dolls.stage
+
+import android.content.Context
+import android.os.Handler
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.Vad
+import com.k2fsa.sherpa.onnx.VadModelConfig
+import dolls.voice.Breaths
+import dolls.voice.Script
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+/**
+ * Writes down what is said, all by itself and on this phone alone. It begins with the very first word, because the
+ * sound of the last half minute is still there; it can tell a voice from a fan; and it knows within a moment that
+ * somebody has stopped speaking. It understands English.
+ */
+class Scribe(private val context: Context, private val mic: Mic) {
+    /** Told on the main thread. Moments are those of [SystemClock.elapsedRealtime]. */
+    interface Reader {
+        /** A voice was there until then. */
+        fun voice(until: Long)
+        /** What is being said right now, as far as it goes. */
+        fun draft(text: String)
+        /** What was said from one pause to the next, for good. [from] and [to] say where it is in the sound. */
+        fun line(text: String, from: Long, to: Long)
+    }
+
+    private val main = Handler(context.mainLooper)
+    private val canary = Canary("scribe"); @Volatile private var broken = !canary.fit
+    // The library ends the whole app if one of its files is missing, so that is looked at first.
+    private val here by lazy { PARTS.all { f -> runCatching { context.assets.open("$HOME/$f").close() }.isSuccess } }
+    /** Whether it can do its work on this phone. */
+    val fit get() = !broken && here
+    /** Words that are likely right now, see [Script.hints]. */
+    @Volatile var hints = ""
+
+    private class Round(val from: Long, val reader: Reader) {
+        val ready = ConcurrentLinkedQueue<Breaths.Stretch>()
+        @Volatile var speaking = false; @Volatile var start = 0L; @Volatile var at = from; @Volatile var last = -1L
+        /** Pieces that are being written down, or whose words are still on their way to the reader. */
+        val under = AtomicInteger()
+    }
+    @Volatile private var round: Round? = null; @Volatile private var over = false; @Volatile private var wanted = false
+    private val lock = Object(); private var busy = false
+    private fun nudge() = synchronized(lock) { lock.notifyAll() }
+
+    /** Writes down everything from sample [from] on, until [stop]. */
+    fun start(from: Long, reader: Reader) { round = Round(from, reader); work() }
+    fun stop() { round = null }
+    /** Gets everything ready, so that the first words come quickly. */
+    fun warm() { wanted = true; work() }
+    fun close() { over = true; round = null; nudge() }
+    private fun work() { if (!busy) { busy = true; Thread(::listen, "breaths").apply { isDaemon = true; start() }; Thread(::write, "scribe").apply { isDaemon = true; start() } }; nudge() }
+
+    /** Nobody is speaking any more, and all of it has been written down. */
+    val settled: Boolean get() { val r = round ?: return true; return !r.speaking && r.ready.isEmpty() && r.under.get() == 0 && mic.now - r.at < Mic.RATE / 3 }
+
+    // ---- Is that a voice? ----------------------------------------------------------------------------
+
+    private fun listen() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+        val b = FloatArray(Breaths.STEP); var ears: Vad? = null; var r: Round? = null; var w = Breaths(0); var peak = 0f; var told = 0L; var still = 0
+        try {
+            while (!over) {
+                val now = round
+                if (now == null) { r = null; synchronized(lock) { if (round == null && !over) lock.wait(30_000) }; continue }
+                if (now !== r) { r = now; w = Breaths(maxOf(now.from, mic.oldest)); peak = 0f; told = 0; still = 0; ears?.reset() }
+                val v = ears ?: canary.careful { Vad(context.assets, VadModelConfig(SileroVadModelConfig("$HOME/voice.onnx", 0.5f, 0.25f, 0.25f, Breaths.STEP, 20f), sampleRate = Mic.RATE, numThreads = 1)) }.also { ears = it }
+                if (!mic.wait(w.at + b.size, 250)) continue
+                // Fell behind by half a minute? Then the rest of it is history.
+                if (!mic.copy(w.at, b)) { w.skip(maxOf(w.at + b.size, mic.oldest)); continue }
+                // Somebody at the other end of the room is only a whisper by the time it gets here.
+                var s = 0f; for (x in b) s += x * x; val loud = sqrt(s / b.size); peak = maxOf(loud, peak * 0.997f); val g = (0.12f / maxOf(peak, 1e-5f)).coerceIn(0.8f, 24f)
+                // An empty room costs next to no battery.
+                still = if (loud > 0.0006f) 0 else still + 1
+                val p = if (still > 30 && !w.speaking) 0f else { for (i in b.indices) b[i] = (b[i] * g).coerceIn(-1f, 1f); v.compute(b) }
+                val done = w.step(p); r.speaking = w.speaking; r.start = w.start; r.last = w.last; r.at = w.at
+                if (done != null) { r.ready += done; nudge() } else if (w.speaking && r.under.get() == 0) nudge()
+                if (w.last > 0 && (w.last - told > Mic.RATE / 12 || done != null)) { told = w.last; val u = mic.time(w.last); val x = r; main.post { if (round === x) x.reader.voice(u) } }
+            }
+        } catch (t: Throwable) { Log.w("dolls", "no ear for voices", t); broken = true }
+        runCatching { ears?.release() }
+    }
+
+    // ---- Writing it down -----------------------------------------------------------------------------
+
+    private var own: OfflineRecognizer? = null; private var tried = false
+    private fun writer(): OfflineRecognizer = own ?: run {
+        val t = SystemClock.elapsedRealtime(); val n = if (Runtime.getRuntime().availableProcessors() >= 6) 2 else 1
+        canary.careful { OfflineRecognizer(context.assets, OfflineRecognizerConfig(featConfig = FeatureConfig(Mic.RATE, 80), modelConfig = OfflineModelConfig(transducer = OfflineTransducerModelConfig("$HOME/encoder.onnx", "$HOME/decoder.onnx", "$HOME/joiner.onnx"), tokens = "$HOME/tokens.txt", numThreads = n, modelType = "transducer", modelingUnit = "bpe", bpeVocab = "$HOME/bpe.vocab"), decodingMethod = "modified_beam_search", maxActivePaths = PATHS, hotwordsScore = PUSH)) }
+            .also { own = it; Log.i("dolls", "scribe: ready after ${SystemClock.elapsedRealtime() - t} ms") }
+    }
+
+    private fun write() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY); var used = SystemClock.elapsedRealtime(); var drafted = 0L; var pace = 0L
+        try {
+            while (!over) {
+                val r = round
+                if (wanted) { wanted = false; writer(); used = SystemClock.elapsedRealtime(); continue }
+                if (r == null) {
+                    // It takes up a good deal of memory. When nobody has said anything for a while, it goes.
+                    if (own != null && SystemClock.elapsedRealtime() - used > REST) { own?.release(); own = null }
+                    synchronized(lock) { if (round == null && !over && !wanted) lock.wait(if (own != null) 30_000 else 600_000) }; continue
+                }
+                val piece = r.ready.peek()
+                if (piece != null) {
+                    r.under.incrementAndGet(); r.ready.poll(); val text = read(piece.from, piece.to); used = SystemClock.elapsedRealtime()
+                    main.post { if (round === r) r.reader.line(text, piece.from, piece.to); r.under.decrementAndGet() }; continue
+                }
+                // The words so far, again and again. Not in a pause: then the real thing is about to come.
+                val from = r.start; val to = r.at
+                if (r.speaking && to - from > Mic.RATE / 2 && to - maxOf(from, drafted) > maxOf(Mic.RATE * 3 / 10L, pace) && to - r.last < Breaths.STEP * 4) {
+                    val t = SystemClock.elapsedRealtime(); val text = read(from, to); drafted = to; used = SystemClock.elapsedRealtime(); pace = (used - t) * Mic.RATE / 1000 * 5 / 4
+                    if (text.isNotEmpty()) main.post { if (round === r && r.start == from && r.ready.isEmpty() && r.speaking) r.reader.draft(text) }; continue
+                }
+                if (drafted > to) drafted = 0
+                synchronized(lock) { if (r.ready.isEmpty() && !over && round === r) lock.wait(if (r.speaking) 50 else 1000) }
+            }
+        } catch (t: Throwable) { Log.w("dolls", "no scribe", t); broken = true }
+        runCatching { own?.release() }; own = null
+    }
+
+    private fun read(from: Long, to: Long): String {
+        val a = FloatArray((to - from).toInt().coerceAtLeast(0)); if (a.size < Mic.RATE / 5 || !mic.copy(from, a)) return ""
+        // Quiet voices are lifted, loud ones left alone. A click does not count as loud.
+        val top = FloatArray(a.size / 160 + 1); for (i in a.indices) top[i / 160] = maxOf(top[i / 160], abs(a[i])); top.sort(); val g = (0.5f / maxOf(top[top.size * 97 / 100], 1e-4f)).coerceIn(1f, 50f); if (g > 1.05f) for (i in a.indices) a[i] = (a[i] * g).coerceIn(-1f, 1f)
+        val w = writer(); val t = SystemClock.elapsedRealtime(); val s = hints.let { if (it.isEmpty()) w.createStream() else w.createStream(it) }
+        try {
+            s.acceptWaveform(a, Mic.RATE); if (tried) w.decode(s) else { canary.careful { w.decode(s) }; tried = true }
+            return Script.tidy(w.getResult(s).text).also { Log.d("dolls", "scribe: ${a.size * 10 / Mic.RATE / 10f} s of sound in ${SystemClock.elapsedRealtime() - t} ms") }
+        } finally { s.release() }
+    }
+
+    private companion object {
+        const val HOME = "speech/scribe"; const val REST = 300_000L
+        /** How many ways of hearing a sentence are followed at once, and how much the hints weigh. */
+        const val PATHS = 5; const val PUSH = 2f
+        val PARTS = listOf("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "bpe.vocab", "voice.onnx")
+    }
+}

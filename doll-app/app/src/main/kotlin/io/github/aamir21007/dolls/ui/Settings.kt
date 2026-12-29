@@ -30,6 +30,7 @@ fun Settings() {
             Txt("Tap to bring somebody out or send them home. Up to five at once.", Type.NOTE, t.soft, Modifier.padding(top = 12.dp))
             Row(Modifier.fillMaxWidth().fadeSides(12.dp).horizontalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp)) { for (d in store.dolls) Who(d.name, d.out, { Portrait(d.model, d.look, 58.dp) }) { if (d.out || store.out.size < 5) { d.out = !d.out; o.mumble(d.id, if (d.out) Sound.YES else Sound.AWW) } } }
         }
+        if (o.canPress) Skydive()
         Section("Day & Night") {
             Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(10.dp)) { Choice(Mode.values().toList(), store.mode, { it.label }, icon = { when (it) { Mode.AUTO -> "clock"; Mode.DAY -> "sun"; Mode.NIGHT -> "moon" } }) { store.mode = it }; Txt("Auto turns in with the sun, or whenever your phone goes dark.", Type.NOTE, t.soft) }
         }
@@ -55,10 +56,10 @@ fun Settings() {
             Switch("Chat with earphones in", if (store.pals) "They talk like a friend, and you can answer without saying “hey” again" else "Off: they only speak up when something is unclear", "chat", rose, store.pals) { store.pals = it }; Rule()
             Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt("Speaking voice", Type.BODY); Knob("Listen", icon = "sound", small = true) { o.sample() } }; Box(Modifier.fadeSides(12.dp).horizontalScroll(rememberScrollState())) { Choice((-1..7).toList(), store.speaker, { if (it < 0) "Their own" else "${it + 1}" }, Modifier.width(520.dp)) { store.speaker = it; o.sample() } }; Txt("For questions, and for chats through earphones. Everything else stays mumbled. It lives on your phone and needs no internet.", Type.NOTE, t.soft) }
         }
-        Section("Listening", "Your phone’s own speech service turns what you say into text. What it means is worked out right here on the phone.") {
+        Section("Listening", "English is written down by the app itself, right here on the phone. Your phone’s own speech service listens along, for Hindi and as a second opinion. What it all means is worked out on the phone.") {
             Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Txt("You speak", Type.BODY); Choice(Tongue.values().toList(), store.tongue, { it.label }) { store.tongue = it }; Txt("They always answer in English.", Type.NOTE, t.soft) }; Rule()
             Switch("Tap to talk", if (store.tapListens) "A tap listens, holding gets a chat" else "Now: a tap gets a chat, holding listens", "mic", t.persimmon, store.tapListens) { store.tapListens = it }; Rule()
-            Line("Without internet", when (o.ears) { Ears.READY -> "English is on this phone, so they understand you offline too"; Ears.MISSING -> "Your phone still has to fetch its English for that"; Ears.COMING -> "The English language pack is on its way"; Ears.NONE -> "This phone can’t turn speech into text. Typing always works"; Ears.UNSURE -> "Works once English is downloaded in your phone’s own speech settings. Typing always works" }, "globe", clay) { if (o.ears == Ears.READY) Glyph("check", 22.dp, t.moss) else if (o.ears == Ears.MISSING) Knob("Fetch it", style = Look2.FILLED, small = true) { o.fetchEars() } }; Rule()
+            Line("Without internet", if (store.tongue == Tongue.ENGLISH) "They still understand your English" else when (o.ears) { Ears.READY -> "They still understand your English and your Hindi"; Ears.MISSING -> "They still understand your English. Your phone has to fetch its Hindi first"; Ears.COMING -> "English works. The Hindi language pack is on its way"; Ears.NONE -> "English works. This phone has no speech service for Hindi"; Ears.UNSURE -> "English works. Hindi does once it is downloaded in your phone’s own speech settings" }, "globe", clay) { if (o.ears == Ears.READY || store.tongue == Tongue.ENGLISH) Glyph("check", 22.dp, t.moss) else if (o.ears == Ears.MISSING) Knob("Fetch it", style = Look2.FILLED, small = true) { o.fetchEars() } }; Rule()
             Switch("Only on this phone", "Never send what you say to an online speech service", "shield", olive, store.onPhone) { store.onPhone = it }
         }
         Section("Calls and messages") {
@@ -91,6 +92,28 @@ private fun Who(name: String, on: Boolean, face: @Composable () -> Unit, go: () 
     Column(Modifier.press(name, give = 0.9f, onTap = go).width(64.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Box(Modifier.size(60.dp).then(if (on) Modifier.filled(t.moss, 20.dp) else Modifier.card(20.dp)), Alignment.BottomCenter) { Box(Modifier.graphicsLayer { clip = true; shape = Smooth(18.dp); alpha = if (on) 1f else 0.62f }) { face() } }
         Txt(name, Type.TINY, if (on) t.ink else t.soft, lines = 1)
+    }
+}
+
+/** Switches Skydive Mode, and asks for the first thing it still lacks. */
+fun rockets(on: Boolean, store: io.github.aamir21007.dolls.core.Store, o: Outside, way: Way) {
+    store.skydive = on; if (!on) return; val a = o.access
+    if (!store.on || !a.overlay) o.send(true); if (!a.overlay) return
+    if (!a.hands) way.sheet = { HandsTalk { way.sheet = null } }; if (!a.mic) o.ask(Need.MIC)
+}
+
+/** Rockets on: always listening, always looking, and straight to the button. */
+@Composable
+private fun Skydive() {
+    val store = LocalStore.current; val o = LocalOutside.current; val t = LocalTones.current; val way = LocalWay.current; val a = o.access; val on = store.skydive
+    Section(null, if (on) "While this is on, the microphone stays open and they follow what is on your screen, so that they can act at once. " + (if (store.onPhone) "What you say is understood right here on the phone. " else "English is understood right here on the phone. " + if (store.tongue == Tongue.ENGLISH) "" else "What makes no sense in English goes to your phone’s own speech service, in case it was Hindi, and that one may use the internet. ") + "Nothing is recorded. You can end it here, on the little flight bar, or by saying so." else null) {
+        Switch("Skydive Mode", if (on) "Just talk, no “hey” needed. A second of quiet, and off they fly" else "They put on rockets, listen all the time, and fly straight to whatever you want pressed", "rocket", t.persimmon, on) { rockets(it, store, o, way) }
+        if (on) {
+            @Composable fun lacks(need: Need, title: String, note: String, icon: String) { Rule(); Line(title, note, icon, clay) { Knob("Allow", style = Look2.FILLED, small = true) { if (need == Need.HANDS) way.sheet = { HandsTalk { way.sheet = null } } else o.ask(need) } } }
+            if (!a.hands) lacks(Need.HANDS, "Hands are missing", "Without them there is nothing to fly to", "hand")
+            if (!a.mic) lacks(Need.MIC, "Ears are missing", "Without the microphone you can only write", "mic")
+            Rule(); Switch("Suggest an app", "“Shall we fly to YouTube?” Say yes, and off they go. They go by which apps you open, and that stays on this phone", "chat", rose, store.ideas) { store.change { ideas = it; if (!it) uses = "" } }
+        }
     }
 }
 
@@ -167,7 +190,7 @@ fun HandsTalk(then: () -> Unit) {
     Column(Modifier.fillMaxWidth().scrolls(560.dp), Arrangement.spacedBy(12.dp)) {
         Txt("Giving them hands", Type.TITLE)
         Txt("With Android’s accessibility switch a doll can look at the screen, find the button you mean and press it: Send, Play, number 7.", Type.BODY, t.soft)
-        for ((g, s) in listOf("check" to "They look only when you ask for something, and to stay clear of the keyboard.", "check" to "Nothing on your screen is saved or sent anywhere.", "check" to "Everything except pressing buttons works without it.")) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Glyph(g, 19.dp, t.moss, modifier = Modifier.padding(top = 2.dp)); Txt(s, Type.BODY, modifier = Modifier.weight(1f)) }
+        for ((g, s) in listOf("check" to "They look only when you ask for something, and to stay clear of the keyboard. In Skydive Mode they look all the time.", "check" to "Nothing on your screen is saved or sent anywhere.", "check" to "Everything except pressing buttons works without it.")) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Glyph(g, 19.dp, t.moss, modifier = Modifier.padding(top = 2.dp)); Txt(s, Type.BODY, modifier = Modifier.weight(1f)) }
         Knob("Open the switch", Modifier.fillMaxWidth(), "hand", Look2.FILLED) { stuck = true; o.ask(Need.HANDS); }
         Txt("In the list, look under “Installed apps” or “Downloaded apps”.", Type.NOTE, t.soft)
         GreyedOut(stuck)
@@ -198,7 +221,7 @@ private fun Licence() {
         Txt("Made with", Type.TITLE)
         Txt("Onest: Copyright 2021 The Onest Project Authors (github.com/googlefonts/onest).", Type.NOTE, t.soft); Txt("Jersey 10: Copyright 2023 The Soft Type Project Authors (github.com/scfried/soft-type-jersey).", Type.NOTE, t.soft)
         Txt("Both are licensed under the SIL Open Font License, version 1.1, which is available with a FAQ at openfontlicense.org. They are included unchanged.", Type.NOTE, t.soft)
-        Txt("Listening for names and speaking happen on this phone with sherpa-onnx and its models (github.com/k2-fsa/sherpa-onnx) and the KittenTTS voices (github.com/KittenML/KittenTTS), both under the Apache License 2.0, and with ONNX Runtime by Microsoft under the MIT License.", Type.NOTE, t.soft)
+        Txt("Listening, writing down what you say, and speaking happen on this phone with sherpa-onnx and its models, among them the English one from icefall that was trained on GigaSpeech (github.com/k2-fsa/sherpa-onnx, github.com/k2-fsa/icefall), and the KittenTTS voices (github.com/KittenML/KittenTTS), all under the Apache License 2.0, with Silero VAD (Copyright 2020-present Silero Team, github.com/snakers4/silero-vad) and with ONNX Runtime by Microsoft, both under the MIT License.", Type.NOTE, t.soft)
         Txt("The app is built with Kotlin and Jetpack Compose, both under the Apache License 2.0. The dolls, their sounds, their lines and the meadow were made for this app.", Type.NOTE, t.soft)
     }
 }

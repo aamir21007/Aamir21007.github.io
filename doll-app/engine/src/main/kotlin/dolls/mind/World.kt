@@ -43,7 +43,7 @@ class Senses(
 
 /** Mumbles and little noises. */
 enum class Sound {
-    CHAT, HUH, YES, NO, HMM, GIGGLE, WHEE, OOF, YAWN, SNORE, HUM, SNEEZE, GASP, MUNCH, TADA, GRUMBLE, AWW, OUCH, SOB, SNIFF, POP, BELL, LISTEN, DING, NOPE, SENT;
+    CHAT, HUH, YES, NO, HMM, GIGGLE, WHEE, OOF, YAWN, SNORE, HUM, SNEEZE, GASP, MUNCH, TADA, GRUMBLE, AWW, OUCH, SOB, SNIFF, POP, BELL, LISTEN, DING, NOPE, SENT, WHOOSH, BUCKLE;
     /** Comes out of the mouth, so the mouth moves along. */
     val moves get() = this < POP
 }
@@ -63,6 +63,8 @@ interface Stage {
     fun haptic(doll: Critter, strength: Float) {}
     /** Has been knocked about once too often. Somebody else has to take its place for a while; it is about to storm off. */
     fun fedUp(doll: Critter) {}
+    /** Its rocket is burning, and the smoke comes out at ([x], [y]) of its picture. */
+    fun trail(doll: Critter, x: Float, y: Float) {}
 
     object Empty : Stage
 }

@@ -1,0 +1,4 @@
+# Not part of the website. Cloudflare refuses files above 25 MiB, and the finished app is larger than that.
+/doll-app
+/.github
+/wrangler.jsonc

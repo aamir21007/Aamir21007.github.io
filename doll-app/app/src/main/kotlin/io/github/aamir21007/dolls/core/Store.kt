@@ -141,6 +141,19 @@ class Store(private val disk: Disk) {
     var pipes by kept(0)
     /** What the person speaks. The dolls answer in English either way. */
     var tongue by kept(Tongue.BOTH)
+    /** The language that was understood last, if there are two: the next sentence is most likely in the same one. */
+    var lately by kept("")
+
+    // Skydive Mode
+    /** The dolls wear a rocket, listen all the time, follow the screen and fly to whatever they press. */
+    var skydive by kept(false)
+    /** They come up with an app to open next. */
+    var ideas by kept(true)
+    /** Where the little bar for it is, as parts of the screen. Below zero: where it has always been. */
+    var barX by kept(-1f)
+    var barY by kept(-1f)
+    /** Which apps were used at which hour, for a good suggestion, see [dolls.brain.Hunch]. */
+    var uses by kept("")
     /** Messages go out as a WhatsApp message instead of a text, unless one of them is asked for. */
     var chats by kept(false)
     /** The app films are watched in, once that has been asked. */
@@ -211,7 +224,7 @@ class Store(private val disk: Disk) {
         put("on", on); put("silent", silent); put("mode", mode.name); put("welcomed", welcomed); put("volume", volume.toDouble()); put("polite", polite); put("buzz", buzz); put("pixelType", pixelType)
         put("size", size); put("roam", roam.name); put("climbs", climbs); put("physics", physics); put("napAfter", napAfter.toDouble()); put("thinksAloud", thinksAloud); put("hideSideways", hideSideways); put("hideFull", hideFull); put("boot", boot)
         put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("answers", answers); put("afar", afar); put("pals", pals); put("toldPhones", toldPhones); put("you", you); put("speaker", speaker); put("pipes", pipes); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("lesson", lesson); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("pause", pause)
-        put("looksUp", looksUp); put("tongue", tongue.name); put("chats", chats); put("cinema", cinema); put("player", player); put("town", town)
+        put("looksUp", looksUp); put("tongue", tongue.name); put("lately", lately); put("skydive", skydive); put("ideas", ideas); put("barX", barX.toDouble()); put("barY", barY.toDouble()); put("uses", uses); put("chats", chats); put("cinema", cinema); put("player", player); put("town", town)
         put("shifts", JSONArray().also { a -> shifts.forEach { a.put(JSONObject().put("away", it.away).put("cover", it.cover).put("until", it.until)) } })
         put("recipes", JSONArray().also { a -> recipes.forEach { a.put(JSONObject().put("name", it.name).put("says", JSONArray(it.says)).put("steps", JSONArray(it.steps)).put("on", it.on)) } })
         put("list", JSONArray(list)); put("notes", JSONArray(notes))
@@ -225,7 +238,7 @@ class Store(private val disk: Disk) {
         on = j.optBoolean("on", on); silent = j.optBoolean("silent", silent); mode = one<Mode>(j, "mode") ?: mode; welcomed = j.optBoolean("welcomed", welcomed); volume = j.optDouble("volume", 0.75).toFloat(); polite = j.optBoolean("polite", polite); buzz = j.optBoolean("buzz", buzz); pixelType = j.optBoolean("pixelType", pixelType)
         size = j.optInt("size", size); roam = one<Roam>(j, "roam") ?: roam; climbs = j.optBoolean("climbs", climbs); physics = j.optBoolean("physics", physics); napAfter = j.optDouble("napAfter", 75.0).toFloat(); thinksAloud = j.optBoolean("thinksAloud", thinksAloud); hideSideways = j.optBoolean("hideSideways", hideSideways); hideFull = j.optBoolean("hideFull", hideFull); boot = j.optBoolean("boot", boot)
         facts = j.optBoolean("facts", facts); jokes = j.optBoolean("jokes", jokes); thoughts = j.optBoolean("thoughts", thoughts); ownLines = texts(j, "ownLines"); tapListens = j.optBoolean("tapListens", tapListens); answers = j.optInt("answers", answers); afar = j.optBoolean("afar", afar); pals = j.optBoolean("pals", pals); toldPhones = j.optBoolean("toldPhones", toldPhones); you = j.optString("you", you); speaker = j.optInt("speaker", speaker); pipes = j.optInt("pipes", pipes); onPhone = j.optBoolean("onPhone", onPhone); pause = j.optBoolean("pause", pause)
-        looksUp = j.optBoolean("looksUp", looksUp); tongue = one<Tongue>(j, "tongue") ?: tongue; chats = j.optBoolean("chats", chats); cinema = j.optString("cinema", cinema); player = j.optString("player", player); town = j.optString("town", town)
+        looksUp = j.optBoolean("looksUp", looksUp); tongue = one<Tongue>(j, "tongue") ?: tongue; lately = j.optString("lately", lately); skydive = j.optBoolean("skydive", skydive); ideas = j.optBoolean("ideas", ideas); barX = j.optDouble("barX", -1.0).toFloat(); barY = j.optDouble("barY", -1.0).toFloat(); uses = j.optString("uses", uses); chats = j.optBoolean("chats", chats); cinema = j.optString("cinema", cinema); player = j.optString("player", player); town = j.optString("town", town)
         shifts = j.optJSONArray("shifts")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Shift(it.optString("away"), it.optString("cover"), it.optLong("until")) }.filter { s -> dolls.any { it.id == s.away } } } ?: emptyList()
         recipes = j.optJSONArray("recipes")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Recipe(it.optString("name"), texts(it, "says"), texts(it, "steps"), it.optBoolean("on", true)) } } ?: emptyList()
         list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); lesson = j.optInt("lesson", lesson); welcomeStep = j.optInt("welcomeStep", 0)
