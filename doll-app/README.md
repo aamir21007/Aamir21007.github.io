@@ -82,5 +82,5 @@ Raise `versionCode` in `app/build.gradle.kts` for every release.
 ## Third-party parts
 
 Fonts: Onest and Jersey 10, both under the SIL Open Font License. Answers come from Open-Meteo, ExchangeRate-API,
-Google News, the BBC, Wikipedia, Wiktionary, MyMemory and Gemini; the app names the source. Everything else, including
+Google News, the BBC, Wikipedia, Wiktionary, Wikidata, MyMemory and Gemini; the app names the source. Everything else, including
 all dolls, sounds, animations and texts, was made for this app.

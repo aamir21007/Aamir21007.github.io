@@ -142,7 +142,7 @@ class CoreTest {
     // ---- Finding things out without an account -------------------------------------------------------
 
     private val pages = HashMap<String, String>(); private val fetched = ArrayList<String>()
-    private fun finder(town: String = "", guess: String = "Karachi", land: String = "PK") = Finder({ u -> fetched += u; pages.entries.firstOrNull { it.key in u }?.value }, object : Finder.Here { override val town = town; override val guess = guess; override val land = land; override val now: LocalDateTime = LocalDateTime.of(2026, 12, 29, 10, 0) })
+    private fun finder(town: String = "", guess: String = "Karachi", land: String = "PK", zone: String = "UTC") = Finder({ u -> fetched += u; pages.entries.firstOrNull { it.key in u }?.value }, object : Finder.Here { override val town = town; override val guess = guess; override val land = land; override val now: LocalDateTime = LocalDateTime.of(2026, 12, 29, 10, 0); override val zone: java.time.ZoneId = java.time.ZoneId.of(zone) })
     private fun sky() { pages["geocoding-api"] = """{"results":[{"name":"Lahore","latitude":31.5,"longitude":74.3,"country_code":"PK","population":6310888},{"name":"Lahore","latitude":38.1,"longitude":-78.0,"country_code":"US","population":120}]}"""; pages["api.open-meteo.com/v1/forecast"] = """{"current":{"temperature_2m":14.6,"apparent_temperature":10.2,"weather_code":2,"is_day":1},"daily":{"time":["2026-12-29","2026-12-30","2026-12-31","2027-01-01","2027-01-02","2027-01-03","2027-01-04","2027-01-05"],"weather_code":[3,61,0,0,0,0,0,95],"temperature_2m_max":[19.4,16.2,18,18,18,18,18,18],"temperature_2m_min":[7.1,8.8,6,6,6,6,6,6],"precipitation_probability_max":[5,80,0,0,0,0,0,60],"sunrise":["2026-12-29T07:01","2026-12-30T07:01"],"sunset":["2026-12-29T17:09","2026-12-30T17:10"]}}""" }
 
     @Test fun `weather for here, there and later`() = runBlocking {
@@ -172,6 +172,56 @@ class CoreTest {
         assertEquals("https://en.wikipedia.org/wiki/Eiffel_Tower", f.find("tell me about the eiffel tower")!!.link)
         // Nothing in common, or nothing an encyclopedia could know: that is for a real search.
         assertNull(f.find("why do my socks vanish in the washing machine")); assertNull(f.find("best pizza near me")); assertNull(f.find("who won the match yesterday")); assertNull(f.find("how far is the eiffel tower"))
+    }
+
+    // How Wikidata answers: a list of entries, the statements of one of them, and the names of what those point to.
+    private fun entry(ask: String, vararg hits: Pair<String, String>) { pages["search=${Net.enc(ask)}&"] = JSONObject().put("search", JSONArray(hits.map { JSONObject().put("id", it.first).put("label", it.second) })).toString() }
+    private fun fact(id: String, prop: String, vararg s: JSONObject) { pages["entity=$id&property=$prop&"] = JSONObject().put("claims", JSONObject().put(prop, JSONArray(s.toList()))).toString() }
+    private fun says(value: Any, rank: String = "normal", asOf: String = "", ended: Boolean = false) = JSONObject().put("rank", rank).put("mainsnak", JSONObject().put("snaktype", "value").put("datavalue", JSONObject().put("value", value))).put("qualifiers", JSONObject().apply { if (asOf.isNotEmpty()) put("P585", JSONArray().put(JSONObject().put("datavalue", JSONObject().put("value", JSONObject().put("time", "+$asOf-00-00T00:00:00Z"))))); if (ended) put("P582", JSONArray()) })
+    private fun item(id: String) = JSONObject().put("entity-type", "item").put("id", id)
+    private fun much(n: String, unit: String = "1") = JSONObject().put("amount", "+$n").put("unit", if (unit == "1") "1" else "http://www.wikidata.org/entity/$unit")
+    private fun on(day: String, sharp: Int = 11) = JSONObject().put("time", "${if (day[0] == '-') "" else "+"}${day}T00:00:00Z").put("precision", sharp)
+    private fun called(vararg n: Pair<String, String>) { for (x in n) pages["ids=${x.first}&"] = """{"entities":{"${x.first}":{"labels":{"en":{"language":"en","value":"${x.second}"}}}}}""" }
+
+    @Test fun `facts with one short answer`() = runBlocking {
+        val f = finder(); entry("australia", "Q408" to "Australia"); fact("Q408", "P36", says(item("Q3114"))); called("Q3114" to "Canberra")
+        assertEquals("The capital of Australia is| *Canberra*.", f.find("What is the capital of Australia?")!!.say); assertEquals("The capital of Australia is| *Canberra*.", f.find("what's Australia's capital")!!.say); assertEquals("Wikidata", f.find("tell me the capital of australia")!!.source)
+        // The newest count, not the first one; and whoever holds the office now.
+        fact("Q408", "P1082", says(much("22000000"), asOf = "2011"), says(much("27204809"), asOf = "2024"), says(much("99"), "deprecated", "2026")); assertEquals("About *27.2 million* people| live in Australia (2024).", f.find("how many people live in Australia")!!.say)
+        entry("france", "Q142" to "France"); fact("Q142", "P35", says(item("Q1"), ended = true), says(item("Q2"), "preferred")); called("Q1" to "Somebody Before", "Q2" to "Somebody Now"); assertEquals("The head of state of France is| *Somebody Now*.", f.find("who is the president of France")!!.say)
+        // The entry that has an answer, not simply the first one.
+        entry("hamlet", "Q5084" to "hamlet", "Q41567" to "Hamlet"); fact("Q41567", "P50", says(item("Q692"))); called("Q692" to "William Shakespeare"); assertEquals("Hamlet was written by| *William Shakespeare*.", f.find("who wrote Hamlet")!!.say)
+        entry("eiffel tower", "Q243" to "Eiffel Tower"); fact("Q243", "P2048", says(much("330", "Q11573"), "preferred"), says(much("300", "Q11573"))); fact("Q243", "P571", says(on("1887-01-28"))); assertEquals("The Eiffel Tower is *330 metres* (1,083 ft) tall.", f.find("how tall is the Eiffel Tower")!!.say); assertEquals("The Eiffel Tower began| on *28 January 1887*.", f.find("when was the Eiffel Tower built")!!.say)
+        entry("mount everest", "Q513" to "Mount Everest"); fact("Q513", "P2044", says(much("8848.86", "Q11573"))); assertEquals("Mount Everest rises to *8,849 metres* (29,032 ft)| above the sea.", f.find("how high is Mount Everest")!!.say)
+        entry("cheetah", "Q23907" to "cheetah"); fact("Q23907", "P2052", says(much("98", "Q180154")), says(much("120", "Q180154"))); assertEquals("A cheetah reaches about *120 kilometres an hour*.", f.find("how fast is a cheetah")!!.say)
+    }
+
+    @Test fun `clocks and distances elsewhere`() = runBlocking {
+        fun town(name: String, lat: Double, lon: Double, zone: String) { pages["name=${Net.enc(name)}&"] = JSONObject().put("results", JSONArray().put(JSONObject().put("name", name.replaceFirstChar { it.uppercase() }).put("latitude", lat).put("longitude", lon).put("timezone", zone).put("population", 1000))).toString() }
+        town("tokyo", 35.69, 139.69, "Asia/Tokyo"); town("lima", -12.04, -77.03, "America/Lima"); town("lahore", 31.55, 74.34, "Asia/Karachi"); town("karachi", 24.86, 67.01, "Asia/Karachi"); town("Karachi", 24.86, 67.01, "Asia/Karachi"); town("kathmandu", 27.7, 85.3, "Asia/Kathmandu"); town("auckland", -36.85, 174.76, "Pacific/Auckland")
+        val f = finder(zone = "Asia/Karachi")
+        assertEquals("In Tokyo it is *14:00*,| 4 hours ahead of you.", f.find("What time is it in Tokyo?")!!.say); assertEquals("In Lima it is *00:00*,| 10 hours behind you.", f.find("what's the time in lima right now")!!.say); assertEquals("In Lahore it is *10:00*,| the same as here.", f.find("current time in Lahore")!!.say)
+        assertEquals("In Kathmandu it is *10:45*,| 45 minutes ahead of you.", f.find("time in kathmandu")!!.say); assertNull(f.live("what time is it in five minutes")); assertNull(f.live("remind me what time is good in the evening"))
+        assertEquals("Karachi is about *1,030 kilometres* (640 miles) from Lahore| in a straight line. The way there is longer.", f.find("how far is Karachi from Lahore")!!.say); assertTrue("from Lahore" in f.find("what's the distance between Karachi and Lahore")!!.say); assertTrue("Tokyo is about *6,930 kilometres*" in f.find("how far is Tokyo")!!.say); assertTrue("from Karachi" in f.find("how far away is tokyo from here")!!.say)
+        // A town called Moon is not what anybody means.
+        town("moon", 40.5, -80.2, "America/New_York"); town("earth", 34.2, -102.4, "America/Chicago"); entry("moon", "Q405" to "Moon"); fact("Q405", "P2583", says(much("384400", "Q828224"))); for (q in listOf("how far is the moon", "how far is the moon from the earth", "what's the distance from earth to the moon")) assertEquals("The Moon is about *384,400 kilometres* (238,855 miles)| away from the Earth.", f.find(q)!!.say, q)
+        pages.remove("search=moon&"); assertNull(f.find("how far is the moon"))
+    }
+
+    @Test fun `who won, who leads, and what is measured`() = runBlocking {
+        val f = finder(); entry("2022 world cup", "Q284163" to "2022 FIFA World Cup"); fact("Q284163", "P1346", says(item("Q79800"))); called("Q79800" to "Argentina national football team"); assertEquals("The 2022 FIFA World Cup was won by| *Argentina national football team*.", f.find("who won the 2022 world cup")!!.say)
+        entry("world war 2", "Q362" to "World War II"); fact("Q362", "P580", says(on("1939-09-01"))); fact("Q362", "P582", says(on("1945-09-02"))); assertEquals("World War II began| on *1 September 1939*.", f.find("when did world war 2 start")!!.say); assertEquals("World War II ended| on *2 September 1945*.", f.find("when did World War 2 end?")!!.say)
+        entry("water", "Q283" to "water"); fact("Q283", "P274", says("H₂O")); fact("Q283", "P2102", says(much("100", "Q25267"))); assertEquals("The formula of water is *H₂O*.", f.find("what is the chemical formula of water")!!.say); assertEquals("Water boils at *100 °C* (212 °F).", f.find("what's the boiling point of water")!!.say); assertNull(f.find("who won the match yesterday"))
+    }
+
+    @Test fun `birthdays, ages and long ago`() = runBlocking {
+        val f = finder(); entry("ada lovelace", "Q7259" to "Ada Lovelace"); fact("Q7259", "P569", says(on("1815-12-10"))); fact("Q7259", "P570", says(on("1852-11-27"))); entry("sam actor", "Q9" to "Sam Actor"); fact("Q9", "P569", says(on("1985-12-30")))
+        assertEquals("Ada Lovelace was born on *10 December 1815*| and died on *27 November 1852*.", f.find("how old is Ada Lovelace")!!.say); assertEquals("Ada Lovelace was born| on *10 December 1815*.", f.find("when was Ada Lovelace born")!!.say); assertEquals("Ada Lovelace died| on *27 November 1852*.", f.find("when did Ada Lovelace die")!!.say)
+        assertEquals("Sam Actor is *40*,| born on 30 December 1985.", f.find("how old is Sam Actor")!!.say)
+        entry("universe", "Q1" to "universe"); fact("Q1", "P580", says(on("-13798000000-00-00", 3))); assertEquals("The universe is about *13.8 billion years* old.", f.find("how old is the universe")!!.say)
+        entry("great wall of china", "Q12501" to "Great Wall of China"); fact("Q12501", "P571", says(on("-0700-00-00", 7))); assertEquals("The Great Wall of China began| in the *7th century BC*.", f.find("when was the Great Wall of China built")!!.say)
+        // Questions about oneself, or about nobody in particular, are not for an encyclopedia of facts.
+        fetched.clear(); assertNull(f.find("how old are they")); assertNull(f.find("how tall is my brother")); assertTrue(fetched.none { "wikidata" in it }); assertNull(f.find("what is the capital of nowhere at all"))
     }
 
     @Test fun `words and translations`() = runBlocking {

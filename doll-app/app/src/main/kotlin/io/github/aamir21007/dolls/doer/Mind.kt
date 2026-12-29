@@ -60,6 +60,7 @@ class Mind(private val c: Context, private val store: Store, private val brain: 
         override val guess get() = ZoneId.systemDefault().id.let { if ('/' !in it || it.startsWith("Etc")) "" else it.substringAfterLast('/').replace('_', ' ') }
         override val land get() = land()
         override val now: LocalDateTime get() = LocalDateTime.now()
+        override val h24 get() = android.text.format.DateFormat.is24HourFormat(c)
     })
     private fun land() = Phone.lands(c).firstOrNull() ?: Locale.getDefault().country
 

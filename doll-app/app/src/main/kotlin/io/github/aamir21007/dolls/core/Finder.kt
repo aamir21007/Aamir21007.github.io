@@ -1,13 +1,21 @@
 package io.github.aamir21007.dolls.core
 
+import dolls.brain.Times
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Something found out. [say] is written for a bubble, with [dolls.talk.Marks]; [lines] are for a sheet of paper. */
 class Found(val say: String, val source: String = "", val link: String = "", val title: String = "", val lines: List<String> = emptyList(), val links: List<String> = emptyList(), /** The town the weather is for, if it was only a guess. */ val guessed: String = "")
@@ -18,15 +26,15 @@ class Found(val say: String, val source: String = "", val link: String = "", val
  */
 class Finder(private val get: suspend (String) -> String?, private val here: Here) {
     /** What the phone knows about where it is. */
-    interface Here { /** Set by hand; empty if not. */ val town: String; /** Guessed from the clock, "Karachi". */ val guess: String; /** Two letters. */ val land: String; val now: LocalDateTime }
+    interface Here { /** Set by hand; empty if not. */ val town: String; /** Guessed from the clock, "Karachi". */ val guess: String; /** Two letters. */ val land: String; val now: LocalDateTime; val zone: ZoneId get() = ZoneId.systemDefault(); /** 17:30 or 5:30 PM. */ val h24: Boolean get() = true }
 
     private suspend fun json(url: String): JSONObject? = get(url)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
     /** An answer, or null when this is something for a real search. */
-    suspend fun find(question: String): Found? { val q = question.trim().trimEnd('?', '.', '!').replace('’', '\''); return live(q) ?: words(q) ?: wiki(q) }
+    suspend fun find(question: String): Found? { val q = question.trim().trimEnd('?', '.', '!').replace('’', '\''); return live(q) ?: words(q) ?: far(q, false) ?: fact(q) ?: far(q, true) ?: wiki(q) }
 
     /** Only what changes by the hour, where an encyclopedia or an AI could not know. */
-    suspend fun live(question: String): Found? { val q = " " + question.lowercase(Locale.ENGLISH).trim().trimEnd('?', '.', '!').replace('’', '\'') + " "; return money(q) ?: weather(q) ?: news(q) }
+    suspend fun live(question: String): Found? { val q = " " + question.lowercase(Locale.ENGLISH).trim().trimEnd('?', '.', '!').replace('’', '\'') + " "; return money(q) ?: clock(q) ?: weather(q) ?: news(q) }
 
     // ---- Weather -------------------------------------------------------------------------------------
 
@@ -44,7 +52,7 @@ class Finder(private val get: suspend (String) -> String?, private val here: Her
         fun deg(k: String, at: Int = i) = "${d.getJSONArray(k).optDouble(at).roundToInt()}°"
         val sky = sky(d.getJSONArray("weather_code").optInt(i)); val wet = d.optJSONArray("precipitation_probability_max")?.optInt(i, 0) ?: 0
         val whenever = when (i) { 0 -> if (" tonight " in q) "Tonight" else "Today"; 1 -> "Tomorrow"; else -> want.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() } }
-        if (sun) { val up = Regex("rise|dawn|sun ?up").containsMatchIn(q); val at = d.optJSONArray(if (up) "sunrise" else "sunset")?.optString(i).orEmpty().substringAfter('T'); return if (at.isEmpty()) null else Found("The sun ${if (up) "comes up" else "goes down"} at *$at*| ${if (i == 0) "today" else if (i == 1) "tomorrow" else "on $whenever"} in ${p.name}.", src, link, guessed = guessed) }
+        if (sun) { val up = Regex("rise|dawn|sun ?up").containsMatchIn(q); val at = d.optJSONArray(if (up) "sunrise" else "sunset")?.optString(i).orEmpty().substringAfter('T').let { s -> runCatching { Times.clock(LocalTime.parse(s), here.h24) }.getOrDefault(s) }; return if (at.isEmpty()) null else Found("The sun ${if (up) "comes up" else "goes down"} at *$at*| ${if (i == 0) "today" else if (i == 1) "tomorrow" else "on $whenever"} in ${p.name}.", src, link, guessed = guessed) }
         val rainy = wet >= 45 || sky.wet; val umbrella = Regex("rain|umbrella|wet|dry|raincoat").containsMatchIn(q)
         val odds = if (wet >= 20 && !sky.white) "| $wet% chance of rain." else ""
         return Found(when {
@@ -55,13 +63,33 @@ class Finder(private val get: suspend (String) -> String?, private val here: Her
         }, src, link, guessed = guessed)
     }
 
-    private class Spot(val name: String, val lat: Double, val lon: Double)
-    private suspend fun place(name: String): Spot? {
-        val a = json("https://geocoding-api.open-meteo.com/v1/search?name=${Net.enc(name)}&count=6&language=en&format=json")?.optJSONArray("results") ?: return if (',' in name || ' ' !in name) null else place(name.substringBeforeLast(' '))
+    private class Spot(val name: String, val lat: Double, val lon: Double, val zone: String)
+    /** [exact]: only if the whole name is known, and not a part of it. */
+    private suspend fun place(name: String, exact: Boolean = false): Spot? {
+        val a = json("https://geocoding-api.open-meteo.com/v1/search?name=${Net.enc(name)}&count=6&language=en&format=json")?.optJSONArray("results") ?: return if (exact || ',' in name || ' ' !in name) null else place(name.substringBeforeLast(' '))
         val all = (0 until a.length()).map { a.getJSONObject(it) }
         // Of several towns with one name, the big one, unless a smaller one is close to home.
         val o = all.maxByOrNull { it.optDouble("population", 0.0) * (if (it.optString("country_code") == here.land) 8 else 1) + (if (it === all[0]) 1 else 0) } ?: return null
-        return Spot(o.optString("name", neat(name)), o.optDouble("latitude"), o.optDouble("longitude"))
+        return Spot(o.optString("name", neat(name)), o.optDouble("latitude"), o.optDouble("longitude"), o.optString("timezone"))
+    }
+
+    /** What the clocks say somewhere else. */
+    private suspend fun clock(q: String): Found? {
+        val asked = CLOCK.matchEntire(q)?.groupValues?.get(1)?.trim()?.removePrefix("the ") ?: return null; val p = place(asked, true) ?: return null
+        val zone = runCatching { ZoneId.of(p.zone) }.getOrNull() ?: return null; val at = here.now.atZone(here.zone); val there = at.withZoneSameInstant(zone); val ahead = (there.offset.totalSeconds - at.offset.totalSeconds) / 60
+        val gap = abs(ahead).let { m -> listOfNotNull((m / 60).takeIf { it > 0 }?.let { if (it == 1) "1 hour" else "$it hours" }, (m % 60).takeIf { it > 0 }?.let { "$it minutes" }).joinToString(" and ") }
+        val day = if (there.toLocalDate() > at.toLocalDate()) " tomorrow" else if (there.toLocalDate() < at.toLocalDate()) " yesterday" else ""
+        return Found("In ${p.name} it is *${Times.clock(there.toLocalTime(), here.h24)}*$day,| ${if (ahead == 0) "the same as here" else "$gap ${if (ahead > 0) "ahead of" else "behind"} you"}.")
+    }
+
+    /** From one place to another in a straight line. [home]: only one place was named, so it is measured from here. */
+    private suspend fun far(question: String, home: Boolean): Found? {
+        val q = question.lowercase(Locale.ENGLISH).replace("what's ", "what is ").trim(); val m = (if (home) FAR else BETWEEN).firstNotNullOfOrNull { it.matchEntire(q) } ?: return null; if (m.groupValues.drop(1).any { SKY.matches(it.trim()) }) return null
+        val a = place(m.groupValues[1].trim().removePrefix("the "), true) ?: return null; val near = m.groupValues.getOrNull(2)?.trim()?.removePrefix("the ").orEmpty()
+        val b = place(if (near.isEmpty() || near in setOf("here", "me", "us", "my place", "my home", "home")) here.town.ifEmpty { here.guess }.ifEmpty { return null } else near, true) ?: return null
+        val dy = Math.toRadians(b.lat - a.lat); val dx = Math.toRadians(b.lon - a.lon); val h = sin(dy / 2).pow(2) + cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * sin(dx / 2).pow(2); val km = 12742 * asin(sqrt(h)); if (km < 1) return null
+        val step = if (km < 100) 1 else 10; fun round(v: Double) = figure(Math.rint(v / step) * step)
+        return Found("${a.name} is about *${round(km)} kilometres* (${round(km / 1.609344)} miles) from ${b.name}| in a straight line. The way there is longer.")
     }
 
     private fun day(q: String, today: LocalDate): LocalDate {
@@ -126,6 +154,82 @@ class Finder(private val get: suspend (String) -> String?, private val here: Her
         return null
     }
 
+    // ---- Facts with one short answer -----------------------------------------------------------------
+
+    /** What a statement says: another entry, a number with its unit, a date, or plain letters. */
+    private class Bit(val item: String, val number: Double, val unit: String, val year: Long, val day: LocalDate?, val sharp: Int, val letters: String, val asOf: String)
+
+    /** Capitals, inventors, heights, birthdays: Wikidata keeps those as single values, so nothing has to be guessed from a text. */
+    private suspend fun fact(question: String): Found? {
+        val q = question.lowercase(Locale.ENGLISH).replace(Regex("[?!.,\"“”]"), " ").replace("what's ", "what is ").replace("who's ", "who is ").replace("when's ", "when is ").replace(Regex("\\s+"), " ").trim().replace(Regex("^(?:(?:please|hey|so|and|can you|could you|do you know|tell me|i want to know|find out|look up) )+"), "")
+        for (a in ASKS) {
+            val asked = a.how.matchEntire(q)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.trim() ?: continue; val word = asked.substringBefore(' ')
+            if (word in OURS || asked.length > 60) return null
+            val name = if (word in ARTICLES) asked.substringAfter(' ', "") else asked; if (name.isEmpty()) return null
+            val found = json("$DATA?action=wbsearchentities&search=${Net.enc(name)}&language=en&uselang=en&type=item&limit=4&format=json")?.optJSONArray("search") ?: return null
+            for (i in 0 until minOf(found.length(), 3)) {
+                val e = found.optJSONObject(i) ?: continue; val id = e.optString("id"); if (id.isEmpty()) continue
+                for (p in a.props) {
+                    val bits = bits(id, p); if (bits.isEmpty()) continue
+                    val label = e.optString("label").ifEmpty { neat(name) }; val x = if (word == "a" || word == "an") "$word $label" else if (word == "the" || THE.containsMatchIn(label)) "the ${label.removePrefix("The ")}" else label
+                    val say = a.tell(this, x, p, bits, id) ?: continue
+                    return Found(say.replaceFirstChar { it.uppercase() }, "Wikidata", "https://www.wikidata.org/wiki/Special:GoToLinkedPage/enwiki/$id")
+                }
+            }
+            return null
+        }
+        return null
+    }
+
+    /** What [id] has to say about [prop]: only what holds today, the preferred ones if there are any, the newest first. */
+    private suspend fun bits(id: String, prop: String): List<Bit> {
+        val all = json("$DATA?action=wbgetclaims&entity=$id&property=$prop&format=json")?.optJSONObject("claims")?.optJSONArray(prop) ?: return emptyList()
+        val good = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.filter { it.optString("rank") != "deprecated" && it.optJSONObject("mainsnak")?.optString("snaktype") == "value" }
+        val now = good.filter { it.optJSONObject("qualifiers")?.has("P582") != true }.ifEmpty { good }; val best = now.filter { it.optString("rank") == "preferred" }.ifEmpty { now }
+        return best.mapNotNull { s ->
+            val d = s.optJSONObject("mainsnak")?.optJSONObject("datavalue") ?: return@mapNotNull null; val v = d.optJSONObject("value"); val time = v?.optString("time").orEmpty()
+            val asOf = s.optJSONObject("qualifiers")?.optJSONArray("P585")?.optJSONObject(0)?.optJSONObject("datavalue")?.optJSONObject("value")?.optString("time").orEmpty().trimStart('+').substringBefore('-')
+            val m = Regex("([+-])(\\d+)-(\\d\\d)-(\\d\\d)").find(time); val year = (m?.groupValues?.get(2)?.toLongOrNull() ?: 0L) * (if (m?.groupValues?.get(1) == "-") -1 else 1); val sharp = v?.optInt("precision") ?: 0
+            val day = if (m != null && year in 1..9999 && sharp >= 11) runCatching { LocalDate.of(year.toInt(), m.groupValues[3].toInt(), m.groupValues[4].toInt()) }.getOrNull() else null
+            Bit(v?.optString("id").orEmpty(), v?.optString("amount")?.toDoubleOrNull() ?: Double.NaN, v?.optString("unit").orEmpty().substringAfterLast('/'), year, day, sharp, if (v == null) d.optString("value") else "", asOf)
+        }.sortedByDescending { it.asOf.toIntOrNull() ?: 0 }
+    }
+    private suspend fun names(bits: List<Bit>): String? {
+        val ids = bits.map { it.item }.filter { it.isNotEmpty() }.distinct().take(3); if (ids.isEmpty()) return null
+        val o = json("$DATA?action=wbgetentities&ids=${ids.joinToString("%7C")}&props=labels&languages=en&languagefallback=1&format=json")?.optJSONObject("entities") ?: return null
+        val n = ids.mapNotNull { id -> o.optJSONObject(id)?.optJSONObject("labels")?.optJSONObject("en")?.optString("value")?.takeIf { it.isNotBlank() }?.let { "*${plain(it)}*" } }
+        return if (n.isEmpty()) null else if (n.size == 1) n[0] else n.dropLast(1).joinToString(", ") + " and " + n.last()
+    }
+    /** A number the way people say it. Lengths come in both measures. */
+    private fun amount(b: Bit): String? {
+        if (b.number.isNaN()) return null; val v = b.number
+        return when (b.unit) {
+            "Q11573", "Q174728", "Q3710", "Q218593" -> { val m = when (b.unit) { "Q174728" -> v / 100; "Q3710" -> v * 0.3048; "Q218593" -> v * 0.0254; else -> v }; val inches = m / 0.0254; if (m < 0.3) "*${figure(m * 100)} centimetres*" else if (m < 3) "*${figure(m)} metres* (${(inches.roundToInt() / 12)} ft ${inches.roundToInt() % 12})" else "*${figure(if (m >= 30) Math.rint(m) else m)} metres* (${figure(Math.rint(m / 0.3048))} ft)" }
+            "Q828224" -> "*${figure(v)} kilometres* (${figure(Math.rint(v / 1.609344))} miles)"; "Q253276" -> "*${figure(v)} miles* (${figure(Math.rint(v * 1.609344))} km)"
+            "Q712226" -> "*${figure(v)} square kilometres*"; "Q232291" -> "*${figure(v)} square miles*"; "Q35852" -> "*${figure(v)} hectares*"; "Q25343" -> "*${figure(v)} square metres*"; "Q81292" -> "*${figure(v)} acres*"
+            "Q11570" -> "*${figure(v)} kilograms*"; "Q41803" -> "*${figure(v)} grams*"; "Q191118" -> "*${figure(v)} tonnes*"; "Q100995" -> "*${figure(v)} pounds*"
+            "Q180154" -> "*${figure(v)} kilometres an hour*"; "Q211256" -> "*${figure(v)} miles an hour*"; "Q182429" -> "*${figure(v)} metres a second*"; "Q531" -> "*${figure(v)} light-years*"; "Q1811" -> "*${figure(v * 149.597870700)} million kilometres*"
+            "Q25267" -> "*${figure(v)} °C* (${figure(Math.rint(v * 1.8 + 32))} °F)"; "Q42289" -> "*${figure(v)} °F* (${figure(Math.rint((v - 32) / 1.8))} °C)"; "Q11579" -> "*${figure(Math.rint(v - 273.15))} °C* (${figure(v)} kelvin)"; else -> null
+        }
+    }
+    private fun crowd(v: Double) = if (v >= 1e9) figure(Math.rint(v / 1e7) / 100) + " billion" else if (v >= 1e6) String.format(Locale.ENGLISH, "%.1f", v / 1e6).removeSuffix(".0") + " million" else String.format(Locale.ENGLISH, "%,.0f", v)
+    /** "on 5 February 1985", "in 1889", "in the 7th century BC". */
+    private fun date(b: Bit): String? {
+        val y = abs(b.year); val bc = if (b.year < 0) " BC" else ""; if (y == 0L) return null
+        return b.day?.let { "on *${it.dayOfMonth} ${it.month.name.lowercase().replaceFirstChar { c -> c.uppercase() }} ${it.year}*" } ?: when { b.sharp >= 9 -> "in *$y$bc*"; b.sharp == 8 -> "in the *${y / 10 * 10}s$bc*"; b.sharp == 7 -> { val c = (y + 99) / 100; "in the *$c${if (c % 100 in 11..13) "th" else when (c % 10) { 1L -> "st"; 2L -> "nd"; 3L -> "rd"; else -> "th" }} century$bc*" }; y >= 1_000_000 -> "*${ages(y)} years ago*"; else -> null }
+    }
+    private fun ages(y: Long) = if (y >= 1_000_000_000) String.format(Locale.ENGLISH, "%.1f billion", y / 1e9) else String.format(Locale.ENGLISH, "%,.0f million", y / 1e6)
+    private suspend fun age(x: String, prop: String, b: Bit, id: String): String? {
+        if (b.year <= -1_000_000) return "$x is about *${ages(-b.year)} years* old."
+        val at = date(b) ?: return null; val today = here.now.toLocalDate(); val born = b.day; val years = if (born != null) java.time.Period.between(born, today).years.toLong() else today.year - b.year
+        if (prop != "P569") return if (b.sharp >= 9) "$x dates from *${abs(b.year)}${if (b.year < 0) " BC" else ""}*:| about $years years ago." else "$x began $at."
+        val end = bits(id, "P570").firstOrNull(); if (end != null) return "$x was born $at| and died ${date(end) ?: "long ago"}."
+        return if (years > 120) "$x was born $at." else "$x is ${if (born == null) "about " else ""}*$years*,| born ${at.replace("*", "")}."
+    }
+
+    /** A kind of question, where the answer is kept, and how to say it. */
+    private class Ask(how: String, vararg val props: String, val tell: suspend Finder.(x: String, prop: String, bits: List<Bit>, id: String) -> String?) { val how = Regex(how) }
+
     // ---- Everything else -----------------------------------------------------------------------------
 
     private suspend fun wiki(question: String): Found? {
@@ -179,6 +283,43 @@ class Finder(private val get: suspend (String) -> String?, private val here: Her
         private val TRANSLATE = listOf(Regex("(?i)^translate (.+?) (?:in ?to|to|in) (\\p{L}+)$"), Regex("(?i)^(?:how (?:do|can|would) (?:you|i|we) say|what's|what is|how to say) (.+?) in (\\p{L}+)$"))
         private val TONGUES = mapOf("spanish" to "es", "french" to "fr", "german" to "de", "italian" to "it", "portuguese" to "pt", "dutch" to "nl", "urdu" to "ur", "hindi" to "hi", "arabic" to "ar", "bengali" to "bn", "bangla" to "bn", "punjabi" to "pa", "pashto" to "ps", "persian" to "fa", "farsi" to "fa", "turkish" to "tr", "russian" to "ru", "ukrainian" to "uk", "polish" to "pl", "czech" to "cs", "greek" to "el", "swedish" to "sv", "norwegian" to "no", "danish" to "da", "finnish" to "fi", "hungarian" to "hu", "romanian" to "ro", "chinese" to "zh-CN", "mandarin" to "zh-CN", "japanese" to "ja", "korean" to "ko", "vietnamese" to "vi", "thai" to "th", "indonesian" to "id", "malay" to "ms", "swahili" to "sw", "hebrew" to "he", "tamil" to "ta", "telugu" to "te", "marathi" to "mr", "gujarati" to "gu", "nepali" to "ne", "sinhala" to "si", "filipino" to "tl", "tagalog" to "tl", "latin" to "la", "irish" to "ga", "welsh" to "cy")
         private val MEANS = listOf(Regex("(?:please )?define (.+)"), Regex("what does (.+?) mean"), Regex("(?:what's|what is) (?:the )?(?:meaning|definition) of (.+)"), Regex("(?:meaning|definition) of (.+)"))
+
+        private val CLOCK = Regex(" (?:(?:so |and |hey )?what time is it|(?:what is |what's |whats |tell me )?(?:the )?(?:current |local )?time)(?: right now| now| currently)? in (.+?)(?: right now| now| at the moment)? ")
+        private val BETWEEN = listOf(Regex("how far(?: away)? is (?!it )(.+?)(?: away)? from (.+)"), Regex("(?:what is )?(?:the )?distance (?:between|from) (.+?) (?:and|to) (.+)"), Regex("how far is it from (.+?) to (.+)")); /** There are towns called Moon, Mars and Earth. */ private val SKY = Regex("(?:the )?(?:planet )?(?:earth|moon|sun|mercury|venus|mars|jupiter|saturn|uranus|neptune|pluto|stars?|sky|space|universe|milky way|andromeda|proxima centauri)(?: galaxy)?")
+        private val FAR = listOf(Regex("how far(?: away)? is (?!it )(.+?)(?: away)?"), Regex("(?:what is )?(?:the )?distance to (.+)"))
+        private const val DATA = "https://www.wikidata.org/w/api.php"
+        private val ARTICLES = setOf("the", "a", "an"); private val OURS = setOf("you", "your", "he", "she", "it", "they", "we", "my", "his", "her", "our", "their", "this", "that", "these", "those", "here", "there", "i", "me")
+        private val THE = Regex("^(?:United |Republic |Kingdom |Democratic |Czech Republic|Dominican Republic|Central African|Solar System)|(?: Islands| Emirates|Netherlands|Philippines|Maldives|Bahamas|Gambia| Union| Empire)$|^(?:Moon|Sun|Earth)$")
+        private fun by(verb: String): suspend Finder.(String, String, List<Bit>, String) -> String? = { x, _, b, _ -> names(b)?.let { "$x was $verb by| $it." } }
+        private fun size(verb: String, end: String): suspend Finder.(String, String, List<Bit>, String) -> String? = { x, _, b, _ -> b.firstNotNullOfOrNull { amount(it) }?.let { "$x $verb $it$end." } }
+        private const val OF = "(?:what is |what are |which is )?(?:the )?(?:current )?"
+        private val ASKS = listOf(
+            Ask("(?:what|which) city is the capital of (.+)|${OF}capital(?: city)? of (.+)|${OF}(.+?)(?:'s)? capital(?: city)?", "P36") { x, _, b, _ -> names(b)?.let { "The capital of $x is| $it." } },
+            Ask("${OF}(?:total )?population of (.+)|how many (?:people|inhabitants) (?:live|are|are there|are living) in (.+)|how many (?:people|inhabitants) does (.+) have|${OF}(.+?)(?:'s)? population", "P1082") { x, _, b, _ -> b[0].takeIf { it.number > 0 }?.let { "About *${crowd(it.number)}* people| live in $x${if (it.asOf.isEmpty()) "" else " (${it.asOf})"}." } },
+            Ask("${OF}(?:official )?currency (?:of|in|used in) (.+)|(?:what|which) (?:currency|money) (?:do they|do people|do you) (?:use|have) in (.+)|(?:what|which) (?:currency|money) is used in (.+)|(?:what|which) (?:currency|money) does (.+?) (?:use|have)", "P38") { x, _, b, _ -> names(b)?.let { "In $x| you pay with the $it." } },
+            Ask("(?:what|which) languages? (?:do they|do people|is|are) (?:speak|spoken|used) in (.+)|${OF}(?:official |national |main )?languages? (?:of|in|spoken in) (.+)|(?:what|which) languages? does (.+?) (?:speak|have)", "P37") { x, _, b, _ -> names(b)?.let { "${if (" and " in it) "The official languages of $x are" else "The official language of $x is"}| $it." } },
+            Ask("who is ${OF}(?:president|king|queen|emperor|sultan|emir|monarch|ruler|head of state) of (.+)|who is ${OF}(.+?)(?:'s)? (?:president|king|queen|emperor|sultan|emir|monarch|head of state)|who (?:rules|leads) (.+)", "P35") { x, _, b, _ -> names(b)?.let { "The head of state of $x is| $it." } },
+            Ask("who is ${OF}(?:prime minister|pm|chancellor|premier|head of government) of (.+)|who is ${OF}(.+?)(?:'s)? (?:prime minister|pm|chancellor|premier)", "P6") { x, _, b, _ -> names(b)?.let { "The head of government of $x is| $it." } },
+            Ask("who (?:wrote|authored) (.+)|who is ${OF}(?:author|writer) of (.+)", "P50", "P58", "P170", tell = by("written")), Ask("who painted (.+)|who is ${OF}painter of (.+)", "P170", tell = by("painted")), Ask("who (?:founded|started|set up|established) (.+)|who is ${OF}founder of (.+)", "P112", tell = by("founded")),
+            Ask("who directed (.+)|who is ${OF}director of (.+)", "P57", tell = by("directed")), Ask("who composed (.+)|who is ${OF}composer of (.+)", "P86", tell = by("composed")), Ask("who (?:sings|sang|sung) (.+)|who is ${OF}singer of (.+)", "P175", tell = by("sung")),
+            Ask("who (?:invented|discovered|came up with) (.+)|who is ${OF}(?:inventor|discoverer) of (.+)", "P61") { x, _, b, _ -> names(b)?.let { "$x goes back to| $it." } }, Ask("who (?:created|made|designed|developed|makes) (.+)|who is ${OF}(?:creator|designer|maker) of (.+)", "P170", "P287", "P178", "P176", "P61", tell = by("made")),
+            Ask("how (?:tall|high) is (.+)|${OF}(?:height|elevation) of (.+)|${OF}(.+?)(?:'s)? height", "P2048", "P2044") { x, p, b, _ -> b.firstNotNullOfOrNull { amount(it) }?.let { if (p == "P2048") "$x is $it tall." else "$x rises to $it| above the sea." } },
+            Ask("how long is (.+)|${OF}length of (.+)", "P2043", tell = size("is", " long")), Ask("how (?:big|large) is (.+)|${OF}(?:area|size) of (.+)", "P2046", tell = size("covers", "")), Ask("how heavy is (.+)|how much does (.+?) weigh|${OF}weight of (.+)", "P2067", tell = size("weighs about", "")),
+            Ask("how fast (?:is|can|does) (.+?)(?: run| fly| go| swim| drive| move| travel)?|${OF}(?:top )?speed of (.+)", "P2052") { x, _, b, _ -> b.maxByOrNull { if (it.number.isNaN()) 0.0 else it.number }?.let { amount(it) }?.let { "$x reaches about $it." } },
+            Ask("how far(?: away)? is (.+?)(?: away)?(?: from (?:the )?(?:earth|here|us))?|${OF}distance (?:to|from (?:the )?earth to) (.+)", "P2583", tell = size("is about", "| away from the Earth")),
+            Ask("how old is (.+)|${OF}age of (.+)", "P569", "P571", "P580", "P1619") { x, p, b, id -> age(x, p, b[0], id) },
+            Ask("when (?:was|is) (.+?) born|when is (.+?)(?:'s)? birthday|${OF}(?:birthday|birth date|date of birth) of (.+)|${OF}(.+?)(?:'s)? (?:birthday|birth date|date of birth)", "P569") { x, _, b, _ -> date(b[0])?.let { "$x was born| $it." } },
+            Ask("where (?:was|is) (.+?) born|${OF}birthplace of (.+)", "P19") { x, _, b, _ -> names(b)?.let { "$x was born in| $it." } }, Ask("when did (.+?) die|when was (.+?) killed", "P570") { x, _, b, _ -> date(b[0])?.let { "$x died| $it." } },
+            Ask("when (?:was|did) (.+?) (?:released|published|come out|came out)|${OF}release date of (.+)", "P577", "P571") { x, _, b, _ -> b.sortedBy { it.year }.firstNotNullOfOrNull { date(it) }?.let { "$x came out| $it." } },
+            Ask("when (?:was|were|did) (.+?) (?:founded|built|made|created|established|invented|discovered|started|start|begin|opened|open|completed|finished|constructed|formed|constituted)|(?:what|which) year was (.+?) (?:founded|built|made|created|established|invented|started|opened|formed)|since when does (.+?) exist", "P571", "P580", "P1619", "P575", "P577") { x, _, b, _ -> date(b[0])?.let { if (it.startsWith("*")) "$x began $it." else "$x began| $it." } },
+            Ask("when did (.+?) (?:end|finish|stop|fall|collapse)|when was (.+?) over", "P582", "P576") { x, _, b, _ -> date(b[0])?.let { "$x ended| $it." } },
+            Ask("who won (.+)|who is ${OF}(?:winner|champion|champions) of (.+)", "P1346") { x, _, b, _ -> b.filter { it.asOf == b[0].asOf }.let { w -> names(w)?.let { "$x was won by| $it${if (w[0].asOf.isEmpty()) "" else " (${w[0].asOf})"}." } } },
+            Ask("who is ${OF}(?:ceo|chief executive|chief executive officer|boss|head) of (.+)|who is ${OF}(.+?)(?:'s)? (?:ceo|chief executive|boss)|who runs (.+)", "P169") { x, _, b, _ -> names(b)?.let { "The chief executive of $x is| $it." } },
+            Ask("${OF}(?:chemical |molecular )?formula (?:of|for) (.+)", "P274") { x, _, b, _ -> b[0].letters.takeIf { it.isNotBlank() }?.let { "The formula of $x is *$it*." } }, Ask("${OF}atomic number of (.+)", "P1086") { x, _, b, _ -> b[0].number.takeIf { it > 0 }?.let { "The atomic number of $x is *${figure(it)}*." } },
+            Ask("${OF}boiling point of (.+)|at what temperature does (.+?) boil", "P2102", tell = size("boils at", "")), Ask("${OF}(?:melting|freezing) point of (.+)|at what temperature does (.+?) (?:melt|freeze)", "P2101", tell = size("melts at", "")), Ask("how deep is (.+)|${OF}depth of (.+)", "P4511", tell = size("is", " deep")),
+            Ask("(?:what|which) continent is (.+?)(?: in| on)?|on (?:what|which) continent is (.+)", "P30") { x, _, b, _ -> names(b)?.let { "$x is in| $it." } }, Ask("(?:what|which) country is (.+?) in|in (?:what|which) country is (.+)", "P17") { x, _, b, _ -> names(b)?.let { "$x is in| $it." } },
+            Ask("${OF}(?:country|dialling|dialing|calling|phone|international) code (?:of|for) (.+)", "P474") { x, _, b, _ -> b[0].letters.takeIf { it.isNotBlank() }?.let { "The calling code of $x is *$it*." } }, Ask("${OF}(?:chemical )?symbol (?:of|for) (.+)", "P246") { x, _, b, _ -> b[0].letters.takeIf { it.isNotBlank() }?.let { "The symbol for $x is *$it*." } },
+        )
 
         private val SMALL = "who what when where which how why is are was were be been do does did the a an of in on at to for from by with about and or it its that this there tell me you know find out look up can could would please much many exactly really i my s".split(' ').toSet()
         private const val SIZE = "\\d[\\d,.]*\\s*(?:m|km|cm|mm|ft|feet|metres?|meters?|kilomet(?:re|er)s?|miles?|mi|inches|light-years?|storeys|stories)\\b"

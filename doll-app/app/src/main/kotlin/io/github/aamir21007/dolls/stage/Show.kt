@@ -193,6 +193,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (want && !rolling) { rolling = true; last = System.nanoTime(); Choreographer.getInstance().let { it.removeFrameCallback(this); it.postFrameCallback(this) } } else if (!want) rolling = false
     }
 
+    private var spare = false
     override fun doFrame(now: Long) {
         if (!rolling) return
         val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f); last = now
@@ -206,7 +207,9 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         }
         spread(dt)
         troupe.mingle(dt)
-        Choreographer.getInstance().postFrameCallbackDelayed(this, if (busy >= 60) 0 else 1000L / busy - 14)
+        // On screens with more than a hundred pictures a second every other one will do, unless somebody is in your hand or in the air.
+        spare = busy >= 60 && (spare || dt < 0.0098f) && panes.values.none { it.doll.state == Critter.State.HELD || it.doll.state == Critter.State.AIR }
+        Choreographer.getInstance().postFrameCallbackDelayed(this, if (spare) 8 else if (busy >= 60) 0 else 1000L / busy - 14)
     }
 
     /** Bubbles never cover each other: an older one slides up and makes room, like messages in a chat. */
