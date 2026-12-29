@@ -26,6 +26,11 @@ What the dolls hear appears in a thought cloud while it is being said. Then, wit
    look things up, and work in other apps by reading the screen and pressing buttons, step by step until it is done.
 4. Without internet or a key, the closest command the phone knows is offered instead.
 
+A command with a time waits for it: "call Mom at 5 pm", "text Mom good morning every day at 8", "silence my phone
+until 7". The phone's alarm clock wakes the dolls (`doer/Laters.kt`). If the phone is locked or nobody is out just
+then, a note waits on the screen, and it is done as soon as the phone is opened. Everything that is planned is listed
+on the Tricks page under "Coming up".
+
 Commands wait for each other. "Stop", the cross in the cloud, or "Stop it" in the doll's menu ends everything. A
 few seconds to change one's mind before calls and messages can be switched on in the settings.
 
@@ -59,6 +64,8 @@ too often walks off, and somebody else stands in for five minutes (`mind/Critter
   `app/.../doer/Doer.kt`.
 * **A new name or icon**: `tools/looks.py` and `engine/.../studio/Icons.kt`. Existing entries must keep their names.
 * **Something new to look up**: `app/.../core/Finder.kt`, with a made-up answer in `preview/src/test/.../CoreTest.kt`.
+* **More questions a minute from Wikipedia**: it answers more often if the app names a contact, a website or an e-mail
+  address. There is none in it; add yours to `AGENT` in `app/.../core/Net.kt` if you want to.
 * **What Gemini may do**: the list of tools in `app/.../doer/Mind.kt`; its limits in `core/Guard.kt`.
 * **Colours of the app**: `app/.../ui/Theme.kt`. The glass itself: `ui/Lens.kt` (Android 13 and newer), `ui/Glass.kt`.
 

@@ -37,6 +37,8 @@ sealed interface Act {
     val careful: Boolean get() = false
 
     data class Open(val app: App) : Act
+    /** The list of calls: who rang, and who was missed. */
+    data object Calls : Act
     data class Search(val what: String, val where: Where, val app: App? = null) : Act
     /** A question for the internet: the doll finds out and says the answer itself. */
     data class Look(val what: String) : Act
@@ -50,6 +52,8 @@ sealed interface Act {
     data class Timer(val seconds: Int, val label: String) : Act
     data class Remind(val at: LocalDateTime, val what: String, val days: Set<DayOfWeek>, val everySeconds: Int = 0) : Act
     data class Event(val title: String, val at: LocalDateTime?) : Act
+    /** Another command, [say], that is carried out by itself when the time has come. */
+    data class At(val at: LocalDateTime, val say: String, val days: Set<DayOfWeek> = emptySet()) : Act
     /** The alarm that is ringing comes back in this many minutes. */
     data class Snooze(val minutes: Int) : Act
     /** The calendar, open at this day. */

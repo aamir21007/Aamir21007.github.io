@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -33,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
@@ -111,7 +113,10 @@ private val LocalClear = staticCompositionLocalOf { false }
 private val TABS = listOf("home" to "Home", "doll" to "Dolls", "star" to "Tricks", "gear" to "Settings")
 
 @Composable
-fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean, feel: (Float) -> Unit, route: String? = null, routed: () -> Unit = {}, clock: () -> Float = { LocalTime.now().let { it.hour + it.minute / 60f } }, live: Boolean = true, seed: Long = System.nanoTime(), way: Way = remember { Way().also { it.star = store.lead } }) = BoxWithConstraints(Modifier.fillMaxSize()) {
+fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean, feel: (Float) -> Unit, route: String? = null, routed: () -> Unit = {}, clock: () -> Float = { LocalTime.now().let { it.hour + it.minute / 60f } }, live: Boolean = true, seed: Long = System.nanoTime(), way: Way = remember { Way().also { it.star = store.lead } }) = BoxWithConstraints(Modifier.fillMaxSize().focusTarget()) {
+    // Old phones hand the cursor to the first thing that takes it, which would be the text field, keyboard and all. So the whole
+    // app takes it first. Going somewhere else puts the keyboard away.
+    val eyes = LocalFocusManager.current; LaunchedEffect(way.tab, way.sheet != null, way.dressing, way.naming) { eyes.clearFocus() }
     val d = LocalDensity.current; val wide = with(d) { maxWidth.toPx() }; val high = with(d) { maxHeight.toPx() }
     val unit = (d.density * 1.8f).roundToInt().coerceAtLeast(2)
     val scenery = remember(wide, high) { Scenery(store, (wide / unit).roundToInt().coerceIn(120, 420), (high / unit).roundToInt().coerceIn(160, 900), outside, seed) }

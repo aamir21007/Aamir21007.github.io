@@ -1,6 +1,7 @@
 package io.github.aamir21007.dolls.stage
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -191,7 +192,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     /** Out of sight for a moment, so that a screenshot shows the screen and nobody on it. */
     private var ducked = false
-    fun screen(on: Boolean) { asleep = !on; if (!on) { ear.close(); voice.hush() } else pulse.run(); decide() }
+    fun screen(on: Boolean) { asleep = !on; if (!on) { ear.close(); voice.hush() } else { pulse.run(); main.removeCallbacks(catchUp); main.postDelayed(catchUp, 900) }; decide() }
     fun hideFor(minutes: Int) { away = System.currentTimeMillis() + minutes * 60_000L; decide(); main.removeCallbacks(back); main.postDelayed(back, minutes * 60_000L) }
     private val back = Runnable { comeBack(); leader()?.react(Clip.WAVE, Sound.YES) }
     fun comeBack() { main.removeCallbacks(back); away = 0; decide() }
@@ -624,6 +625,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                     is Act.Call -> if (Guard.reaches(wish, a.who.name)) null else "The person has not asked to call ${a.who.name}. Do not do that."
                     is Act.Send -> if (Guard.reaches(wish, a.who.name)) null else "The person has not asked to write to ${a.who.name}. Do not do that."
                     is Act.Type -> if (Guard.mask(a.text) == a.text) null else "Card numbers, account numbers and codes are for the person to type."
+                    // What is put off is still the person's to ask for.
+                    is Act.At -> brain.understand(listOf(a.say))?.steps?.firstNotNullOfOrNull { s -> (s as? Act.Call)?.who ?: (s as? Act.Send)?.who }?.let { w -> if (Guard.reaches(wish, w.name)) null else "The person has not asked to reach ${w.name}. Do not do that." }
                     else -> null
                 }
                 if (no != null) { told += no; break }
@@ -813,6 +816,26 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         val again = object : Runnable { override fun run() { if (ringing !== c) return; if (n++ > (if (l.timer) 24 else 6)) { stopRinging(); return }; hum(c, if (l.timer) Sound.BELL else Sound.DING, alarm = l.timer || !store.silent); haptic(c, 1f); main.postDelayed(this, if (l.timer) 2400 else 5000) } }
         again.run(); return true
     }
+    // ---- Commands that waited for their time ---------------------------------------------------------
+
+    /** Nobody is looking, or nobody is out: nothing that opens an app can be done now. */
+    private val shut get() = asleep || panes.isEmpty() || context.sys<KeyguardManager>().isKeyguardLocked
+    /** The time for a command has come. False if the phone is locked or nobody is out to do it. */
+    fun due(l: Later): Boolean {
+        if (shut) return false
+        comeBack(); val c = leader() ?: return false
+        hum(c, Sound.DING); hear(c, listOf(l.what), false, Speech.Thought().also { it.step("It’s time!") }); return true
+    }
+    /** What came due while the phone was put away: done now, or asked about if that was a while ago. */
+    private val catchUp = Runnable {
+        val now = System.currentTimeMillis(); val all = Laters.waiting; if (all.isEmpty() || shut) return@Runnable
+        all.filter { now - it.at < Laters.LATE }.forEach { l -> if (Laters.settle(context, l.id)) due(l) }
+        val l = all.firstOrNull { now - it.at >= Laters.LATE && offered.add(it.id) } ?: return@Runnable; val c = leader() ?: return@Runnable; if (errand?.c === c) return@Runnable
+        val at = Times.clock(java.time.Instant.ofEpochMilli(l.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime(), android.text.format.DateFormat.is24HourFormat(context))
+        c.wait(Clip.HOLD_SIGN); speak(c, "This was for *$at*:| “${l.what}”. Shall I?", chips = listOf(Chip("Do it", true) { hush(c); if (Laters.settle(context, l.id)) due(l) }, Chip("Forget it") { hush(c); c.release(); Laters.settle(context, l.id) }), hold = 14f)
+    }
+    private val offered = HashSet<Int>()
+
     private fun stopRinging() { val c = ringing ?: return; ringing = null; voice.hush(); hush(c); c.succeed(Clip.NOD); resume(c) }
     private companion object { /** "No, I said …": what counts is what comes after. */ val MEANT = Regex("^(?:(?:no|nope|wrong|not that)[, ]+)?(?:(?:i|what i) (?:said|meant)(?: was)?|i mean)[, ]+(?=\\S+ \\S)", RegexOption.IGNORE_CASE) }
 }

@@ -16,6 +16,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.CallLog
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telecom.TelecomManager
@@ -30,6 +31,7 @@ import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.sys
 import kotlinx.coroutines.delay
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -63,6 +65,7 @@ class Doer(private val c: Context, private val store: Store) {
     fun title(a: Act): String = when (a) {
         is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> "Looking for “${a.what}”"; is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Media -> "On it"
         is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
+        is Act.Wait -> "Waiting ${Times.show(a.seconds)}"
         else -> "On it"
     }
 
@@ -77,9 +80,11 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Mail -> if (go(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${a.who?.email.orEmpty()}")).putExtra(Intent.EXTRA_SUBJECT, a.subject).putExtra(Intent.EXTRA_TEXT, a.body))) done else no("I couldn't find an email app.")
         is Act.Alarm -> alarm(a)
         is Act.Timer -> { Laters.add(c, System.currentTimeMillis() + a.seconds * 1000L, a.label, true); ok("*${Times.show(a.seconds)}*.| Starting… *now!*", clip = Clip.SALUTE) }
-        is Act.Remind -> { val at = a.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); Laters.add(c, at, a.what, false, a.days, a.everySeconds); ok("I'll remind you *${Times.day(a.at.toLocalDate(), LocalDate.now())} at ${clock(a.at.toLocalTime())}*.", clip = Clip.SALUTE) }
+        is Act.Remind -> { val at = a.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); Laters.add(c, at, a.what, false, a.days, a.everySeconds); ok("I'll remind you *${whenever(a.at, a.days)}*.", clip = Clip.SALUTE) }
+        is Act.At -> { Laters.add(c, a.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), a.say, false, a.days, order = true); ok("*${whenever(a.at, a.days).replaceFirstChar { it.uppercase() }}*:| “${a.say}”. Leave it to me!", clip = Clip.SALUTE) }
         is Act.Event -> { val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, a.title); a.at?.let { i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }; if (go(i)) done else no("I couldn't find a calendar app.") }
         is Act.Snooze -> if (go(Intent(AlarmClock.ACTION_SNOOZE_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, a.minutes))) done else no("Your clock app doesn't let me *snooze.*")
+        is Act.Calls -> if (go(Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE), Intent(Intent.ACTION_DIAL))) done else no("I couldn't find the *phone* app.")
         is Act.Agenda -> { val at = a.day.atTime(8, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); if (go(view("content://com.android.calendar/time/$at"), Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))) done else no("I couldn't find a calendar app.") }
         is Act.Unset, is Act.Left -> if (go(Intent(AlarmClock.ACTION_SHOW_ALARMS))) ok("Alarms live in your *clock app.*| Here they are!", quiet = false) else no("I couldn't find a clock app.")
         is Act.Torch -> torch(a.on)
@@ -298,6 +303,8 @@ class Doer(private val c: Context, private val store: Store) {
         }
     }
 
+    /** "tomorrow at 9:00", "every day at 8:00", "every Monday and Friday at 18:30". */
+    private fun whenever(at: LocalDateTime, days: Set<DayOfWeek>) = (if (days.isEmpty()) Times.day(at.toLocalDate(), LocalDate.now()) else Times.days(days)) + " at " + clock(at.toLocalTime())
     private fun clock(t: LocalTime) = Times.clock(t, android.text.format.DateFormat.is24HourFormat(c))
     private suspend fun waitFor(ms: Long, test: () -> Boolean): Boolean { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { if (test()) return true; delay(120) }; return false }
 }

@@ -66,7 +66,7 @@ internal object Grammar {
     private val THINGS = Regex("(?:(?:a|an|the|this|that|these|those|my|our|some|last|latest|newest|new|current|live|exact|first|two|three|few|\\d+) )*(?:it|this|that|them|these|those|photos?|pictures?|pics?|images?|selfies?|videos?|clips?|screenshots?|files?|documents?|pdfs?|links?|location|address|contacts?|contact details|voice (?:notes?|messages?|memos?)|recordings?|gifs?|stickers?|songs?|where i am|money|cash|rupees?|rs|dollars?|euros?|pounds?|bucks|flowers?|gifts?|presents?|invit(?:e|es|ation|ations)|friend requests?|reports?|cvs?|resumes?|e ?mails?|mails?)(?: (?:please|now|right now|i (?:just )?took|of (?:me|us|it|this|that)))*")
 
     private val THING = Regex("(?:a|an|the|my|our|some|his|her|their|\\d+) (?:[^ ]+ ){0,3}[^ ]+")
-    private val VERB = Regex("\\b(?:is|are|was|were|will|can|could|would|should|has|have|had|do|does|did|i|im|ive|ill|we|you|he|she|they|please|lets|need|needs)\\b")
+    private val VERB = Regex("\\b(?:is|are|was|were|will|can|could|would|should|has|have|had|do|does|did|i|im|ive|ill|we|you|he|she|they|please|lets|need|needs|got|get|gets|came|come|comes|went|go|goes|left|starts|started|ended|ends|arrived|works|worked|broke|died|won|lost|looks|looked|said|called|sent|wants|made|opened|closed|moved|changed|cancelled|canceled|finished|failed|hurts|smells|tastes)\\b")
 
     private fun Context.send(said: String, via: Via, body: String): Act = when (val r = resolve(said, via, body, false)) {
         is Person -> if (THINGS.matches(Phrase(body).line)) Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.") else if (body.isBlank()) Act.Ask("What should I tell ${r.name}?", Gap.BODY, people = listOf(r), via = via) else Act.Send(r, tidy(body), via)
@@ -99,6 +99,7 @@ internal object Grammar {
         val who = p.part(0, best.first).line
         // "… and ask him where he is", "… to call me": the message itself speaks to them.
         ASKS.find(rest2.line)?.let { m -> return Relay.question(rest2.part(m.value.trim().split(' ').size).text)?.let { send(who, via, it) } ?: Act.Cannot("I’m not sure how to *put that.*| Tell me the exact words?") }
+        if (THING.matches(rest2.line) && rest2.size < 4 && !VERB.containsMatchIn(rest2.line)) return Act.Cannot("I can only send *words* by myself.| Tell me the exact ones?")
         return send(who, via, Relay.order(rest2.text) ?: rest2.text)
     }
     private val TELLS = listOf("him", "her", "them").flatMap { listOf("and tell $it that", "and let $it know that", "to let $it know that", "to tell $it that", "and tell $it", "and let $it know", "to let $it know", "to tell $it") }
@@ -108,6 +109,12 @@ internal object Grammar {
     private fun tell(who: String, body: String): String { val s = " ${Phrase(body).line} "; return if (who in SHE && Regex(" (he|him|his|hes) ").containsMatchIn(s) || who in HE && Regex(" (she|her|shes) ").containsMatchIn(s)) body else Relay.toYou(body) }
     private val SHE = setOf("mom", "mum", "mommy", "mummy", "mama", "mother", "ammi", "my mom", "my mum", "my mother", "my sister", "my wife", "my girlfriend", "my aunt", "grandma", "my grandma", "my daughter")
     private val HE = setOf("dad", "daddy", "papa", "father", "abbu", "baba", "my dad", "my father", "my brother", "my husband", "my boyfriend", "my uncle", "grandpa", "my grandpa", "my son")
+
+    /** "Tell Mom the truth", "tell Ali what time it is", "text Sam a joke": says what the message is about, but not what is in it. */
+    private fun vague(body: String): Boolean {
+        val p = Phrase(body); val s = p.line; if (p.size == 0) return false
+        return THING.matches(s) && p.size < 4 && !VERB.containsMatchIn(s) || p.word(0) == "about" || p.word(0) in setOf("what", "where", "when", "why", "how", "who", "if", "whether") && p.size > 2 && p.word(1) !in setOf("is", "are", "do", "does", "did", "a", "about", "was", "were", "can", "will")
+    }
 
     /** The person at the start of [p], if it is clearly one: how many words, or 0. */
     fun name(p: Phrase, from: Int, book: Book): Int = if (p.word(from) in setOf("to", "and", "that")) 0 else (minOf(3, p.size - from) downTo 1).firstOrNull { n -> (people(p.part(from, from + n).line, book).firstOrNull()?.second ?: 0f) > 0.915f } ?: 0
@@ -312,7 +319,7 @@ internal object Grammar {
         // While the phone rings, the doll's hands press the button.
         fixed(Act.Tap("answer"), "(answer|accept|take|pick up) [the|this|my] (phone|call|phone call)", "pick up", "answer it"); fixed(Act.Tap("decline"), "(decline|reject|refuse|ignore) [the|this|my] (call|phone call)", "dont (answer|pick up) [it|the phone|the call]"); fixed(Act.Tap("end call"), "hang up [the (phone|call)]", "end [the|this|my] [phone] call")
         fixed(Act.Call(Person("Emergency", "112")), "(call|phone|ring|dial|get|i need|we need) [me] [the|an|a] (police|ambulance|fire brigade|fire department|fire service|firefighters|paramedics|emergency|emergency services|emergency number)", "(call|phone|ring|dial) (112|911|999)")
-        rule("(call|phone|ring|dial|call up|make a call to|make a phone call to|give a call to) {who} [on speaker|on (his|her|their) (mobile|cell|phone)]", "give {who} a (call|ring)", "(get|put) {who} on the phone", sure = 0.96f) { m -> when (val r = resolve(m["who"], Via.SMS, "", true)) { is Person -> Act.Call(r); else -> r as Act } }
+        rule("(call|phone|ring|dial|call up|make a call to|make a phone call to|give a call to) {who} [on speaker|on (his|her|their) (mobile|cell|phone)]", "give {who} a (call|ring)", "(get|put) {who} on the phone", sure = 0.96f) { m -> if (Phrase(m["who"]).word(0) in setOf("me", "us", "it", "that", "this", "back")) null else when (val r = resolve(m["who"], Via.SMS, "", true)) { is Person -> Act.Call(r); else -> r as Act } }
         rule("(whatsapp|whats app) (call|phone|ring) {who}", "(call|phone|ring|dial) {who} (on|over|via|with|through|using) (whatsapp|whats app)", "(make|start) a (whatsapp|whats app) call (to|with) {who}", sure = 0.99f) { m -> when (val r = resolve(m["who"], Via.WHATSAPP, "", true)) { is Person -> Act.Call(r, Via.WHATSAPP); else -> r as Act } }
         rule("(video call|videocall|video chat with|video call with|face time|facetime) {who} [(on|over|via|with|through|using) (whatsapp|whats app)]", "(make|start) a [whatsapp] video call (to|with) {who}", "(call|ring) {who} (on|with|via|by) video", "whatsapp video call {who}", sure = 0.99f) { m -> when (val r = resolve(m["who"], Via.WHATSAPP, "", true, true)) { is Person -> Act.Call(r, Via.WHATSAPP, true); else -> r as Act } }
         rule("(video call|videocall|make a video call|start a video call|video call someone)", sure = 0.95f) { Act.Ask("Who should I call?", Gap.PERSON, call = true, video = true) }
@@ -320,7 +327,12 @@ internal object Grammar {
         rule("(whatsapp|send a whatsapp [message|text] to|send whatsapp [message] to|message on whatsapp|text on whatsapp) {rest}", sure = 0.99f, free = true) { m -> split(m.phrase("rest").let { p -> if (p.word(0) in setOf("call", "phone", "ring", "video")) return@rule null; if (p.line.startsWith("a message to ")) p.part(3) else if (p.line.startsWith("message to ") || p.line.startsWith("a message ")) p.part(2) else p }, Via.WHATSAPP, 0.74f) ?: Act.Cannot("I can’t find that person in your contacts.").also { fit = 0.9f } }
         rule("(send|write) {rest} on whatsapp", sure = 0.988f, free = true) { m -> split(m.phrase("rest").let { p -> if (p.line.startsWith("a message to ")) p.part(3) else if (p.line.startsWith("message to ") || p.line.startsWith("a message ")) p.part(2) else p }, Via.WHATSAPP, 0.86f) }
         rule("(send|write|drop|shoot) {who} [a|an] [text|quick|short] (message|text|note) (on|over|via|through) (whatsapp|whats app) [saying that|saying|that says|to say|that] {text}", sure = 0.995f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second.coerceAtLeast(0.97f); send(m["who"], Via.WHATSAPP, m.raw("text")) } }
-        rule("(text|message|sms|reply to|respond to|answer|write back to|send [a] [text] (message|text|sms) to|send [a] [text] (message|text) for|drop [a] (message|text) to|write [a] (message|text) to|write to|shoot a (message|text) to|send [a] text) {rest}", sure = 0.99f, free = true) { m -> split(m.phrase("rest"), Via.SMS, 0.74f) ?: m.phrase("rest").let { p -> fit = 0.9f; Act.Cannot("I can’t find “${p.word(0)}” in your contacts.") } }
+        rule("(text|message|sms|reply to|respond to|answer|write back to|send [a] [text] (message|text|sms) to|send [a] [text] (message|text) for|drop [a] (message|text) to|write [a] (message|text) to|write to|shoot a (message|text) to|send [a] text) {rest}", sure = 0.99f, free = true) { m -> split(m.phrase("rest"), Via.SMS, 0.74f) ?: m.phrase("rest").let { p -> if (p.word(0) in setOf("me", "us", "it", "that", "this", "the", "from", "back", "a", "an", "all", "and")) null else { fit = 0.9f; Act.Cannot("I can’t find “${p.word(0)}” in your contacts.") } } }
+        // Who called or wrote stands in the phone's own apps.
+        rule("(did|has) {who} (call|called|ring|rung|phone|phoned|try to call) [me] [back|yet|today|again]", "who (called|rang|phoned) [me] [today|last]", "[show me|do i have|are there|any|show|check] [any|my|the] (missed calls|missed call|call log|call history|recent calls|last calls)", "(redial|call back|call them back|call the last number [again])", sure = 0.90f) { Act.Calls }
+        rule("(did|has) {who} (text|texted|message|messaged|write|written|reply|replied|answer|answered|respond|responded) [to] [me] [back|yet|today|again]", "who (texted|messaged|wrote) [to] [me] [today|last]", "(read|show|open) [me] [the] [last|latest|new] (message|messages|text|texts) from {who}", "what did {who} (say|write|text) [to me]", sure = 0.71f) { app("messages", book)?.takeIf { it.second > 0.9f }?.let { Act.Open(it.first) } }
+        // "Wish Mom a happy birthday" → "Happy birthday!"
+        rule("wish {rest}", sure = 0.95f, free = true) { m -> var p = m.phrase("rest"); val app = p.line.endsWith(" on whatsapp"); if (app) p = p.part(0, p.size - 2); val n = name(p, 0, book); if (n == 0 || n >= p.size) null else { var q = p.part(n); if (q.word(0) in setOf("a", "an", "the") && q.size > 1) q = q.part(1); send(p.part(0, n).line, if (app) Via.WHATSAPP else Via.SMS, tidy(q.text).trimEnd('.', '!') + "!") } }
         rule("(send|write) {text} to {who} on whatsapp", "(send|write) {text} to {who}", "say {text} to {who} on whatsapp", sure = 0.985f, free = true) { m -> val w = m["who"].removeSuffix(" on whatsapp"); val s = Phrase(m.raw("text")).line
             if (Numbers.phone(w) == null && (people(w, book).firstOrNull()?.second ?: 0f) <= 0.84f || Regex("(?:an? )?(?:new )?e ?mail").matches(s)) null else if (THING.matches(s) && !VERB.containsMatchIn(s)) Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.") else send(w, if (m.whole.endsWith("on whatsapp")) Via.WHATSAPP else Via.SMS, m.raw("text")) }
         // "Send Mom happy birthday".
@@ -334,7 +346,7 @@ internal object Grammar {
         rule("(send|write|drop|shoot) {who} [a|an] (whatsapp|whats app) [message|text]", sure = 0.991f) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second; send(m["who"], Via.WHATSAPP, "") } }
         rule("(send|write) [a|an] [text|new] (message|text|sms)", "(text|message) (someone|somebody)", "(text|message)") { Act.Ask("Who is it for?", Gap.PERSON) }
         rule("(send|write) [a|an] (whatsapp|whatsapp message)") { Act.Ask("Who is it for?", Gap.PERSON, via = Via.WHATSAPP) }
-        rule("(tell|let) {rest}", sure = 0.97f, free = true) { m -> val p = m.phrase("rest"); if (p.word(0) in setOf("me", "us", "a")) null else split(p.let { q -> val i = (1 until q.size).firstOrNull { q.word(it) == "know" }; if (i != null && i <= 3) Phrase((q.part(0, i).text + " " + q.part(i + 1).text)) else q }, Via.SMS, 0.86f)?.let { a -> if (a is Act.Send) a.copy(body = tell(Phrase(a.who.name).line, a.body)) else a }?.takeIf { it !is Act.Ask || it.gap == Gap.WHICH } }
+        rule("(tell|let) {rest}", sure = 0.97f, free = true) { m -> val p = m.phrase("rest"); if (p.word(0) in setOf("me", "us", "a") || m.whole.startsWith("let ") && (1 until minOf(5, p.size)).none { p.word(it) == "know" }) null else split(p.let { q -> val i = (1 until q.size).firstOrNull { q.word(it) == "know" }; if (i != null && i <= 3) Phrase((q.part(0, i).text + " " + q.part(i + 1).text)) else q }, Via.SMS, 0.86f)?.let { a -> if (a is Act.Send) (if (vague(a.body)) Act.Cannot("I’m not sure how to *put that.*| Tell me the exact words?") else a.copy(body = tell(Phrase(a.who.name).line, a.body))) else a }?.takeIf { it !is Act.Ask || it.gap == Gap.WHICH } }
         rule("(send|write|compose) [an|a] (email|mail|e-mail) to {who} [about {topic}] [saying {body}]", "(email|mail|e-mail) {who} [about {topic}] [saying {body}]", sure = 0.98f, free = true) { m -> val hit = people(m["who"], book).firstOrNull(); Act.Mail(hit?.first, tidy(clean(m.raw("topic"))), m.raw("body").trim().let(::tidy)) }
         rule("(send|write|compose) [an|a] [new] (email|mail|e-mail)") { Act.Mail(null, "", "") }
 
@@ -458,6 +470,22 @@ internal object Grammar {
         val rest = if (from == 0) p.part(len) else p.part(0, from)
         return rest to m
     }
+    /**
+     * Where a time stands in a command, and the command without it: "at five call Mom", "call Mom at five", "text Mom at
+     * five saying hello". The Boolean tells whether it came last.
+     */
+    fun times(p: Phrase, now: LocalDateTime): List<Triple<Phrase, Times.Moment, Boolean>> {
+        val out = ArrayList<Triple<Phrase, Times.Moment, Boolean>>(); val n = p.size
+        fun moment(a: Int, b: Int) = if (p.word(a) !in OPENS || p.word(b - 1) in LINKS) null else Times.moment(p.part(a, b).line, now)
+        for (b in n - 1 downTo 2) { val m = moment(0, b) ?: continue; out += Triple(p.part(b), m, false); break }
+        if (n > 1 && p.word(0) in setOf("tomorrow", "tonight")) moment(0, 1)?.let { out += Triple(p.part(1), it, false) }
+        for (a in 1 until n) { if (p.word(a - 1) in LINKS) continue; val m = moment(a, n) ?: continue; out += Triple(p.part(0, a), m, true); break }
+        for (d in 3 until n - 1) if (p.word(d) in setOf("saying", "that", "to")) for (a in 1 until d) { val m = moment(a, d); if (m != null) { out += Triple(Phrase(p.part(0, a).text + " " + p.part(d).text), m, false); break } }
+        return out
+    }
+    /** "The calendar for tomorrow", "the news from today": the time belongs to the word before it. */
+    private val LINKS = setOf("at", "on", "in", "for", "to", "of", "and", "about", "the", "from", "until", "till", "since", "before", "after", "by", "a", "my")
+    private val OPENS = setOf("at", "on", "in", "tomorrow", "tonight", "every", "this", "next", "by", "daily", "everyday", "today")
     private val STARTS = setOf("at", "on", "in", "tomorrow", "today", "tonight", "every", "this", "next", "by", "around", "daily", "everyday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "weekdays", "noon", "midnight", "half", "quarter", "day")
 
     private fun remind(p: Phrase, now: java.time.LocalDateTime): Act {

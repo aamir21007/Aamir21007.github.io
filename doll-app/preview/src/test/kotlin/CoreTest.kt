@@ -145,6 +145,15 @@ class CoreTest {
     private fun finder(town: String = "", guess: String = "Karachi", land: String = "PK", zone: String = "UTC") = Finder({ u -> fetched += u; pages.entries.firstOrNull { it.key in u }?.value }, object : Finder.Here { override val town = town; override val guess = guess; override val land = land; override val now: LocalDateTime = LocalDateTime.of(2026, 12, 29, 10, 0); override val zone: java.time.ZoneId = java.time.ZoneId.of(zone) })
     private fun sky() { pages["geocoding-api"] = """{"results":[{"name":"Lahore","latitude":31.5,"longitude":74.3,"country_code":"PK","population":6310888},{"name":"Lahore","latitude":38.1,"longitude":-78.0,"country_code":"US","population":120}]}"""; pages["api.open-meteo.com/v1/forecast"] = """{"current":{"temperature_2m":14.6,"apparent_temperature":10.2,"weather_code":2,"is_day":1},"daily":{"time":["2026-12-29","2026-12-30","2026-12-31","2027-01-01","2027-01-02","2027-01-03","2027-01-04","2027-01-05"],"weather_code":[3,61,0,0,0,0,0,95],"temperature_2m_max":[19.4,16.2,18,18,18,18,18,18],"temperature_2m_min":[7.1,8.8,6,6,6,6,6,6],"precipitation_probability_max":[5,80,0,0,0,0,0,60],"sunrise":["2026-12-29T07:01","2026-12-30T07:01"],"sunset":["2026-12-29T17:09","2026-12-30T17:10"]}}""" }
 
+    @Test fun `whoever wants a break gets one`() = runBlocking {
+        var clock = 1_000_000L; val s = server { Say(429, "Too many requests") }; val u = "http://127.0.0.1:${s.address.port}/w"
+        val p = Net.Pages(now = { clock }); assertNull(p.get(u)); assertEquals(2, asked.size, "a short breath, then once more")
+        assertNull(p.get(u)); assertEquals(2, asked.size, "resting: not even asked"); clock += 21_000; assertNull(p.get(u)); assertEquals(4, asked.size); s.stop(0)
+        asked.clear(); var first = true; val t = server { if (first) { first = false; Say(503, "") } else Say(200, "here") }
+        assertEquals("here", Net.Pages().get("http://127.0.0.1:${t.address.port}/x")); assertEquals(2, asked.size); t.stop(0)
+        val gone = server { Say(404, "no") }; assertNull(Net.Pages().get("http://127.0.0.1:${gone.address.port}/y")); gone.stop(0)
+    }
+
     @Test fun `weather for here, there and later`() = runBlocking {
         sky(); val f = finder()
         val now = f.find("What's the weather like?")!!; assertEquals("*15°* and partly cloudy in Lahore, feels like 10°.| Today 7° to 19°.", now.say); assertEquals("Lahore", now.guessed); assertTrue(fetched.any { "name=Karachi" in it })

@@ -41,13 +41,13 @@ fun Tricks() {
             Line("Little thoughts", icon = "chat", tint = tint(2)) { Toggle(store.thoughts, "Little thoughts") { store.thoughts = it } }; Rule()
             Line("Your own lines", if (store.ownLines.isEmpty()) "Inside jokes, reminders, compliments" else "${store.ownLines.size} so far", "text", tint(0), onTap = { way.sheet = { Lines() } }) { Glyph("next", 18.dp, t.faint) }
         }
-        if (store.later.isNotEmpty()) Section("Waiting to ring") {
+        if (store.later.isNotEmpty()) Section("Coming up") {
             var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
-            for ((i, l) in store.later.sortedBy { it.at }.withIndex()) { if (i > 0) Rule(); Line(l.what.ifBlank { if (l.timer) "Timer" else "Reminder" }, if (l.timer) "in " + Times.show(((l.at - now) / 1000).toInt().coerceAtLeast(0)) else o.clock(l.at), if (l.timer) "clock" else "bell", tint(2)) { Round("cross", "Cancel") { o.cancel(l.id) } } }
+            for ((i, l) in store.later.sortedBy { it.at }.withIndex()) { if (i > 0) Rule(); Line(l.what.ifBlank { if (l.timer) "Timer" else "Reminder" }, if (l.timer) "in " + Times.show(((l.at - now) / 1000).toInt().coerceAtLeast(0)) else if (l.days.isEmpty()) o.clock(l.at) else Times.days(l.days.map { java.time.DayOfWeek.of(it) }.toSet()).replaceFirstChar { it.uppercase() } + " at " + o.clock(l.at).substringAfterLast(" at "), if (l.timer) "clock" else if (l.order) "spark" else "bell", tint(if (l.order) 4 else 2)) { Round("cross", "Cancel") { o.cancel(l.id) } } }
         }
         Section("List & notes") {
             Line("Your list", if (store.list.isEmpty()) "“Add milk to my list”" else store.list.take(4).joinToString(", ") + (if (store.list.size > 4) "…" else ""), "check", onTap = { way.sheet = { Papers("Your list", "Something to get or do", { store.list }) { store.list = it } } }) { Glyph("next", 18.dp, t.faint) }; Rule()
-            Line("Notes", if (store.notes.isEmpty()) "“Take a note: the blue paint was perfect”" else store.notes.first(), "note", tint(6), onTap = { way.sheet = { Papers("Notes", "Something worth keeping", { store.notes }) { store.notes = it } } }) { Glyph("next", 18.dp, t.faint) }
+            Line("Notes", if (store.notes.isEmpty()) "“Take a note: the blue paint was perfect”" else store.notes.first(), "page", tint(6), onTap = { way.sheet = { Papers("Notes", "Something worth keeping", { store.notes }) { store.notes = it } } }) { Glyph("next", 18.dp, t.faint) }
         }
     }
 }

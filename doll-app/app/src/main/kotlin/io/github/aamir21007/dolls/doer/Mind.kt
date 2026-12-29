@@ -55,7 +55,8 @@ class Mind(private val c: Context, private val store: Store, private val brain: 
 
     private val net = Net()
     private val ai = Gemini({ Secret.key })
-    private val finder = Finder({ u -> try { net.get(u).takeIf { it.ok }?.text } catch (e: IOException) { null } }, object : Finder.Here {
+    private val pages = Net.Pages(net)
+    private val finder = Finder({ u -> pages.get(u) }, object : Finder.Here {
         override val town get() = store.town
         override val guess get() = ZoneId.systemDefault().id.let { if ('/' !in it || it.startsWith("Etc")) "" else it.substringAfterLast('/').replace('_', ' ') }
         override val land get() = land()

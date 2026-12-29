@@ -134,7 +134,8 @@ class Blink : Activity() {
         super.onResume(); if (done) return; done = true; val s = DollApp.store
         // The shortcut for Silent Mode works without calling anybody out.
         if (intent.action == DollService.QUIET && !DollService.running) { s.silent = !s.silent; Toast.makeText(this, if (s.silent) "Silent Mode is on" else "Silent Mode is off", Toast.LENGTH_SHORT).show() }
-        else if (!DollService.start(this, intent.action, seen = true)) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        else if (intent.hasExtra("later") && !Laters.settle(this, intent.getIntExtra("later", 0))) Unit
+        else if (!DollService.start(this, intent.action, seen = true, text = intent.getStringExtra("text"))) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         window.decorView.postDelayed({ finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }, 60)
     }
 }

@@ -23,8 +23,8 @@ import kotlin.reflect.KProperty
 
 enum class Mode(val label: String) { AUTO("Auto"), DAY("Day"), NIGHT("Night") }
 
-/** A timer or a reminder that has not gone off yet. */
-data class Later(val id: Int, val at: Long, val what: String, val timer: Boolean, val days: Set<Int> = emptySet(), val every: Int = 0)
+/** A timer or a reminder that has not gone off yet, or a command ([order]) that waits for its time. */
+data class Later(val id: Int, val at: Long, val what: String, val timer: Boolean, val days: Set<Int> = emptySet(), val every: Int = 0, val order: Boolean = false)
 
 /** Something that remembers its value across restarts, and that screens can watch. */
 class Kept<T>(private val state: MutableState<T>, private val changed: () -> Unit) {
@@ -197,7 +197,7 @@ class Store(private val disk: Disk) {
         put("shifts", JSONArray().also { a -> shifts.forEach { a.put(JSONObject().put("away", it.away).put("cover", it.cover).put("until", it.until)) } })
         put("recipes", JSONArray().also { a -> recipes.forEach { a.put(JSONObject().put("name", it.name).put("says", JSONArray(it.says)).put("steps", JSONArray(it.steps)).put("on", it.on)) } })
         put("list", JSONArray(list)); put("notes", JSONArray(notes))
-        put("later", JSONArray().also { a -> later.forEach { a.put(JSONObject().put("id", it.id).put("at", it.at).put("what", it.what).put("timer", it.timer).put("days", JSONArray(it.days.toList())).put("every", it.every)) } })
+        put("later", JSONArray().also { a -> later.forEach { a.put(JSONObject().put("id", it.id).put("at", it.at).put("what", it.what).put("timer", it.timer).put("days", JSONArray(it.days.toList())).put("every", it.every).put("order", it.order)) } })
         put("appName", appName); put("appIcon", appIcon); put("lead", lead)
         put("dolls", JSONObject().also { o -> dolls.forEach { o.put(it.id, it.write()) } })
     }
@@ -211,7 +211,7 @@ class Store(private val disk: Disk) {
         shifts = j.optJSONArray("shifts")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Shift(it.optString("away"), it.optString("cover"), it.optLong("until")) }.filter { s -> dolls.any { it.id == s.away } } } ?: emptyList()
         recipes = j.optJSONArray("recipes")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Recipe(it.optString("name"), texts(it, "says"), texts(it, "steps"), it.optBoolean("on", true)) } } ?: emptyList()
         list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); lesson = j.optInt("lesson", lesson); welcomeStep = j.optInt("welcomeStep", 0)
-        later = j.optJSONArray("later")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { o -> Later(o.optInt("id"), o.optLong("at"), o.optString("what"), o.optBoolean("timer"), o.optJSONArray("days")?.let { d -> List(d.length()) { d.optInt(it) }.toSet() } ?: emptySet(), o.optInt("every")) } } ?: emptyList()
+        later = j.optJSONArray("later")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { o -> Later(o.optInt("id"), o.optLong("at"), o.optString("what"), o.optBoolean("timer"), o.optJSONArray("days")?.let { d -> List(d.length()) { d.optInt(it) }.toSet() } ?: emptySet(), o.optInt("every"), o.optBoolean("order")) } } ?: emptyList()
         appName = j.optString("appName", appName); appIcon = j.optString("appIcon", appIcon); lead = j.optString("lead", lead)
         j.optJSONObject("dolls")?.let { o -> dolls.forEach { d -> o.optJSONObject(d.id)?.let(d::read) } }
     }

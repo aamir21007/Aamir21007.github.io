@@ -153,6 +153,45 @@ class BrainTest {
         assertEquals(Act.Shoot("photo"), brain().understand(listOf("open the camera and take a photo"), now)!!.steps.single()); assertTrue(act("write down that the key is under the mat") is Act.Note); assertTrue(act("follow me") is Act.Stay)
     }
 
+    @Test fun `commands with a time wait for it`() {
+        fun at(s: String) = act(s) as? Act.At ?: error("$s → ${brain().understand(listOf(s), now)?.steps}")
+        val today = now.toLocalDate()
+        for (s in listOf("call Mom at 5 pm", "at 5 pm call Mom", "please call Mom at 5 pm")) { val a = at(s); assertEquals(today.atTime(17, 0), a.at, s); assertEquals("Call Mom", a.say, s) }
+        assertEquals(now.plusMinutes(10), at("call Mom in 10 minutes").at); assertEquals("Turn off the torch", at("in ten minutes turn off the torch").say); assertEquals("Play some music", at("play some music at 7").say); assertEquals("Turn on do not disturb", at("turn on do not disturb at 11 pm").say)
+        at("tomorrow at 9 text Mom happy birthday").let { assertEquals(today.plusDays(1).atTime(9, 0), it.at); assertEquals("Text Mom happy birthday", it.say) }
+        at("every day at 8 text Mom good morning").let { assertEquals(7, it.days.size); assertEquals("Text Mom good morning", it.say) }; assertEquals("Text Mom good morning", at("text Mom good morning every day at 8").say)
+        assertEquals("Text Mom saying I'm leaving", at("text Mom at 5 pm saying I'm leaving").say); assertEquals("Set the volume to 20 percent", at("set the volume to 20 percent at 10 pm").say); assertEquals("Open YouTube", at("open YouTube at 8 tonight").say)
+        // What was planned is understood when its time comes.
+        for (s in listOf("call Mom at 5 pm", "text Mom at 5 pm saying I'm leaving", "turn on do not disturb at 11 pm")) assertTrue(brain().understand(listOf(at(s).say), now)!!.steps.single() !is Act.At, s)
+        assertEquals(listOf(Act.Wait(5), Act.Shoot("selfie")), brain().understand(listOf("take a selfie in 5 seconds"), now)!!.steps)
+        // A time inside a message stays there, and everything with a time of its own keeps it.
+        assertEquals("I'll be there at 5", (act("text Mom I'll be there at 5") as Act.Send).body); assertTrue(act("remind me to call Mom at 5") is Act.Remind); assertTrue(act("wake me up at 7") is Act.Alarm); assertTrue(act("set a timer for 10 minutes") is Act.Timer); assertTrue(act("what's the weather tomorrow") is Act.Look); assertTrue(act("put dentist in my calendar for Friday at 3") is Act.Event)
+        assertTrue(act("navigate to the station") is Act.Go); assertTrue(act("call Mom") is Act.Call)
+        // Two things in one breath, one of them later.
+        val two = brain().understand(listOf("call Mom at 5 and text Sam I'm late"), now)!!.steps; assertEquals("Call Mom", (two[0] as Act.At).say); assertEquals("I'm late", (two[1] as Act.Send).body); assertEquals(2, two.size)
+        at("at 10 pm turn off the torch and set the volume to 20 percent").let { a -> assertEquals("Turn off the torch and set the volume to 20 percent", a.say); assertEquals(listOf(Act.Torch(false), Act.Volume(Level.SET, 20)), brain().understand(listOf(a.say), now)!!.steps) }
+        // Done now and undone again.
+        for ((s, a) in mapOf("turn on the torch for 5 minutes" to Act.Torch(true), "turn on do not disturb for two hours" to Act.Quiet(true), "silence my phone for an hour" to Act.Ringer(0), "play some music for 20 minutes" to null, "take a nap for 10 minutes" to Act.Nap(true))) {
+            val p = brain().understand(listOf(s), now)!!.steps; assertEquals(2, p.size, s); if (a != null) assertEquals(a, p[0], s); val u = p[1] as Act.At; assertTrue(u.at > now); val back = brain().understand(listOf(u.say), now)!!; assertTrue(back.score > 0.9f, u.say); assertTrue(p[0] != back.steps.single(), s)
+        }
+        brain().understand(listOf("turn on do not disturb until 7 am"), now)!!.steps.let { assertEquals(Act.Quiet(true), it[0]); assertEquals(7, (it[1] as Act.At).at.hour); assertEquals(2, it.size) }
+        assertTrue(act("call the plumber tomorrow") is Act.Cannot)
+        // "Later" is no time, and "when I get home" is nothing a clock can tell: never done at once.
+        for (s in listOf("call Mom later", "call Mom when I get home", "open YouTube when the battery is full", "turn off the torch after dinner", "call Mom if she's awake")) assertTrue(act(s) is Act.Cannot, "$s → ${act(s)}")
+        assertTrue(act("call Mom when you can") is Act.Call); assertEquals("I'll call later", (act("text Mom I'll call later") as Act.Send).body)
+    }
+
+    @Test fun `wishes, and who has called`() {
+        assertEquals("Happy birthday!", (act("wish Mom a happy birthday") as Act.Send).body); assertEquals("Good luck!", (act("wish Sam good luck") as Act.Send).body); (act("wish Sam a merry christmas on whatsapp") as Act.Send).let { assertEquals("Merry christmas!", it.body); assertEquals(Via.WHATSAPP, it.via) }; assertTrue(act("wish me luck") !is Act.Send)
+        for (s in listOf("who called me", "did Sam call me", "show my missed calls", "check my call log", "any missed calls")) assertEquals(Act.Calls, act(s), s)
+    }
+
+    @Test fun `what is no message stays here`() {
+        for (s in listOf("let Sam go", "let it go", "tell Mom about the party", "tell Mom the truth", "tell Mom a joke", "text Sam a joke", "tell Sam what time it is", "text Mom my number", "don't call Mom", "never text Sam again", "I was going to call Mom", "should I call Mom", "did Sam call me", "call me Sam", "call it a day", "call me later", "message from Sam", "read the message from Sam", "who texted me", "don't send it", "stop sending messages", "I don't want to text Mom", "text me when you are done", "answer me", "answer the question"))
+            assertTrue(brain().understand(listOf(s), now)?.steps?.none { it is Act.Send || it is Act.Call } ?: true, "$s → ${brain().understand(listOf(s), now)?.steps}")
+        for ((s, b) in mapOf("tell Mom the food was great" to "The food was great", "text Sam the door is open" to "The door is open", "text Sam the meeting got cancelled" to "The meeting got cancelled", "tell Sam good job" to "Good job", "text Sam where are you" to "Where are you", "let Sam know I'm here" to "I'm here")) assertEquals(b, (act(s) as? Act.Send)?.body, "$s → ${act(s)}")
+    }
+
     @Test fun `ways, meetings and orders`() {
         assertEquals(Act.Go("the airport"), act("how long does it take to get to the airport")); assertEquals(Act.Go("Oxford"), act("how far is it to Oxford")); assertTrue(act("how long does it take to get to the moon") is Act.Look); assertTrue(act("how far is the moon") is Act.Look)
         assertEquals(Act.Agenda(LocalDate.of(2026, 3, 11)), act("when is my next appointment"))

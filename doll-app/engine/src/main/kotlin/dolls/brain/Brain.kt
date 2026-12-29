@@ -38,13 +38,14 @@ class Brain(var book: Book = Book()) {
         READS.matchEntire(p.line)?.let { m -> one(Phrase(when (m.groupValues[1][0]) { 'w' -> "open whatsapp"; 'n' -> "show notifications"; 'e', 'i' -> "check my email"; else -> if (m.groupValues[1].startsWith("mail")) "check my email" else "open messages" }), now)?.let { return Plan(it.steps + Act.Wait(2) + Act.Hand(Press.READ), 0.70f, raw) } }
         // "Swap Pom for Quip" is one going home and another one coming out.
         SWAP.matchEntire(p.line)?.let { m -> read("send ${m.groupValues[1]} home and call ${m.groupValues[2]}", now, 3)?.takeIf { it.steps.size == 2 && it.steps.all { s -> s is Act.Doll } }?.let { return Plan(it.steps, it.score, raw) } }
+        later(p, now, depth)?.let { return it }
         several(p, now)?.let { return it }
         val whole = one(p, now)
         // Several commands in one breath. Only split where both halves stand on their own.
         if (p.size > 3 && depth < 4) for (g in JOINS) {
             val n = g.split(' ').size
             for (i in 1 until p.size - n) if (p.part(i, i + n).line == g) {
-                val left = one(p.part(0, i), now) ?: continue
+                val left = later(p.part(0, i), now, 4) ?: one(p.part(0, i), now) ?: continue
                 // "text mom I'm late and call dad": loose joins must not cut into a message.
                 val clear = g != "and"; val a = left.steps.last()
                 // "Tell Mom good night and set an alarm for seven": the second half can only be meant for the phone.
@@ -58,7 +59,45 @@ class Brain(var book: Book = Book()) {
                 if (whole == null || mine || score >= whole.score - (if (clear) 0.20f else 0.02f)) return Plan(left.steps + (if (a is Act.Shoot && right.steps[0] == a) right.steps.drop(1) else right.steps), score, raw)
             }
         }
-        return whole
+        // "Call the dentist tomorrow": what stands in the way is worth saying even though it has time.
+        return whole ?: Grammar.times(p.trimmed(book.names).withoutTail(), now).firstNotNullOfOrNull { (rest) -> one(rest, now)?.takeIf { it.steps.single() is Act.Cannot && it.score > 0.85f } }
+    }
+
+    /** "Call Mom at five", "in ten minutes turn off the torch": done when the time has come. */
+    private fun later(p: Phrase, now: LocalDateTime, depth: Int): Plan? {
+        val full = p.trimmed(book.names).withoutTail(); if (full.size < 3) return null
+        during(full, now)?.let { return it }
+        // Things to wait for that are no time.
+        VAGUE.find(full.line)?.let { v ->
+            val rest = full.part(0, full.line.substring(0, v.range.first).split(' ').size); val plan = one(rest, now)
+            if (plan != null && plan.score >= 0.88f && plan.steps.all { waits(it) && it !is Act.Send && it !is Act.Search && it !is Act.Play }) return Plan(listOf(Act.Cannot(if (v.groupValues[1].isEmpty()) "*When* exactly?| Give me a time, like “at five”." else "I can only wait for a *time,*| like “at five”.")), plan.score, p.text)
+        }
+        for ((rest, m, last) in Grammar.times(full, now)) {
+            // A time in front holds for everything that follows.
+            val plan = several(rest, now) ?: one(rest, now)?.takeIf { it.score >= 0.88f } ?: (if (last || depth > 2) null else read(rest.text, now, 3)) ?: continue; if (plan.score < 0.88f || !plan.steps.all(::waits)) continue
+            // "Text Mom I'll be there at five": here the time is part of the message.
+            if (last && plan.steps.any { it is Act.Send && !GREETS.containsMatchIn(it.body.lowercase()) }) continue
+            val wait = java.time.Duration.between(now, m.at).seconds
+            // A few seconds are waited for on the spot. Longer than that, and other commands would have to wait as well.
+            return if (m.days.isEmpty() && wait in 1..20) Plan(listOf(Act.Wait(wait.toInt())) + plan.steps, plan.score, p.text) else Plan(listOf(Act.At(m.at, Grammar.tidy(rest.text), m.days)), plan.score, p.text)
+        }
+        return null
+    }
+    /** "The torch for five minutes", "silence the phone until eight": done now, and undone again. */
+    private fun during(p: Phrase, now: LocalDateTime): Plan? {
+        val i = (p.size - 2 downTo 1).firstOrNull { p.word(it) == "for" || p.word(it) == "until" || p.word(it) == "till" } ?: return null; val rest = p.part(i + 1).line
+        val end = if (p.word(i) == "for") Times.span(rest)?.let { now.plusSeconds(it.toLong()) } else (Times.moment("at $rest", now) ?: Times.moment(rest, now))?.at; if (end == null) return null
+        val plan = one(p.part(0, i), now)?.takeIf { it.score >= 0.88f } ?: return null; val a = plan.steps.single()
+        val undo = when {
+            a is Act.Torch && a.on != false -> "Turn off the torch"; a is Act.Quiet && a.on -> "Turn off do not disturb"; a is Act.Ringer && a.mode < 2 -> "Turn the ringer on"; a is Act.Silent && a.on -> "Turn off silent mode"
+            a is Act.Volume && a.level == Level.MUTE -> "Unmute"; a is Act.Play || a is Act.Media && a.key == Key.PLAY -> "Pause the music"; a is Act.Nap && a.on -> "Wake up"; else -> return null
+        }
+        return Plan(listOf(a, Act.At(end, undo)), plan.score, p.text)
+    }
+    /** What can be done by itself later on. Alarms, reminders and questions have a time of their own. */
+    private fun waits(a: Act) = when (a) {
+        is Act.Send, is Act.Call, is Act.Open, is Act.Go, is Act.Play, is Act.Media, is Act.Torch, is Act.Volume, is Act.Bright, is Act.Ringer, is Act.Quiet, is Act.Panel, is Act.Turn, is Act.Shoot, is Act.Silent, is Act.Nap, is Act.Do, is Act.Doll, is Act.AllDolls, is Act.Theme, is Act.Physics, is Act.Wear -> true
+        is Act.Search -> a.where != Where.WEB; is Act.Hand -> a.press != Press.READ; is Act.Tell -> a.fact == Fact.JOKE || a.fact == Fact.FACT; else -> false
     }
 
     /** "Text Mom and Dad that I'm late" is a message to each of them. */
@@ -134,6 +173,10 @@ class Brain(var book: Book = Book()) {
     companion object {
         /** Below this it is only a guess. */
         const val SURE = 0.72f
+        /** The first group is there if it is something that happens, not just "some time". */
+        private val VAGUE = Regex(" (?:(?:later(?: today| on)?|some ?time(?: later| soon)?|soon|eventually)$|(when(?:ever)?|as soon as|once|after|before|if|unless|while) (?!(?:you (?:can|want|like|have|are|get|could|would)|youre|possible|that$|more$|again$|i forget)\\b).+$)")
+        /** Messages that nobody would put a time into. */
+        private val GREETS = Regex("^(?:good (?:morning|night|evening|afternoon)|hello|hi|hey|happy .+|merry .+|i (?:love|miss) you|sweet dreams|sleep well|good luck)[!. ]*$")
         private val MINE = Regex("^(?:please )?(?:(?:set|start|cancel) (?:an?|the|my) (?:alarm|timer|stopwatch|reminder)|wake me up|play (?:some )?(?:music|a song)|take a screenshot|navigate (?:me )?(?:to|home))\\b")
         private val READS = Regex("(?:please )?(?:(?:read|tell) (?:me |out )?|what are |whats in |any |do i have (?:any )?)(?:my |the )?(?:new |latest |last |unread |recent )*(messages?|texts?|text messages?|sms|emails?|mails?|e mails?|inbox|whats ?apps?|whats ?app messages?|notifications?)(?: to me| out| out loud| aloud| say)?(?: please)?")
         private val SWAP = Regex("(?:please )?(?:swap|switch|exchange|replace|trade) (.+?) (?:for|with|by|against) (.+?)(?: please)?")

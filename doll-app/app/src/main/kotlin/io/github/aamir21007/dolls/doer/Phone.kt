@@ -14,7 +14,9 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import dolls.brain.App
@@ -61,7 +63,20 @@ object Phone {
         return Book(apps(c), if (contacts(c)) people(c) else emptyList(), names, store.recipes)
     }
 
-    fun apps(c: Context): List<App> {
+    fun apps(c: Context): List<App> { val all = launchers(c); return all + roles(c, all) }
+
+    /** "Open the calendar" works in every language of the phone: these are found by what they are for, if none of them has the English name. */
+    private fun roles(c: Context, all: List<App>): List<App> {
+        fun of(category: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, category)
+        return listOf(
+            "Phone" to Intent(Intent.ACTION_DIAL), "Messages" to of(Intent.CATEGORY_APP_MESSAGING), "Contacts" to of(Intent.CATEGORY_APP_CONTACTS), "Calendar" to of(Intent.CATEGORY_APP_CALENDAR), "Clock" to Intent(AlarmClock.ACTION_SHOW_ALARMS), "Calculator" to of(Intent.CATEGORY_APP_CALCULATOR),
+            "Camera" to Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "Gallery" to of(Intent.CATEGORY_APP_GALLERY), "Music" to of(Intent.CATEGORY_APP_MUSIC), "Email" to of(Intent.CATEGORY_APP_EMAIL), "Browser" to of(Intent.CATEGORY_APP_BROWSER), "Maps" to of(Intent.CATEGORY_APP_MAPS), "Settings" to Intent(Settings.ACTION_SETTINGS),
+        ).filter { (name, _) -> all.none { it.label.equals(name, true) } }.mapNotNull { (name, i) ->
+            val pack = runCatching { c.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName }.getOrNull(); all.firstOrNull { it.id.startsWith("$pack/") }?.let { App(name, it.id) }
+        }
+    }
+
+    private fun launchers(c: Context): List<App> {
         val pm = c.packageManager
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).filter { it.activityInfo.packageName != c.packageName }
             .map { App(it.loadLabel(pm).toString(), "${it.activityInfo.packageName}/${it.activityInfo.name}") }.distinctBy { it.id }.sortedBy { it.label.lowercase() }

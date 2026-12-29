@@ -95,6 +95,9 @@ def doll():
         if w: return max(w, key=lambda b: b[1])
         time.sleep(0.4)
     return None
+def spot(b):
+    """Where the feet are, to the pixel. A window is 64 by 88 dots with the feet at 78, or 112 by 124 with the feet at 108 while the doll swings something big."""
+    big = abs((b[2] - b[0]) / (b[3] - b[1]) - 112 / 124) < 0.01; return round((b[0] + b[2]) / 2), round(b[3] - (16 / 112 if big else 10 / 64) * (b[2] - b[0]))
 def gap():
     """How far the lowest bubble keeps above the feet of the doll that says it, in dots of the doll. Its window is 64 by 88 of them, with the feet at 78."""
     d = doll()
@@ -121,6 +124,7 @@ def until(ok, seconds=12, step=0.7):
         if ok(): return True
         if time.time() > end: return False
         time.sleep(step)
+def keys(): return "mInputShown=true" in sh("dumpsys", "input_method")
 def running(): return "DollService" in sh("dumpsys", "activity", "services", PKG)
 def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollService -a say --ez seen true --es text {shlex.quote(text)}"
 def order(text): return sh(ordering(text))
@@ -187,7 +191,7 @@ if check(b is not None, "a doll is standing on the home screen"):
     # Put down in mid-air, it stays exactly there.
     b = doll() or b; x, y = feet(b); strip("put", 5, 0.4, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 700", lead=0.9); time.sleep(1.5); a = doll()
     if check(a is not None and a[3] < H * 0.55, "it is where the finger let go"):
-        time.sleep(9); c = doll(); say("put down at", a, "and later at", c); check(c is not None and abs(c[0] - a[0]) < 25 and abs(c[3] - a[3]) < 25, "it stays exactly where it was put"); shot("after-put")
+        time.sleep(9); c = doll(); say("put down at", spot(a), "and later at", c and spot(c)); check(c is not None and abs(spot(c)[0] - spot(a)[0]) < 5 and abs(spot(c)[1] - spot(a)[1]) < 5, "it stays exactly where it was put"); shot("after-put")
     # With doll physics it falls, gets hurt and cries; bothered too often, somebody else takes over.
     order("doll physics on"); time.sleep(3.5); b = doll() or b; x, y = feet(b)
     strip("fall", 7, 0.45, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.25)} 500", lead=0.75); time.sleep(1.5); a = doll(); check(a is not None and a[3] > H * 0.75, "with physics it falls to the ground"); shot("after-fall")
@@ -259,15 +263,23 @@ if not BRIEF:
     sh("am", "start", "-n", f"{PKG}/.stage.Blink"); time.sleep(2); check(until(running), "the shortcut calls them out"); time.sleep(2)
 
 # ---- A party, naps and wandering -------------------------------------------------------------------------
-sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.5)
+# Meanwhile two commands wait for their time, by the phone's own alarm clock.
+sh("input", "keyevent", "3"); time.sleep(1.5); order("open settings in 100 seconds"); first = time.time(); time.sleep(3); shot("later"); check("settings" not in front(), "a command with a time is not done at once")
+if not BRIEF: time.sleep(3); order("open the clock in 130 seconds"); second = time.time(); time.sleep(4)
+order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.5)
 order("go to sleep"); time.sleep(5); shot("naps"); cpu("all asleep")
 order("wake up"); time.sleep(4)
+check(until(lambda: "settings" in front(), max(5, first + 130 - time.time())), "it is done when its time has come"); shot("later-done"); sh("input", "keyevent", "3")
+if not BRIEF:
+    # The other one comes due with the phone put away: a note waits on the lock screen, and it is done once the phone is opened.
+    sh("input", "keyevent", "223"); check(until(lambda: said("It’s time!"), max(5, second + 160 - time.time())), "a locked phone gets a note instead"); check("clock" not in front(), "nothing opens behind the lock")
+    sh("input", "keyevent", "224"); time.sleep(1); shot("later-locked"); sh("wm", "dismiss-keyguard"); check(until(lambda: "clock" in front(), 15), "what waited is done once the phone is opened"); shot("later-unlocked"); sh("input", "keyevent", "3"); time.sleep(1.5)
 if not BRIEF:
     for k in range(3): time.sleep(7); shot(f"wander-{k + 1}")
     sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); sh("am", "start", "-a", "android.intent.action.SHOW_ALARMS"); time.sleep(4); shot("sideways"); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(2)
 
 # ---- The app's pages -------------------------------------------------------------------------------------
-sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); shot("app-home")
+sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); check(not keys(), "no keyboard until somebody wants to type"); press("Home", exact=True); shot("app-home")
 # Commands can be typed as well.
 if press("Type a command", wait=1.8):
     shot("typing"); sh("input", "text", "open%ssettings"); time.sleep(1.2); shot("typed"); press("Send", exact=True, wait=4); shot("typed-done"); check("settings" in front(), "a typed command is carried out")

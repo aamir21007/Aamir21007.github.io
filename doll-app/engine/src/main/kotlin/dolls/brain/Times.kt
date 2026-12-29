@@ -134,5 +134,7 @@ object Times {
 
     private fun two(n: Int) = n.toString().padStart(2, '0')
     fun clock(t: LocalTime, h24: Boolean = false): String = if (h24) two(t.hour) + ":" + two(t.minute) else "${(t.hour + 11) % 12 + 1}:${two(t.minute)} ${if (t.hour < 12) "AM" else "PM"}"
+    /** "every day", "on weekdays", "every Monday and Friday". */
+    fun days(d: Set<DayOfWeek>): String = when { d.size == 7 -> "every day"; d == WORK.toSet() -> "on weekdays"; d == REST.toSet() -> "at the weekend"; else -> d.sorted().map { x -> x.name.lowercase().replaceFirstChar { it.uppercase() } }.let { n -> "every " + if (n.size == 1) n[0] else n.dropLast(1).joinToString(", ") + " and " + n.last() } }
     fun day(d: LocalDate, now: LocalDate): String = when (Duration.between(now.atStartOfDay(), d.atStartOfDay()).toDays()) { 0L -> "today"; 1L -> "tomorrow"; in 2L..6L -> d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }; else -> "${d.dayOfMonth} ${d.month.name.lowercase().replaceFirstChar { it.uppercase() }}" }
 }
