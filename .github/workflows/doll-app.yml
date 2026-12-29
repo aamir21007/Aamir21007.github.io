@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the run before it. A run that somebody starts again keeps to itself: it must not stop the newest one.
 concurrency:
-  group: doll-app-${{ github.ref }}
+  group: doll-app-${{ github.ref }}-${{ github.run_attempt == 1 && 'latest' || github.run_id }}
   cancel-in-progress: true
 
 jobs:

@@ -30,7 +30,7 @@ enum class Where { WEB, YOUTUBE, MAPS, STORE, IMAGES, SPOTIFY, WIKI, APP }
 enum class Via { SMS, WHATSAPP }
 enum class Dir { UP, DOWN, LEFT, RIGHT }
 enum class Sheet(val label: String) { WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DATA("mobile data"), PLANE("airplane mode"), HOTSPOT("hotspot"), LOCATION("location"), NFC("NFC"), BATTERY("battery"), DISPLAY("display"), SOUND("sound"), APPS("apps"), STORAGE("storage"), LANGUAGE("language"), ACCESSIBILITY("accessibility"), PRIVACY("privacy"), DATE("date and time"), UPDATE("system update"), WALLPAPER("wallpaper"), DARK("dark theme"), SETTINGS("settings") }
-enum class Key { PLAY, PAUSE, NEXT, PREVIOUS, STOP }
+enum class Key { PLAY, PAUSE, NEXT, PREVIOUS, STOP, FORWARD, REWIND }
 enum class Press { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK, SHOT, LOCK, POWER, SPLIT, ENTER, CLOSE, NUMBERS, NUMBERS_OFF, READ, /** Every app that is still open is put away. */ CLEAR }
 enum class Fact { TIME, DATE, BATTERY, STORAGE, JOKE, FACT, THOUGHT, HELLO, THANKS, WHO, HOW, LOVE, BYE, MORNING, NIGHT, PRAISE, SORRY }
 /** Things that are waiting to go off. */

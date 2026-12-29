@@ -21,6 +21,7 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- Android 8.0, and only that one, does not send a text without this. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" android:maxSdkVersion="26" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />

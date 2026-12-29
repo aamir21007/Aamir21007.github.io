@@ -96,7 +96,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Go -> if (go(*(if (a.near) arrayOf(view("geo:0,0?q=${enc(a.place)}")) else if (a.place.isBlank()) arrayOf(view("geo:0,0")) else arrayOf(view("google.navigation:q=${enc(a.place)}"), view("geo:0,0?q=${enc(a.place)}"))), view("https://www.google.com/maps/search/?api=1&query=${enc(a.place)}"))) done else no("I couldn't find a map app.")
         is Act.Play -> play(a, spark)
         is Act.Watch -> watch(a, spark)
-        is Act.Media -> { key(when (a.key) { Key.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY; Key.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE; Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT; Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; Key.STOP -> KeyEvent.KEYCODE_MEDIA_STOP }); if (a.key == Key.PLAY && !waitFor(2600) { playing }) play(Act.Play(""), spark) else done }
+        is Act.Media -> { key(when (a.key) { Key.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY; Key.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE; Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT; Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; Key.STOP -> KeyEvent.KEYCODE_MEDIA_STOP; Key.FORWARD -> KeyEvent.KEYCODE_MEDIA_FAST_FORWARD; Key.REWIND -> KeyEvent.KEYCODE_MEDIA_REWIND }); if (a.key == Key.PLAY && !waitFor(2600) { playing }) play(Act.Play(""), spark) else done }
         is Act.Call -> call(a, spark)
         is Act.Send -> send(a, spark)
         is Act.Mail -> if (go(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${a.who?.email.orEmpty()}")).putExtra(Intent.EXTRA_SUBJECT, a.subject).putExtra(Intent.EXTRA_TEXT, a.body))) done else no("I couldn't find an email app.")
@@ -467,6 +467,7 @@ class Doer(private val c: Context, private val store: Store) {
 
     private suspend fun tap(a: Act.Tap, spark: (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands
+        if ((a.label == "answer" || a.label == "decline" || a.label == "end call") && ringing(a.label)) return done
         CONTROLS[a.label]?.let { return control(h, a.label, it, spark) }
         // Not in sight? It may be just outside of the screen or further down the page. Come back if it is not there either.
         suspend fun look() = h.find(a.label) ?: h.reveal(a.label)?.let { r -> delay(650); h.find(a.label) ?: r }
@@ -475,6 +476,13 @@ class Doer(private val c: Context, private val store: Store) {
         if (t == null) { repeat(pages) { h.scroll(Dir.UP); delay(260) }; h.numbers(true); return Outcome(false, "I can't find “${a.label}”.", stuck = "I can't see “${a.label}” here.| Which *number* is it?", options = listOf("Skip it")) }
         spark(t); delay(420)
         return if (h.tap(t, a.long)) done else no("“${t.label}” won't budge.")
+    }
+
+    /** Calls are taken and ended by Android itself, if it lets us. That works even from across the room. */
+    private suspend fun ringing(what: String): Boolean {
+        if (audio.mode == AudioManager.MODE_NORMAL || !Blink.allow(c, android.Manifest.permission.ANSWER_PHONE_CALLS)) return false
+        val t = c.sys<android.telecom.TelecomManager>()
+        @Suppress("DEPRECATION", "MissingPermission") return runCatching { if (what == "answer") { t.acceptRingingCall(); waitFor(2500) { audio.mode == AudioManager.MODE_IN_CALL } } else Build.VERSION.SDK_INT >= 28 && t.endCall() }.getOrDefault(false)
     }
 
     /** The buttons on a film hide until somebody touches the picture. */

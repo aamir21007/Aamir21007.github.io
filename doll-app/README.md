@@ -27,9 +27,11 @@ No AI service is involved. What the dolls understand, they understand on the pho
    ends in "and" or "aur" a long one, a message that is being dictated something in between. "That's all" ends it at
    once. What the dolls hear appears in a thought cloud while it is being said.
 2. **Understanding** (`brain/Brain.kt`, `brain/Grammar.kt`). A sentence may hold several wishes: "first do this, and
-   while you're at it play some music, then ...". Hindi is turned into the same steps (`brain/Hindi.kt`); the dolls
+   while you're at it play some music, then ...". The border between two wishes is also found when no word marks it
+   ("turn off the wifi open YouTube"). Hindi is turned into the same steps (`brain/Hindi.kt`); the dolls
    always answer in English. Messages are put into the right words on the way (`brain/Relay.kt`): "ask Ali if he is
    coming" is sent as "Are you coming?". What cannot be put safely is not sent.
+   For anything about money the payment app opens; paying stays with the person.
 3. **Doing** (`doer/Doer.kt`, `stage/Show.kt`). One step after the other, without asking back. The full edition also
    presses buttons, types and scrolls in other apps (`app/src/full/`). It has not been told how those apps work: it
    looks for the search, writes, picks the entry that fits and presses play, going by what a person would see

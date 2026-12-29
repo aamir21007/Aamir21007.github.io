@@ -56,13 +56,20 @@ class Brain(var book: Book = Book()) {
             // "Open WhatsApp and tell Mom …" is written there.
             if (o != null && "whatsapp" in o.label.lowercase()) { val w = when (a) { is Act.Send -> a.copy(via = Via.WHATSAPP); is Act.Call -> a.copy(via = Via.WHATSAPP); is Act.Ask -> if (a.gap == Gap.PERSON || a.gap == Gap.BODY || a.gap == Gap.WHICH || a.gap == Gap.SURE) a.copy(via = Via.WHATSAPP) else null; is Act.Cannot -> a.ask?.takeIf { it.gap == Gap.PERSON }?.let { a.copy(ask = it.copy(via = Via.WHATSAPP)) }; else -> null }; if (w != null) { out[out.size - 1] = w; continue } }
             if (a is Act.Open && o?.id == a.app.id) continue
+            // "Open Telegram and send hi to Rahul" is written there, not as a text.
+            if (o != null && a is Act.Send && Regex("^(?:$CHAT)\\b").containsMatchIn(o.label.lowercase())) { out.removeAt(out.size - 1); out += write(o, a.who.name, a.body); continue }
+            // People there need not be in the phone's contacts. The words must be clear, though.
+            if (o != null && (a is Act.Cannot || a is Act.Huh) && Regex("^(?:$CHAT)\\b").containsMatchIn(o.label.lowercase())) {
+                val (who, body) = if (a is Act.Huh) TO.firstNotNullOfOrNull { (r, w, b) -> r.matchEntire(a.said.trim().trimEnd('.', '!'))?.let { it.groupValues[w] to it.groupValues[b] } } ?: ("" to "") else ((a as Act.Cannot).ask?.takeIf { it.gap == Gap.PERSON && !it.call }?.let { q -> (Regex("“(.+)”").find(a.why)?.groupValues?.get(1) ?: "") to q.body } ?: ("" to ""))
+                if (who.isNotBlank() && body.isNotBlank() && who.lowercase() !in NOBODY) { out.removeAt(out.size - 1); out += write(o, who, Grammar.tidy(body)); continue }
+            }
             // "Open the camera and take a selfie" is one picture.
             if (a is Act.Shoot && out.lastOrNull() == Act.Shoot(PHOTO) && CAMERA.containsMatchIn(said)) { out[out.size - 1] = a; continue }
             // The button for it takes a moment to appear.
             if (a == Act.Tap("speaker") && out.lastOrNull() is Act.Call) { out += Act.Wait(2); out += a; continue }
             // "Open Instagram and go to my messages" means the ones in there.
             if (a is Act.Part && o != null && a.app?.id == o.id || a is Act.Search && o != null && a.where == Where.APP && a.app?.id == o.id || a is Act.Pick && o != null && a.app?.id == o.id) { out[out.size - 1] = a; continue }
-            if (o != null) { val n = when (a) { is Act.Part -> a.name; is Act.Open -> into(a.app.label, said); Act.Panel(Sheet.SETTINGS) -> into("settings", said); else -> null }; if (n != null) { out[out.size - 1] = Act.Part(o, n); continue } }
+            if (o != null) { val n = when (a) { is Act.Part -> a.name; is Act.Open -> into(a.app.label, said); Act.Panel(Sheet.SETTINGS) -> into("settings", said); Act.Hand(Press.NOTIFICATIONS) -> "notifications"; else -> null }; if (n != null) { out[out.size - 1] = Act.Part(o, n); continue } }
             // "Open the settings and turn on …" goes straight to the right page.
             if (a is Act.Panel && (out.lastOrNull() == Act.Panel(Sheet.SETTINGS) || o != null && o.label.equals("settings", true))) { out[out.size - 1] = a; continue }
             if (a is Act.Search && a.where == Where.WEB && out.lastOrNull() == Act.Panel(Sheet.SETTINGS)) { val s = book.apps.firstOrNull { it.label.equals("settings", true) }; if (s != null) { out[out.size - 1] = Act.Search(a.what, Where.APP, s); continue } }
@@ -116,6 +123,14 @@ class Brain(var book: Book = Book()) {
         PAY.firstNotNullOfOrNull { it.matchEntire(p.line) }?.let { val a = PAYS.firstNotNullOfOrNull { n -> book.apps.firstOrNull { it.label.lowercase().startsWith(n) } }; return if (a != null) Plan(listOf(Act.Open(a), Act.Say("The *paying* part is yours!", "NOD")), 0.95f, raw) else Plan(listOf(Act.Cannot("*Money* stays in your hands.| And I can’t see a payment app here.")), 0.95f, raw) }
         // "And send the same to Priya."
         (SAME.firstNotNullOfOrNull { it.matchEntire(p.line) } ?: IT.takeIf { just }?.matchEntire(p.line))?.let { m -> told?.takeIf { java.time.Duration.between(it.second, now).abs().toMinutes() < 15 }?.first?.let { s -> read("text ${m.groupValues[1]} saying ${s.body}", now, 5)?.takeIf { r -> r.score > 0.8f && r.steps.all { it is Act.Send || it is Act.Ask } }?.let { r -> return Plan(r.steps.map { a -> if (a is Act.Send) a.copy(via = s.via) else if (a is Act.Ask) a.copy(via = s.via) else a }, r.score, raw) } } }
+        // What comes after "and then" is the next command, not part of the message before it.
+        if (depth < 7) for (i in 1 until p.size - 1) {
+            val g = JOINS.firstOrNull { g -> val n = g.count { it == ' ' } + 1; i + n < p.size && p.part(i, i + n).line == g } ?: continue
+            val left = chains(p.part(0, i), now, depth) ?: continue; val next = p.part(i + g.count { it == ' ' } + 1); val clear = g != "and" && g != "plus"; val words = left.any { it is Act.Type || it is Act.Send }
+            val right = about(left, now) { read(next.text, now, depth + 1) }?.takeIf { it.score >= (if (clear) 0.74f else 0.88f) && it.steps[0].let { a -> a !is Act.Cannot && a !is Act.Huh && (clear || !words || mine(a, next.line)) } } ?: continue
+            return Plan(left + right.steps, minOf(0.95f, right.score), raw)
+        }
+        chains(p, now, depth)?.let { return Plan(it, 0.95f, raw) }
         extra(p, now)?.let { return it }
         // "First …", "and finally …": only says where in the row it stands.
         START.matchEntire(p.line)?.let { m -> val n = p.size - m.groupValues[1].split(' ').size; val rest = p.part(n).let { r -> DOING[r.word(0)]?.let { Phrase("$it ${r.part(1).text}") } ?: r }; val plan = if (rest.size > 1 && (one(p, now)?.score ?: 0f) < 0.95f) read(rest.text, now, depth + 1) else null; if (plan != null && plan.score > 0.8f) return Plan(plan.steps, plan.score, raw) }
@@ -159,6 +174,22 @@ class Brain(var book: Book = Book()) {
         if (half != null && (whole == null || whole.steps[0] is Act.Cannot || whole.score < 0.86f || (whole.steps[0] as? Act.Play)?.what?.let { LINKS.containsMatchIn(it.lowercase()) } == true)) return half
         return whole ?: Grammar.times(p.trimmed(book.names).withoutTail(), now).firstNotNullOfOrNull { (rest) -> one(rest, now)?.takeIf { it.steps.single() is Act.Cannot && it.score > 0.85f } }
     }
+
+    /** Wishes that take several steps, wherever they are said: a message in another messenger, a comment, a reply, something passed on. */
+    private fun chains(p: Phrase, now: LocalDateTime, depth: Int): List<Act>? {
+        /** What was said in that place, spelled as it was said. */
+        fun raw(m: MatchResult, g: Int): String { val r = m.groups[g]!!; val a = p.line.substring(0, r.range.first).count { it == ' ' }; return p.part(a, a + r.value.count { it == ' ' } + 1).text.trim().trimEnd('.', ',', '!', '?').ifEmpty { r.value } }
+        for ((r, who, app, body) in DMS) r.matchEntire(p.line)?.let { m -> if (m.groupValues[who] in NOBODY || m.groupValues[who].startsWith("me ")) return@let; return when (val o = one(Phrase("open " + m.groupValues[app].replace(Regex("^insta$"), "instagram").replace(Regex("^snap$"), "snapchat")), now)?.steps?.single()) { is Act.Open -> write(o.app, raw(m, who), raw(m, body)); null -> null; else -> listOf(o) } }
+        COMMENT.matchEntire(p.line)?.let { m -> return listOf(Act.Tap("comment"), Act.Wait(1), Act.Type(raw(m, 1)), Act.Tap("send")) }
+        REPLY.matchEntire(p.line)?.let { m -> val t = them?.takeIf { java.time.Duration.between(it.second, now).abs().toMinutes() < 15 }?.first; return if (t != null) listOf(Act.Send(t, Grammar.tidy(raw(m, 1)), told?.first?.takeIf { it.who == t }?.via ?: Via.SMS)) else listOf(Act.Type(raw(m, 1)), Act.Tap("send")) }
+        LATEST.firstNotNullOfOrNull { it.matchEntire(p.line) }?.let { m -> val t = one(Phrase("open the chat with " + m.groupValues[1] + m.groupValues.getOrElse(2) { "" }), now)?.steps?.single(); return when (t) { is Act.Talk -> listOf(t, Act.Wait(2), Act.Hand(Press.READ)); is Act.Ask, is Act.Cannot -> listOf(t); else -> null } }
+        SEEK.matchEntire(p.line)?.let { m -> val s = Times.span(m.groupValues[2]) ?: return@let; return List((s / 10).coerceIn(1, 30)) { Act.Media(if (Regex("^(?:rewind|go back|skip back|jump back|move back)|back(?:ward)?s?$").containsMatchIn(p.line)) Key.REWIND else Key.FORWARD) } }
+        SHARE.matchEntire(p.line)?.let { m -> val to = m.groupValues[1]; val a = one(Phrase("open $to"), now)?.takeIf { it.score > 0.9f }?.steps?.single() as? Act.Open; val chat = book.apps.firstOrNull { it.label.equals("whatsapp", true) }
+            return listOf(Act.Tap("share"), Act.Wait(2)) + if (a != null) listOf(Act.Tap(a.app.label.lowercase())) else if (chat != null) listOf(Act.Tap("whatsapp"), Act.Wait(2), Act.Pick(raw(m, 1)), Act.Tap("send"), Act.Wait(1), Act.Tap("send")) else listOf(Act.Pick(raw(m, 1))) }
+        return null
+    }
+    /** Other messengers have no door for this: find the person, write, press send. In some of them the chats have a place of their own. */
+    private fun write(app: App, who: String, body: String): List<Act> = (if (INBOX.containsMatchIn(app.label.lowercase())) listOf(Act.Part(app, "messages"), Act.Search(who, Where.APP)) else listOf(Act.Search(who, Where.APP, app))) + listOf(Act.Pick(who), Act.Type(body), Act.Tap("send"))
 
     /** One command with something added that no rule needs to know: "… three times", "… on speaker". */
     private fun extra(p: Phrase, now: LocalDateTime): Plan? {
@@ -331,11 +362,26 @@ class Brain(var book: Book = Book()) {
         private val ALONE = setOf("stop", "pause", "resume", "mute", "unmute", "skip", "shuffle")
         private val SAME = listOf(Regex("(?:(?:also|then|please|now|and) )*(?:send|text|whatsapp|forward|tell|message|write|say) (?:the )?same(?: (?:thing|message|text))?(?: too| also| as well)? to (.+?)(?: too| also| as well)?"), Regex("(?:(?:also|then|please|now|and) )*(?:text|tell|message|whatsapp|send) (.+?) (?:the )?same(?: (?:thing|message|text))?(?: too| also| as well)?"), Regex("(?:and )?(?:the )?same (?:thing |message )?(?:to|for) (.+?)(?: too| also| as well)?"))
         private const val PHOTO = "photo"; private val CAMERA = Regex("\\b(?:open|start|launch) (?:up )?(?:the |my )?camera\\b")
+        private const val CHAT = "telegram|instagram|insta|facebook messenger|messenger|facebook|signal|snapchat|snap|discord|teams|slack|skype|viber|linkedin|twitter|sharechat|google chat|imo"
+        private val INBOX = Regex("instagram|snapchat|facebook|twitter|linkedin"); private val NOBODY = setOf("me", "us", "it", "this", "that", "a", "something", "message")
+        private class Dm(val r: Regex, val who: Int, val app: Int, val body: Int) { operator fun component1() = r; operator fun component2() = who; operator fun component3() = app; operator fun component4() = body }
+        private val DMS = listOf(
+            Dm(Regex("(?:please )?send (?:a |an )?(?:message|text|msg|dm) to (.+?) (?:on|via|in|through|using) ($CHAT) (?:saying |that |and say |to say )?(.+)"), 1, 2, 3),
+            Dm(Regex("(?:please )?send (?:a |an )?($CHAT) (?:message|text|msg|dm) to (.+?) (?:saying |that |and say )(.+)"), 2, 1, 3),
+            Dm(Regex("(?:please )?(?:message|text|dm|write to|ping|tell|msg) (.+?) (?:on|via|in|through|using) ($CHAT) (?:and say |saying |that |to say )?(.+)"), 1, 2, 3),
+            Dm(Regex("(?:please )?(?:message|text|dm|send (?:a )?(?:message|text) to) (.+?) (?:saying|that) (.+) (?:on|via|in|through|using) ($CHAT)"), 1, 3, 2),
+            Dm(Regex("(?:please )?(?:send|text|write|say|message) (.+) to (.+?) (?:on|via|in|through|using) ($CHAT)"), 2, 3, 1))
+        private val TO = listOf(Triple(Regex("(?i)(?:send|say|write) (.+) to (\\S+(?: \\S+)?)"), 2, 1), Triple(Regex("(?i)(?:send (?:a )?message to|message|text|tell|dm|write to) (\\S+(?: \\S+)?) (?:that|saying) (.+)"), 1, 2))
+        private val COMMENT = Regex("(?:please )?(?:comment|(?:leave|write|post|add|make) a comment)(?: saying| that| on (?:this|the) (?:video|post|photo|reel|picture))* (?!on\\b|section\\b)(.+)")
+        private val REPLY = Regex("(?:please )?(?:reply|respond)(?: back)?(?: with| saying| that)? (?!to\\b|it\\b|on\\b)(.+)")
+        private val LATEST = listOf(Regex("(?:please )?(?:read|show|tell)(?: me| out)? (?:the |my )?(?:last|latest|new|newest|recent|unread) (?:messages?|texts?|chats?|whatsapp messages?) (?:from|by|of|with) (.+?)( on whatsapp)?"), Regex("what did (.+?) (?:say|write|send|text|message)(?: to)?(?: me)?( on whatsapp)?"))
+        private val SEEK = Regex("(?:please )?(?:forward|fast forward|skip ahead|skip forward|jump ahead|skip|jump|rewind|go back|skip back|jump back|go forward|move ahead|move forward|move back)(?: (?:the|this|that) (?:video|song|film|movie|music|episode)| it)?( ahead| forward| back| backwards?)?(?: by| for)? ((?:an? |half a |\\w+ |\\w+ \\w+ )(?:seconds?|minutes?|secs?|mins?))(?: ahead| forward| back| backwards?)?")
+        private val SHARE = Regex("(?:please )?(?:share|send|forward) (?:this|it|that|the|this post|(?:this|the|that) (?:video|post|photo|picture|reel|link|song|page|article|short|product|story)) (?:to|with|on|via|through|in) (?!me$|us$)(.+)")
         private val DAY = Regex("(?:today|tonight|tomorrow(?: (?:morning|evening|night|afternoon))?|the day after tomorrow|(?:on |this |next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|week)|now|later)")
         private val FOLLOW = Regex("(?:and |so |ok |okay |then )*(?:what about|how about|and what about|and how about|and) (?:in |for |on |the weather )?(.+?)(?: then| too| as well)?")
         private const val COINS = "(?:rupees|rupee|rs|inr|dollars|dollar|usd|euros|euro|pounds|pound|bucks|taka|dirhams?|riyals?)"
         private const val NOWORD = "(?!.*\\b(?:message|messages|text|sms|saying|that|mail|email|note)\\b)"
-        private val PAY = listOf(Regex("$NOWORD(?:please )?(?:pay|send|transfer|give|gpay|paytm|phonepe) (?:rs )?(?:\\w+ ){1,4}?$COINS to .+"), Regex("$NOWORD(?:please )?(?:pay|transfer|gpay|paytm|phonepe) (?:to )?\\w+(?: \\w+)? (?:rs )?\\d+(?: $COINS)?(?: (?:on|with|via|using|through) .+)?"), Regex("$NOWORD(?:please )?(?:send|give) \\w+(?: \\w+)? (?:rs \\d+|\\d+ $COINS)(?: (?:on|with|via|using|through) .+)?"), Regex("(?:please )?(?:make|do|send) (?:a |the )?payment(?: of .+| to .+| for .+)?"), Regex("(?:please )?(?:pay|transfer) (?:the |my |a )?(?:money|bill|electricity bill|phone bill|rent|cash)(?: to .+| of .+)?"))
+        private val PAY = listOf(Regex("$NOWORD(?:please )?(?:pay|send|transfer|give|gpay|paytm|phonepe) (?:rs )?(?:\\w+ ){1,4}?$COINS to .+"), Regex("$NOWORD(?:please )?(?:pay|transfer|gpay|paytm|phonepe) (?:to )?\\w+(?: \\w+)? (?:rs )?\\d+(?: $COINS)?(?: (?:on|with|via|using|through) .+)?"), Regex("$NOWORD(?:please )?(?:send|give) \\w+(?: \\w+)? (?:rs \\d+|\\d+ $COINS)(?: (?:on|with|via|using|through) .+)?"), Regex("(?:please )?(?:make|do|send) (?:a |the )?payment(?: of .+| to .+| for .+)?"), Regex("(?:please )?recharge(?: (?:my|the|this))?(?: (?:phone|mobile|sim|number|fastag|dth|tv|jio|airtel|vi|account|data pack))*(?: (?:with|for|of|by) .+)?"), Regex("(?:please )?(?:pay|transfer) (?:the |my |a )?(?:money|bill|electricity bill|phone bill|rent|cash)(?: to .+| of .+)?"))
         private val PAYS = listOf("google pay", "gpay", "phonepe", "paytm", "bhim", "amazon pay", "cred", "paypal", "cash app", "venmo", "revolut", "easypaisa", "jazzcash", "bkash")
         private val HELP = Regex("^(?:please |can you |could you |will you |hey |i need you to |you have to )*help me (?:to |with |in )?(.+)$")
         private val FINDS = "plan planning choose choosing find finding learn learning cook cooking make making build building fix fixing prepare preparing decide deciding pick picking understand understanding organise organize study studying write writing solve solving get lose gain improve improving start repair repairing clean cleaning bake baking draw drawing knit knitting pack packing design designing grow growing".split(' ').toSet()
@@ -350,7 +396,7 @@ class Brain(var book: Book = Book()) {
         private val SHOP = Regex("\\b(?:play ?store|app store|store|shop|install|download)\\b"); private val WEB = Regex("\\b(?:web|internet|google|browser|online|website|site|search|chrome|look it up)\\b")
         private val YES = Regex("(?:yes|yeah|yep|sure|right|correct|exactly|thats (?:right|him|her|it|the one)|do it)(?: please)?")
         /** The first group is there if it is something that happens, not just "some time". */
-        private val VAGUE = Regex(" (?:(?:later(?: today| on)?|some ?time(?: later| soon)?|soon|eventually)$|(when(?:ever)?|as soon as|once|after|before|if|unless|while) (?!(?:you (?:can|want|like|have|are|get|could|would)|youre|possible|that|more$|again$|i forget|the call|(?<=while )you)\\b).+$)")
+        private val VAGUE = Regex(" (?:(?:later(?: today| on)?|some ?time(?: later| soon)?|soon|eventually)$|(when(?:ever)?|as soon as|once|after|before|if|unless|while) (?!(?:you (?:can|want|like|have|are|get|could|would)|youre|possible|that|more$|again$|i forget|the call|waiting|i wait|im waiting|(?<=while )you)\\b).+$)")
         /** Messages that nobody would put a time into. */
         private val GREETS = Regex("^(?:good (?:morning|night|evening|afternoon)|hello|hi|hey|happy .+|merry .+|i (?:love|miss) you|sweet dreams|sleep well|good luck)[!. ]*$")
         private val MINE = Regex("^(?:please )?(?:(?:set|start|cancel) (?:an?|the|my) (?:alarm|timer|stopwatch|reminder)|wake me up|play (?:some )?(?:music|a song)|take a screenshot|navigate (?:me )?(?:to|home))\\b")

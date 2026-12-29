@@ -428,6 +428,24 @@ class BrainTest {
         assertEquals(Gap.LIST, assertIs<Act.Ask>(b.understand(listOf("make a shopping list"), now)?.steps?.single()).gap); assertEquals(Act.ListAdd(listOf("Bread", "Jam")), b.understand(listOf("bread and jam"), now)?.steps?.single())
     }
 
+    @Test fun `wishes that take several steps`() {
+        fun say(s: String, vararg a: Act) = assertEquals(a.toList(), acts(s), s)
+        say("like the first post", Act.Tap("like")); say("open the comments", Act.Tap("comments")); say("comment nice video", Act.Tap("comment"), Act.Wait(1), Act.Type("nice video"), Act.Tap("send"))
+        say("reply I'm busy", Act.Type("I'm busy"), Act.Tap("send"))
+        say("play the next video", Act.Media(Key.NEXT)); say("play the previous episode", Act.Media(Key.PREVIOUS)); say("forward the video by 10 seconds", Act.Media(Key.FORWARD)); say("rewind 30 seconds", Act.Media(Key.REWIND), Act.Media(Key.REWIND), Act.Media(Key.REWIND)); say("go back", Act.Hand(Press.BACK))
+        say("cut the call", Act.Tap("end call")); say("who is calling", Act.Hand(Press.READ)); say("set a timer for 5 minutes and tell me a joke while waiting", Act.Timer(300, ""), Act.Tell(Fact.JOKE))
+        assertTrue(acts("share this video with rahul").let { it[0] == Act.Tap("share") && it.any { a -> a is Act.Pick && a.what == "rahul" } }); assertTrue(acts("read my last message from mom").let { it[0] is Act.Talk && it.last() == Act.Hand(Press.READ) })
+        assertTrue(acts("what's my phone number").single() is Act.Cannot); assertTrue(acts("book a train ticket on irctc").single() is Act.Site)
+        // Written in Instagram, not sent as a text.
+        for (s in listOf("open instagram and message sara hello there", "message zoya on instagram saying hello there", "open instagram and tell zoya that hello there")) { val a = acts(s); assertEquals(Act.Part(app("Instagram"), "messages"), a[0], s); assertEquals("hello there", a.filterIsInstance<Act.Type>().single().text.lowercase(), s); assertEquals(Act.Tap("send"), a.last(), s); assertTrue(a.none { it is Act.Send }, s) }
+        // The next command never ends up in the message.
+        for (s in listOf("message sam on telegram saying hi and then play some music", "open telegram and send hi to zoya then play some music")) { val a = acts(s); assertEquals("hi", a.filterIsInstance<Act.Type>().single().text.lowercase(), s); assertTrue(a.last() == Act.Media(Key.PLAY) || a.last() is Act.Play, s) }
+        say("comment nice video and then go back", Act.Tap("comment"), Act.Wait(1), Act.Type("nice video"), Act.Tap("send"), Act.Hand(Press.BACK)); say("like this post and open the comments", Act.Tap("like"), Act.Tap("comments"))
+    }
+    @Test fun `the same message again comes before sharing the screen`() {
+        val b = brain(); b.understand(listOf("text sam I'm late"), now)
+        assertTrue(b.understand(listOf("send it to sara too"), now)!!.steps.single().let { it is Act.Send && it.body == "I'm late" }); assertEquals(Act.Tap("share"), acts("send it to sara")[0])
+    }
     @Test fun `several commands without a word between them`() {
         val wifi = Act.Panel(Sheet.WIFI, false); val torch = Act.Torch(true); val youtube = app("YouTube"); val spotify = app("Spotify"); val insta = app("Instagram")
         fun say(s: String, vararg a: Act) = assertEquals(a.toList(), acts(s), s)

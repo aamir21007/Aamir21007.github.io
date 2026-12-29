@@ -718,9 +718,9 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             }
             val r = carry(e, a); any = true; if (r.ok) todo.addAll(0, r.then); if (a is Act.Call) calling = r.ok; r.tend?.let { t -> tending?.cancel(); tending = scope.launch { runCatching { t() } } }; val lastOne = todo.isEmpty(); val trick = a is Act.Do || a is Act.Walk
             if (r.stop) return
-            if (!r.ok && r.stuck != null && asks++ < 5) { val more = unstick(e, a, r.stuck, r.options); if (!more.isNullOrEmpty()) { todo.addAll(0, more + r.then); continue }; if (a !is Act.Tap && a !is Act.TapNumber) while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); if (todo.isEmpty()) { hush(e.c); return }; continue }
+            if (!r.ok && r.stuck != null && asks++ < 5) { val more = unstick(e, a, r.stuck, r.options); if (!more.isNullOrEmpty()) { todo.addAll(0, more + r.then); continue }; if (a !is Act.Tap && a !is Act.TapNumber) loosen(todo); if (todo.isEmpty()) { hush(e.c); return }; continue }
             // What builds on it makes no sense any more. Everything else does.
-            if (!r.ok) { bad = r; while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); e.closing = todo.isEmpty(); present(e, r); if (todo.isEmpty()) return; delay(1900); continue }
+            if (!r.ok) { bad = r; loosen(todo); e.closing = todo.isEmpty(); present(e, r); if (todo.isEmpty()) return; delay(1900); continue }
             if (lastOne) { val done = if (bad != null && r.say == null) Outcome(true, "The rest is *done!*") else if (e.learned && r.say == null && !r.shown) Outcome(true, chatter.pick(Lines.learned)) else if (chatting && r.say == null && r.paper == null && !r.shown && !trick) pal.done(a)?.let { Outcome(true, it, r.clip, quiet = false) } ?: r else r; e.closing = true; if (!r.shown) present(e, done, trick); return }
             // Something worth reading in the middle stays for a moment.
             if (r.shown) delay(2200) else if (trick) delay(1300) else if (r.paper != null || r.say != null && !r.quiet) { present(e, r); delay(((Speech.reading(r.say ?: "") * 700).toLong()).coerceAtMost(5000)) } else delay(500)
@@ -728,6 +728,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     /** Whether a step builds on the one before it: there is nothing to pick from when the search did not work. */
+    /** Takes away everything that made sense only with the step before. */
+    private fun loosen(todo: ArrayDeque<Act>) { while (true) { val i = if (todo.firstOrNull() is Act.Wait) 1 else 0; if (todo.getOrNull(i)?.let(::leans) != true) return; repeat(i + 1) { todo.removeFirst() } } }
     private fun leans(a: Act) = a is Act.Tap || a is Act.TapNumber || a is Act.Type || a is Act.Scroll || a is Act.Swipe || a is Act.Pick && a.app == null || a is Act.Start || a is Act.Skip || a is Act.Part && a.app == null || a is Act.Search && a.where == Where.APP && a.app == null || a is Act.Hand && (a.press == Press.ENTER || a.press == Press.BACK || a.press == Press.READ || a.press == Press.NUMBERS)
 
     /** Keeps an eye on something in the background, such as an advertisement that can be skipped soon. */

@@ -94,6 +94,16 @@ class HindiTest {
         check(mapOf("set a timer for ten minutes" to listOf(Act.Timer(600, "")), "play tum hi ho" to listOf(Act.Play("tum hi ho")), "play kal ho na ho" to listOf(Act.Play("kal ho na ho"))))
     }
 
+    @Test fun `everyday sentences`() {
+        for ((said, english) in mapOf(
+            "कौन कॉल कर रहा है" to "who is calling", "किसका फोन आ रहा है" to "who is calling", "मेरा फोन रिचार्ज करो" to "recharge my phone", "कमेंट्स खोलो" to "open the comments", "वीडियो दस सेकंड आगे करो" to "forward the video by 10 seconds",
+            "कल का मैच कौन जीता" to "who won the match yesterday", "कल का मौसम कैसा रहेगा" to "what's the weather tomorrow", "860 का 25 प्रतिशत कितना होता है" to "what is 25 percent of 860", "दिल्ली से मुंबई कितनी दूर है" to "how far is mumbai from delhi",
+            "कल सुबह साढ़े पांच बजे का अलार्म लगाओ" to "set an alarm for tomorrow at 5:30 am", "रोज रात नौ बजे दवाई लेने की याद दिलाना" to "remind me every day at 9 pm to दवाई लेने",
+            "गुड मॉर्निंग को हिंदी में क्या बोलते हैं" to "translate good morning to hindi", "राहुल को रिप्लाई करो कि मैं बिजी हूं" to "text rahul saying मैं बिजी हूं", "राहुल को टेलीग्राम पर हाय भेजो" to "message rahul on telegram saying हाय",
+            "मम्मी का आखिरी मैसेज पढ़ो" to "read the last message from mummy", "कल राहुल ने क्या बोला" to "read the last message from rahul", "ज़ोमैटो से पनीर बटर मसाला ऑर्डर करो" to "order paneer butter masala from zomato", "मेरे लिए एक पिज्जा ऑर्डर करो" to "order pizza",
+            "फेसबुक के नोटिफिकेशन दिखाओ" to "open notifications on facebook", "मिस्टर बीस्ट की लेटेस्ट वीडियो चलाओ" to "watch mr beast latest video", "अरिजीत सिंह का नया गाना चलाओ" to "play arijit singh new song", "आखिरी फोटो दिखाओ" to "show my last photo", "स्टोरेज कितनी बची है" to "how much storage is left",
+        )) assertEquals(listOf(english), Hindi.english(said), said)
+    }
     @Test fun `several wishes without a word between them`() = check(mapOf(
         "वाईफाई बंद करो ब्लूटूथ ऑन करो और फोन साइलेंट पर कर दो" to listOf(Act.Panel(Sheet.WIFI, false), Act.Panel(Sheet.BLUETOOTH, true), Act.Ringer(0)), "wifi band karo bluetooth on karo" to listOf(Act.Panel(Sheet.WIFI, false), Act.Panel(Sheet.BLUETOOTH, true)),
         "यूट्यूब खोलो लोफी म्यूजिक सर्च करो और पहली वीडियो चलाओ फिर फुल स्क्रीन कर दो" to listOf(Act.Search("लोफी म्यूजिक", Where.YOUTUBE), Act.Pick("लोफी म्यूजिक", 1), Act.Tap("full screen")),
