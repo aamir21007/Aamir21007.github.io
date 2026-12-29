@@ -1,5 +1,6 @@
 package dolls.brain
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 
@@ -59,14 +60,20 @@ class Phrase internal constructor(private val heard: List<String>, private val p
 
 /** How alike two names sound or look, 0..1. */
 object Like {
+    /** A name as it is compared. The same few hundred contacts and apps come up again and again, so they are only taken apart once. */
+    private class Known(name: String) { val plain = plain(name); val tight = plain.replace(" ", ""); val words = plain.split(' ') }
+    private val known = ConcurrentHashMap<String, Known>()
+    private val keys = ConcurrentHashMap<String, String>()
+    private inline fun <V : Any> ConcurrentHashMap<String, V>.keep(k: String, make: (String) -> V): V = get(k) ?: make(k).also { if (size > 6000) clear(); put(k, it) }
+
     fun score(said: String, name: String): Float {
-        val a = said.lowercase().trim(); val b = plain(name)
+        val a = said.lowercase().trim(); val whole = known.keep(name) { Known(it) }; val b = whole.plain
         if (a.isEmpty() || b.isEmpty()) return 0f
         if (a == b) return 1f
-        val sa = a.replace(" ", ""); val sb = b.replace(" ", "")
+        val sa = a.replace(" ", ""); val sb = whole.tight
         if (sa == sb) return 0.98f
         var best = near(sa, sb)
-        val words = b.split(' ')
+        val words = whole.words
         if (words.size > 1) {
             // "maps" for "Google Maps", "sam" for "Sam Carter".
             if (words.first() == a) best = max(best, 0.93f) else if (words.last() == a) best = max(best, 0.91f) else if (a in words) best = max(best, 0.88f)
@@ -85,9 +92,8 @@ object Like {
         all.map { it to min(1f, score(said, name(it)) + bonus(it)) }.maxByOrNull { it.second }
 
     private fun near(a: String, b: String): Float {
-        val spelled = max(ratio(a, b), winkler(a, b) * 0.96f)
-        val ka = key(a); val kb = key(b)
-        return if (ka.length > 1 && ka == kb) max(spelled, 0.84f + 0.1f * ratio(a, b)) else spelled
+        val far = ratio(a, b); val spelled = max(far, winkler(a, b) * 0.96f); val ka = keys.keep(a, ::key)
+        return if (ka.length > 1 && ka == keys.keep(b, ::key)) max(spelled, 0.84f + 0.1f * far) else spelled
     }
 
     private fun ratio(a: String, b: String): Float {

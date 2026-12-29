@@ -24,6 +24,9 @@ internal object Grammar {
     fun app(said: String, book: Book): Pair<App, Float>? {
         val s = said.removePrefix("the ").removePrefix("my ").removeSuffix(" app").removeSuffix(" application").trim()
         if (s.isEmpty()) return null
+        return (book.seen[s] ?: arrayOf(closest(s, book)).also { if (book.seen.size > 800) book.seen.clear(); book.seen[s] = it })[0]
+    }
+    private fun closest(s: String, book: Book): Pair<App, Float>? {
         val a = Like.best(s, book.apps) { it.label }
         val b = aliases[s]?.let { x -> Like.best(x, book.apps) { it.label } }?.let { it.first to it.second * 0.97f }
         // Shorter labels win ties: "maps" is Maps, not "Offline Maps Helper".
@@ -40,6 +43,9 @@ internal object Grammar {
     /** People that fit a spoken name, best first, with their scores. */
     fun people(said: String, book: Book): List<Pair<Person, Float>> {
         val s = said.removePrefix("my ").removePrefix("to ").trim(); if (s.isEmpty()) return emptyList()
+        return book.met[s] ?: fitting(s, book).also { if (book.met.size > 800) book.met.clear(); book.met[s] = it }
+    }
+    private fun fitting(s: String, book: Book): List<Pair<Person, Float>> {
         val kin = family.firstOrNull { s in it }
         return book.people.map { p ->
             var best = Like.score(s, p.name)

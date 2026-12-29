@@ -1,5 +1,6 @@
 package dolls.brain
 
+import java.util.concurrent.ConcurrentHashMap
 import dolls.mind.Trick
 import java.time.DayOfWeek
 import java.time.LocalDateTime
@@ -18,7 +19,12 @@ class Book(
     /** Doll id → names it answers to. */
     val dolls: Map<String, List<String>> = emptyMap(),
     val recipes: List<Recipe> = emptyList(),
-) { val names = dolls.values.flatten().map { Like.plain(it) }.filter { ' ' !in it } }
+) {
+    val names = dolls.values.flatten().map { Like.plain(it) }.filter { ' ' !in it }
+    /** Who and what has been looked for already. One sentence asks for the same few words dozens of times. */
+    internal val met = ConcurrentHashMap<String, List<Pair<Person, Float>>>()
+    internal val seen = ConcurrentHashMap<String, Array<Pair<App, Float>?>>()
+}
 
 enum class Where { WEB, YOUTUBE, MAPS, STORE, IMAGES, SPOTIFY, WIKI, APP }
 enum class Via { SMS, WHATSAPP }

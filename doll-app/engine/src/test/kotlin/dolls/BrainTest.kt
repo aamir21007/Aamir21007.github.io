@@ -255,10 +255,11 @@ class BrainTest {
     }
 
     @Test fun `a phrase is understood quickly`() {
-        val b = Brain(Book((1..220).map { App("Some App $it", "$it") } + book.apps, (1..900).map { Person("Friend Number$it", "555$it") } + book.people, book.dolls, book.recipes))
-        repeat(20) { b.understand(listOf("text sam I'm on my way"), now) }
-        val t = System.nanoTime(); repeat(10) { b.understand(listOf("text sam I'm on my way and then open maps", "text them I am on my way", "tell sam on my way"), now) }
-        val ms = (System.nanoTime() - t) / 10e6; println("understand: %.1f ms".format(ms)); assertTrue(ms < 400, "$ms ms")
+        // A fresh book every time: nothing has been looked for before, as with the first words after the app has started.
+        fun fresh() = Brain(Book((1..220).map { App("Some App $it", "$it") } + book.apps, (1..900).map { Person("Friend Number$it", "555$it") } + book.people, book.dolls, book.recipes))
+        repeat(12) { fresh().understand(listOf("text sam I'm on my way"), now) }
+        val all = List(10) { fresh() }; val t = System.nanoTime(); for (b in all) b.understand(listOf("text sam I'm on my way and then open maps", "text them I am on my way", "tell sam on my way"), now)
+        val ms = (System.nanoTime() - t) / 10e6; println("understand: %.1f ms".format(ms)); assertTrue(ms < 200, "$ms ms")
     }
 
     @Test fun `every example shown in the app is understood`() {
