@@ -328,7 +328,7 @@ if not BRIEF:
     sh("input", "keyevent", "3"); time.sleep(1); sh("am", "start", "-a", "android.intent.action.SENDTO", "-d", "sms:5557777"); time.sleep(4)
     b = find("Text message") or find("SMS") or find("Message"); 
     if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
-    time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(2.5); shot("keyboard-typed"); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+    time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(4); shot("keyboard-typed"); say("in the app for texts:", [(n.get("class", "")[-12:], (n.get("text") or n.get("content-desc") or n.get("resource-id", ""))[:28], n.get("clickable")) for n in nodes() if n.get("text") or n.get("content-desc") or n.get("resource-id")][:26]); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     hands(False)
 
 # ---- Skydive Mode ----------------------------------------------------------------------------------------
