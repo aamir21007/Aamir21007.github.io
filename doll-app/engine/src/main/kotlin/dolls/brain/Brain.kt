@@ -11,7 +11,8 @@ class Brain(var book: Book = Book()) {
      * Speech recognisers offer several guesses; the one that makes the most sense wins.
      * Returns null when nothing fits.
      */
-    fun understand(guesses: List<String>, now: LocalDateTime = LocalDateTime.now()): Plan? {
+    fun understand(said: List<String>, now: LocalDateTime = LocalDateTime.now()): Plan? {
+        val guesses = said.map(Heard::trimmed)
         val waiting = open
         if (waiting != null) { open = null; for (g in guesses) answer(waiting, g, now)?.let { return finish(it) } }
         return guesses.take(5).mapIndexedNotNull { i, g -> read(g, now, 0)?.let { Plan(it.steps, it.score * (1f - i * 0.03f), it.heard) } }.maxByOrNull { it.score }?.let(::finish)
@@ -19,6 +20,14 @@ class Brain(var book: Book = Book()) {
 
     /** Whether [plan] is too weak to be acted on: better to ask what was meant. */
     fun unsure(plan: Plan?) = plan == null || plan.score < WEAK
+
+    /** How far somebody has got with what they are saying, so that nobody is cut off in the middle. Changes nothing. */
+    fun sense(said: String, now: LocalDateTime = LocalDateTime.now()): Heard.Sense {
+        val waiting = open; val p = (if (waiting != null) answer(waiting, said, now) else null) ?: read(said, now, 0) ?: return Heard.Sense.WORDS
+        return when (val a = p.steps.last()) { is Act.Ask -> if (a.gap == Gap.WHICH || a.gap == Gap.SURE) Heard.Sense.WHOLE else Heard.Sense.OPEN; is Act.Huh -> Heard.Sense.WORDS
+            is Act.Send, is Act.Note, is Act.Type, is Act.Remind, is Act.Mail, is Act.ListAdd, is Act.Look, is Act.Search, is Act.Event, is Act.Say, is Act.Play, is Act.Watch, is Act.At -> Heard.Sense.TEXT
+            is Act.Cannot -> Heard.Sense.WORDS; else -> if (p.score < 0.85f) Heard.Sense.WORDS else Heard.Sense.WHOLE }
+    }
 
     private fun finish(p: Plan): Plan { open = p.steps.lastOrNull() as? Act.Ask; return p }
 

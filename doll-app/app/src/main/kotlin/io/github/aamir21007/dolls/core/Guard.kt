@@ -2,7 +2,7 @@ package io.github.aamir21007.dolls.core
 
 import java.util.Locale
 
-/** Lines that hold no matter who is steering, the AI included. */
+/** Lines that hold whatever the dolls are up to in other apps. */
 object Guard {
     private const val PRICE = "(?:[$€£₹¥]|\\b(?:rs\\.?|pkr|inr|usd|eur|gbp|aed|sar|taka|php|idr|rm))\\s?\\d|\\d\\s?(?:[€£₹]|\\b(?:usd|eur|pkr|inr|aed|rs)\\b)"
     private val SPENDS = listOf(
@@ -20,19 +20,9 @@ object Guard {
 
     private val CARD = Regex("(?<![\\d+])(?:\\d[ -]?){12,18}\\d(?!\\d)"); private val IBAN = Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\\b")
     private val SECRET = Regex("(?i)\\b(code|otp|pin|passcode|password|passwort|verification|verify|one.?time|2fa|security)\\b"); private val DIGITS = Regex("(?<!\\d)\\d(?:[ -]?\\d){3,7}(?!\\d)")
-    /** Card and account numbers and one-time codes never leave the phone. */
+    /** Card and account numbers and one-time codes are nothing for a doll. */
     fun mask(text: String): String {
         val t = text.replace(IBAN, "[account number]").replace(CARD, "[long number]")
         return if (SECRET.containsMatchIn(t)) t.replace(DIGITS, "••••") else t
-    }
-
-    private val REACH = Regex("\\b(text|texts|message|messages|msg|dm|whatsapp|sms|tell|write|send|reply|respond|answer|call|ring|phone|dial|mail|email|e-mail|let|ask|inform|notify|contact|invite|share|forward|thank|wish|warn|remind|update|say)\\b")
-    private val PUBLISH = Regex("\\b(post|posts|publish|comment|comments|tweet|upload|submit|apply|register|sign up|rsvp)\\b")
-    /** Whether [wish] asks for something to go out into the world: to somebody, or for everybody to see. */
-    fun sends(wish: String) = reaches(wish, "") || PUBLISH.containsMatchIn(wish.lowercase(Locale.ENGLISH))
-    /** Whether [wish] asks to reach somebody, so that an AI cannot come up with that by itself. */
-    fun reaches(wish: String, name: String): Boolean {
-        val w = " " + wish.lowercase(Locale.ENGLISH).replace('’', '\'') + " "
-        return REACH.containsMatchIn(w) || name.lowercase(Locale.ENGLISH).split(' ').any { it.length > 2 && " $it" in w }
     }
 }

@@ -19,102 +19,6 @@ class CoreTest {
         createContext("/") { x -> val b = x.requestBody.readBytes().toString(Charsets.UTF_8); val a = Ask(x.requestURI.toString(), b.takeIf { it.isNotEmpty() }?.let(::JSONObject), x.requestHeaders.getFirst("x-goog-api-key"), x.requestHeaders.getFirst("User-Agent")); asked += a; val s = answer(a); if (s.wait > 0) Thread.sleep(s.wait); val o = s.text.toByteArray(); runCatching { x.sendResponseHeaders(s.code, o.size.toLong()); x.responseBody.use { it.write(o) } } }
         start()
     }
-    private fun ai(s: HttpServer) = Gemini({ " test-key " }, base = "http://127.0.0.1:${s.address.port}/v1beta")
-    private fun parts(vararg p: JSONObject, finish: String = "STOP") = JSONObject().put("candidates", JSONArray().put(JSONObject().put("finishReason", finish).put("content", JSONObject().put("role", "model").put("parts", JSONArray(p.toList()))))).toString()
-    private fun text(t: String) = JSONObject().put("text", t)
-    private fun call(name: String, args: String = "{}", sign: String? = "sig-$name", id: String = "id-$name") = JSONObject().put("functionCall", JSONObject().put("name", name).put("args", JSONObject(args)).put("id", id)).also { if (sign != null) it.put("thoughtSignature", sign) }
-    private fun trouble(code: Int, message: String, more: String = "") = Say(code, """{"error":{"code":$code,"message":"$message","status":"X"$more}}""")
-    private val Ask.model get() = path.substringAfter("models/").substringBefore(':')
-
-    @Test fun `a plain question gets a plain answer`() = runBlocking {
-        val s = server { Say(200, parts(JSONObject().put("text", "thinking aloud").put("thought", true), text("*Paris*, of course."))) }
-        val a = ai(s).ask("Be a doll.", listOf(Gemini.Turn.person("Capital of France?"))); s.stop(0)
-        assertEquals("*Paris*, of course.", a.text); assertTrue(a.calls.isEmpty())
-        val q = asked.single(); assertEquals("test-key", q.key); assertTrue("Doll" in q.agent!!); assertFalse("@" in q.agent!!)
-        assertEquals("Be a doll.", q.body!!.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text"))
-        assertEquals("LOW", q.body!!.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"))
-        assertEquals("Capital of France?", q.body!!.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
-    }
-
-    @Test fun `it works through a request with tools and gives signatures back untouched`() = runBlocking {
-        var turn = 0
-        val s = server { when (turn++) { 0 -> Say(200, parts(call("screen"), call("tap", """{"item":3}""", null))); 1 -> Say(200, parts(call("see", sign = "sig2"))); else -> Say(200, parts(text("Done! The lights are off."))) } }
-        val did = ArrayList<String>()
-        val tools = listOf(Tool("screen", "What the screen shows") { did += "screen"; Shown("1. Lights", screen = true) }, Tool("tap", "Taps", listOf(Want("item", "Its number", "integer"), Want("long", "Hold it", "boolean", false))) { did += "tap ${it.getInt("item")}"; Shown("Tapped.") }, Tool("see", "A picture") { did += "see"; Shown("Here it is.", "QUJD") })
-        val a = Agent(ai(s), tools).work("sys", listOf("hello" to "hi!"), "turn off the lights"); s.stop(0)
-        assertEquals("Done! The lights are off.", a.text); assertEquals(listOf("screen", "tap 3", "see"), did)
-        // What the AI is told it can do.
-        val f = asked[0].body!!.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations"); assertEquals(3, f.length())
-        val tap = f.getJSONObject(1).getJSONObject("parametersJsonSchema"); assertEquals("integer", tap.getJSONObject("properties").getJSONObject("item").getString("type")); assertEquals(listOf("item"), tap.getJSONArray("required").let { r -> List(r.length()) { r.get(it) } }); assertFalse(f.getJSONObject(0).has("parametersJsonSchema"))
-        // The second letter: earlier talk, the request, the model's own words with signatures, and both results in one turn.
-        val c = asked[1].body!!.getJSONArray("contents"); assertEquals(listOf("user", "model", "user", "model", "user"), (0 until c.length()).map { c.getJSONObject(it).getString("role") })
-        assertEquals("sig-screen", c.getJSONObject(3).getJSONArray("parts").getJSONObject(0).getString("thoughtSignature"))
-        val r = c.getJSONObject(4).getJSONArray("parts"); assertEquals(2, r.length()); assertEquals("id-tap", r.getJSONObject(1).getJSONObject("functionResponse").getString("id")); assertEquals("1. Lights", r.getJSONObject(0).getJSONObject("functionResponse").getJSONObject("response").getString("result"))
-        // The picture travels inside the answer of the tool that took it.
-        val p = asked[2].body!!.getJSONArray("contents").getJSONObject(6).getJSONArray("parts").getJSONObject(0).getJSONObject("functionResponse"); assertEquals("QUJD", p.getJSONArray("parts").getJSONObject(0).getJSONObject("inlineData").getString("data"))
-    }
-
-    @Test fun `a used up model hands over to the next one`() = runBlocking {
-        val s = server { a -> if (a.model == "gemini-3.5-flash-lite") trouble(429, "Quota", ""","details":[{"@type":"RetryInfo","retryDelay":"37s"}]""") else Say(200, parts(text("Here!"))) }
-        val g = ai(s); assertEquals("Here!", g.ask("s", listOf(Gemini.Turn.person("hey"))).text); s.stop(0)
-        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-flash-lite-latest"), asked.map { it.model })
-    }
-
-    @Test fun `when every model is used up it says for how long`() = runBlocking {
-        val s = server { trouble(429, "Quota", ""","details":[{"retryDelay":"37s"}]""") }
-        val e = assertFailsWith<Gemini.Trouble> { ai(s).ask("s", listOf(Gemini.Turn.person("hey"))) }; s.stop(0)
-        assertEquals(Gemini.Why.LIMIT, e.why); assertEquals(37, e.wait); assertEquals(Gemini.USUAL.size, asked.size)
-    }
-
-    @Test fun `signatures from one model are not shown to another`() = runBlocking {
-        var turn = 0
-        val s = server { a -> when (turn++) { 0 -> Say(200, parts(call("wait"))); 1 -> trouble(429, "Quota"); else -> Say(200, parts(text("Ok ${a.model}"))) } }
-        val a = Agent(ai(s), listOf(Tool("wait", "Waits") { Shown("Waited.") })).work("s", emptyList(), "wait a bit"); s.stop(0)
-        assertEquals("Ok gemini-flash-lite-latest", a.text)
-        fun sign(k: Int) = asked[k].body!!.getJSONArray("contents").getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("thoughtSignature")
-        assertEquals("sig-wait", sign(1)); assertEquals("skip_thought_signature_validator", sign(2))
-    }
-
-    @Test fun `a wrong key is recognised and nothing else is tried`() = runBlocking {
-        val s = server { trouble(400, "API key not valid. Please pass a valid API key.", ""","details":[{"reason":"API_KEY_INVALID"}]""") }
-        assertEquals(Gemini.Why.KEY, assertFailsWith<Gemini.Trouble> { ai(s).ask("s", listOf(Gemini.Turn.person("hey"))) }.why); assertEquals(1, asked.size)
-        assertEquals(Gemini.Why.KEY, assertFailsWith<Gemini.Trouble> { ai(s).look() }.why); s.stop(0)
-    }
-
-    @Test fun `it goes on without thinking where that is not possible`() = runBlocking {
-        val s = server { a -> if (a.body!!.getJSONObject("generationConfig").has("thinkingConfig")) trouble(400, "Thinking level is not supported for this model.") else Say(200, parts(text("fine"))) }
-        assertEquals("fine", ai(s).ask("s", listOf(Gemini.Turn.person("hey"))).text); s.stop(0); assertEquals(2, asked.size)
-    }
-
-    @Test fun `refused, broken and unreachable are told apart`() = runBlocking {
-        val r = server { Say(200, """{"promptFeedback":{"blockReason":"SAFETY"}}""") }; assertEquals(Gemini.Why.REFUSED, assertFailsWith<Gemini.Trouble> { ai(r).ask("s", listOf(Gemini.Turn.person("x"))) }.why); r.stop(0)
-        val e = server { Say(200, """{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}""") }; assertEquals(Gemini.Why.BUSY, assertFailsWith<Gemini.Trouble> { ai(e).ask("s", listOf(Gemini.Turn.person("x"))) }.why); e.stop(0)
-        val gone = server { Say(200, "") }; val port = gone.address.port; gone.stop(0)
-        assertEquals(Gemini.Why.OFFLINE, assertFailsWith<Gemini.Trouble> { Gemini({ "k" }, base = "http://127.0.0.1:$port/v1beta").ask("s", listOf(Gemini.Turn.person("x"))) }.why)
-    }
-
-    @Test fun `calling it off hangs up at once`() = runBlocking {
-        val s = server { Say(200, parts(text("too late")), 20_000) }; val g = ai(s); val from = System.nanoTime()
-        val j = launch(Dispatchers.Default) { g.ask("s", listOf(Gemini.Turn.person("take your time"))) }; delay(500); j.cancel(); withTimeout(3000) { j.join() }
-        assertTrue((System.nanoTime() - from) / 1e9 < 3.0); s.stop(0)
-    }
-
-    @Test fun `it never runs in circles`() = runBlocking {
-        val s = server { a -> if (a.body!!.has("tools")) Say(200, parts(call("tap", """{"item":1}"""))) else Say(200, parts(text("I got stuck."))) }
-        var n = 0; val a = Agent(ai(s), listOf(Tool("tap", "Taps", listOf(Want("item", "Number", "integer"))) { n++; Shown("Nothing changed.") }), steps = 5).work("s", emptyList(), "go"); s.stop(0)
-        assertEquals("I got stuck.", a.text); assertEquals(5, n); assertTrue("Try another way" in asked[4].body.toString())
-    }
-
-    @Test fun `the newest small model comes first`() {
-        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-flash-lite-latest"), Gemini.rank(listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-4.0-flash-lite-preview", "gemini-flash-lite-latest", "gemini-3.5-pro", "imagen-4")))
-        assertTrue(Gemini.rank(listOf("something-else")).isEmpty())
-    }
-
-    @Test fun `web answers bring their sources, and a key without searching is not asked again`() = runBlocking {
-        val s = server { a -> if (a.model == "gemini-2.5-flash-lite") Say(200, """{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"It opens at *9*."}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://example.com/a","title":"example.com"}}]}}]}""") else trouble(429, "no") }
-        val g = ai(s); val a = g.search("When does it open?", "")!!; assertEquals("https://example.com/a", a.links.single().url); assertEquals("It opens at *9*.", a.text); s.stop(0)
-        asked.clear(); val no = server { trouble(429, "Search is not part of the free tier") }; val h = ai(no); assertNull(h.search("x", "")); val n = asked.size; assertNull(h.search("y", "")); assertEquals(n, asked.size); no.stop(0)
-    }
 
     // ---- Lines nobody crosses ------------------------------------------------------------------------
 
@@ -126,17 +30,6 @@ class CoreTest {
     @Test fun `long numbers and codes stay on the phone`() {
         assertEquals("Card [long number] ok", Guard.mask("Card 4111 1111 1111 1111 ok")); assertFalse("482913" in Guard.mask("Your verification code is 482913")); assertFalse("8213" in Guard.mask("OTP: 8213. Do not share it."))
         assertEquals("Meet at 1730, room 4021", Guard.mask("Meet at 1730, room 4021")); assertEquals("Call +92 300 1234567", Guard.mask("Call +92 300 1234567")); assertTrue("[account number]" in Guard.mask("PK36SCBL0000001123456702 is it"))
-    }
-
-    @Test fun `it only writes to people when that was asked for`() {
-        assertTrue(Guard.reaches("tell my brother I'm running late", "Ali Khan")); assertTrue(Guard.reaches("is Sara Ahmed free tonight", "Sara Ahmed")); assertTrue(Guard.reaches("WhatsApp the group", "Family"))
-        assertFalse(Guard.reaches("play something relaxing", "Mom")); assertFalse(Guard.reaches("what's on my screen", "Boss"))
-        assertTrue(Guard.sends("post this photo on Instagram")); assertTrue(Guard.sends("fill in the form and submit it")); assertTrue(Guard.sends("reply that I'm fine")); assertFalse(Guard.sends("find me a nice café")); assertFalse(Guard.reaches("post this photo on Instagram", "Mom"))
-    }
-
-    @Test fun `what an AI writes comes out the way a doll talks`() {
-        assertEquals("It is *42*.| Quite a number!", Agent.spoken("It is **42**. Quite a number!")); assertEquals("Milk Eggs See the list", Agent.spoken("- Milk\n- Eggs\n\nSee [the list](https://x.org/a?b=c)"))
-        assertTrue(Agent.spoken("word ".repeat(200)).length < 270); assertEquals("half open and shut", Agent.spoken("*half open and shut"))
     }
 
     // ---- Finding things out without an account -------------------------------------------------------

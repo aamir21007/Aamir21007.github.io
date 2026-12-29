@@ -21,11 +21,9 @@ import dolls.mind.Critter
 import dolls.mind.Sound
 import dolls.motion.Souls
 import io.github.aamir21007.dolls.doer.Hands
-import io.github.aamir21007.dolls.core.Gemini
 import io.github.aamir21007.dolls.doer.Laters
-import io.github.aamir21007.dolls.doer.Mind
 import io.github.aamir21007.dolls.doer.Phone
-import io.github.aamir21007.dolls.doer.Secret
+import io.github.aamir21007.dolls.doer.Texts
 import io.github.aamir21007.dolls.stage.Buzz
 import io.github.aamir21007.dolls.stage.DollService
 import io.github.aamir21007.dolls.stage.Ear
@@ -49,7 +47,7 @@ class Real(private val a: MainActivity) : Outside {
 
     // ---- What the phone allows -----------------------------------------------------------------------
 
-    private fun look() = Access(Phone.overlay(a), Phone.mic(a), Phone.notes(a), BuildConfig.HANDS && Phone.hands(a), Phone.contacts(a), Phone.calls(a), Phone.quiet(a), Phone.brightness(a), Phone.exact(a), Phone.awake(a), Phone.popup(a))
+    private fun look() = Access(Phone.overlay(a), Phone.mic(a), Phone.notes(a), BuildConfig.HANDS && Phone.hands(a), Phone.contacts(a), Phone.calls(a), Phone.quiet(a), Phone.brightness(a), Phone.exact(a), Phone.awake(a), Phone.popup(a), Texts.allowed(a))
     override var access by mutableStateOf(look()); private set
     override val canPress = BuildConfig.HANDS
     override val fussy get() = Phone.fussy
@@ -67,13 +65,14 @@ class Real(private val a: MainActivity) : Outside {
         // Newly allowed things only reach dolls that are already out when they are told.
         if (access != was) DollService.show?.news()
     }
-    private fun given(n: Need) = when (n) { Need.OVERLAY -> Phone.overlay(a); Need.MIC -> Phone.mic(a); Need.NOTES -> Phone.notes(a); Need.HANDS -> Phone.hands(a); Need.PEOPLE -> Phone.contacts(a); Need.CALLS -> Phone.calls(a); Need.QUIET -> Phone.quiet(a); Need.BRIGHT -> Phone.brightness(a); Need.EXACT -> Phone.exact(a); Need.POPUP -> Phone.popup(a); Need.AWAKE -> Phone.awake(a); Need.ABOUT -> false }
+    private fun given(n: Need) = when (n) { Need.OVERLAY -> Phone.overlay(a); Need.MIC -> Phone.mic(a); Need.NOTES -> Phone.notes(a); Need.HANDS -> Phone.hands(a); Need.PEOPLE -> Phone.contacts(a); Need.CALLS -> Phone.calls(a); Need.TEXTS -> Texts.allowed(a); Need.QUIET -> Phone.quiet(a); Need.BRIGHT -> Phone.brightness(a); Need.EXACT -> Phone.exact(a); Need.POPUP -> Phone.popup(a); Need.AWAKE -> Phone.awake(a); Need.ABOUT -> false }
 
     override fun ask(n: Need) {
         when (n) {
             Need.MIC -> a.ask(Manifest.permission.RECORD_AUDIO)
             Need.PEOPLE -> a.ask(Manifest.permission.READ_CONTACTS)
             Need.CALLS -> a.ask(Manifest.permission.CALL_PHONE)
+            Need.TEXTS -> a.ask(Manifest.permission.SEND_SMS)
             Need.NOTES -> if (Build.VERSION.SDK_INT >= 33) a.ask(Manifest.permission.POST_NOTIFICATIONS) else away(n) { Phone.askNotes(a) }
             Need.OVERLAY -> away(n) { Phone.askOverlay(a) }
             Need.HANDS -> away(n) { Phone.askHands(a) }
@@ -135,14 +134,9 @@ class Real(private val a: MainActivity) : Outside {
     override fun pin(label: String, art: IntArray) { if (!Entry.pin(a, label, art)) Toast.makeText(a, "This home screen doesn’t take extra icons.", Toast.LENGTH_LONG).show() }
 
     private var book: Book? = null
-    override suspend fun understands(text: String): Boolean = withContext(Dispatchers.Default) { val b = book ?: Phone.book(a, store).also { book = it }; store.smart && keyed || runCatching { Brain(b).understand(listOf(text)) }.getOrNull() != null }
+    override suspend fun understands(text: String): Boolean = withContext(Dispatchers.Default) { val b = book ?: Phone.book(a, store).also { book = it }; val brain = Brain(b); !brain.unsure(runCatching { brain.understand(listOf(text)) }.getOrNull()) }
 
     override fun copy(text: String) { a.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Details", text)); if (Build.VERSION.SDK_INT < 33) Toast.makeText(a, "Copied", Toast.LENGTH_SHORT).show() }
-    override val keyed get() = Secret.key.isNotEmpty()
-    override val sulk get() = when (Mind.trouble) { null -> null; Gemini.Why.KEY -> "Google doesn’t accept this key any more"; Gemini.Why.LIMIT -> "The free amount is used up for now. It fills up again by itself"; Gemini.Why.OFFLINE -> "No internet the last time"; else -> "Google didn’t answer the last time" }
-    override suspend fun key(text: String) = Mind.check(text).also { if (it == null) Mind.trouble = null }
-    override fun forgetKey() { Secret.forget(); Mind.trouble = null }
-    override fun pasted() = runCatching { a.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(a)?.toString() }.getOrNull().orEmpty().trim()
     override var ears by mutableStateOf(Ears.UNSURE); private set
     override fun fetchEars() { Ear.fetch(a); ears = Ears.COMING; main.postDelayed({ Ear.support(a) { ears = it } }, 20_000) }
     override val guess get() = ZoneId.systemDefault().id.let { if ('/' !in it || it.startsWith("Etc")) "" else it.substringAfterLast('/').replace('_', ' ') }

@@ -11,6 +11,7 @@ class Chip(val label: String, val main: Boolean = false, val go: () -> Unit)
 
 /** What a doll's bubble is showing. */
 sealed interface Speech {
+    companion object { /** Seconds it takes to read a line. */ fun reading(text: String) = 2.6f + dolls.talk.Marks.words(text) * 0.34f }
     /** A spoken line, with [dolls.talk.Marks] in it. */
     class Line(val text: String, val chips: List<Chip> = emptyList()) : Speech
     /**

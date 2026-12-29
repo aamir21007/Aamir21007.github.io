@@ -224,6 +224,13 @@ class MindTest {
         assertTrue(wide < 0.20 && home < 0.20 && narrow < 0.30, "$wide $home $narrow")
     }
 
+    @Test fun `nothing holds back somebody who is leaving`() {
+        for (hold in listOf<(Critter) -> Unit>({ it.poke() }, { it.wait() }, { it.listen() }, { it.grab(100f, 20f) }, { it.succeed() }, { it.perform(Trick.DANCE) }, { it.sleepNow() }, { it.work() })) {
+            var gone = false; val c = Critter(Cast.dot, Look(), World(), Habits(), Senses(), seed = 2); c.enter(0.3f); repeat(60 * 4) { c.update(1 / 60f) }; c.leave { gone = true }
+            repeat(60 * 6) { if (it == 20 || it == 60) hold(c); c.update(1 / 60f) }; assertTrue(gone)
+        }
+    }
+
     @Test fun `leaving calls back once it is out of sight`() {
         val w = World(); val c = Critter(Cast.dot, Look(), w, Habits(), Senses(), seed = 2); var gone = false
         c.enter(0.3f); repeat(60 * 4) { c.update(1 / 60f) }

@@ -131,7 +131,10 @@ class Critter(
     /** True while a script has a good reason to be off the ground. */
     private var lofty = false
 
+    /** On the way out for good. Nothing holds it back any more: neither a finger nor a word. */
+    private var going = false
     private fun run(to: State, body: suspend Flow.() -> Unit) {
+        if (going && to != State.LEAVING) return
         state = to; lofty = false; bound = Float.NaN; arriving = false
         puppet.stride = 0f; puppet.speed = 0f; puppet.sleepy = false; puppet.carrying = dolls.art.Prop.NONE; puppet.watch = 0f
         if (to != State.AIR) puppet.tumble = 0f
@@ -715,7 +718,7 @@ class Critter(
 
     /** Waves goodbye and jumps out of the bottom of the screen; [gone] runs once it is out of sight. */
     fun leave(gone: () -> Unit) {
-        val cross = fuming; edge = 0
+        val cross = fuming; edge = 0; going = true
         run(State.LEAVING) {
             lofty = true; comeOut(); if (!cross) act(Clip.WAVE, 1.1f); act(Clip.CROUCH, 0.2f)
             puppet.play(Clip.LEAP, blend = 0.08f); vy = 190f

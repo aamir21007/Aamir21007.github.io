@@ -69,20 +69,19 @@ private fun SheetTitle(title: String, note: String? = null) { val t = LocalTones
 /** What to say about one subject. Tapping a line does it, unless it would reach another person. */
 @Composable
 internal fun Says(s: Subject) {
-    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val people = s.people; val store = LocalStore.current; val scope = rememberCoroutineScope(); val lost = s.ai && !(o.keyed && store.smart); val handless = s.hands && !o.access.hands
+    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val people = s.people; val store = LocalStore.current; val scope = rememberCoroutineScope(); val handless = s.hands && !o.access.hands
     SheetTitle(s.title, when {
         people -> "Tap one to put in a name from your contacts. " + if (store.pause) "You have a few seconds to stop it." else "It goes out right away; say “stop” to call it off."
         handless -> "They need their hands for this. You can switch them on in the settings."
         s.hands -> "Say one while the other app is open"
-        lost -> "These go to Gemini, so they need a key first. It’s free, and set up in a minute or two."
         else -> "Tap one to try it now"
     })
     /** Puts the words on the bar of the first page, ready to be changed. */
     fun write(x: String) { way.sheet = null; way.follow("type/$x") { scope.launch { it() } } }
     Column(Modifier.fillMaxWidth().scrolls(460.dp)) {
-        for ((i, x) in s.says.withIndex()) { if (i > 0) Rule(); Row(Modifier.fillMaxWidth().then(if (s.hands || lost) Modifier else Modifier.press(x, give = 0.98f) { if (people) write(x) else { way.sheet = null; o.say(x) } }).padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Txt("“$x”", Type.BODY, modifier = Modifier.weight(1f)); if (people) Glyph("text", 17.dp, t.faint) else if (!s.hands && !lost) Glyph("next", 17.dp, t.faint) } }
+        for ((i, x) in s.says.withIndex()) { if (i > 0) Rule(); Row(Modifier.fillMaxWidth().then(if (s.hands) Modifier else Modifier.press(x, give = 0.98f) { if (people) write(x) else { way.sheet = null; o.say(x) } }).padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Txt("“$x”", Type.BODY, modifier = Modifier.weight(1f)); if (people) Glyph("text", 17.dp, t.faint) else if (!s.hands) Glyph("next", 17.dp, t.faint) } }
     }
-    if (people || s.hands || lost) { Spacer(Modifier.height(12.dp)); Knob(if (lost) "Set up Gemini" else if (handless) "Give them hands" else "Say one now", Modifier.fillMaxWidth(), if (lost) "key" else if (handless) "hand" else "mic", Look2.FILLED) { if (lost) way.sheet = { KeySheet() } else if (handless) way.sheet = { HandsTalk { way.sheet = null } } else { way.sheet = null; o.talk() } } }
+    if (people || s.hands) { Spacer(Modifier.height(12.dp)); Knob(if (handless) "Give them hands" else "Say one now", Modifier.fillMaxWidth(), if (handless) "hand" else "mic", Look2.FILLED) { if (handless) way.sheet = { HandsTalk { way.sheet = null } } else { way.sheet = null; o.talk() } } }
 }
 
 /** Building a command of one's own. */
@@ -97,7 +96,7 @@ internal fun Recipes(old: Recipe?) {
         Txt("they do", Type.NOTE, t.soft)
         for ((i, x) in steps.withIndex()) Row(Modifier.fillMaxWidth().drawBehind { drawPath(smooth(size, 18.dp.toPx()), t.sunk) }.padding(start = 16.dp, end = 7.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Txt("${i + 1}", Type.BODY, t.moss, weight = FontWeight.Bold); Txt(x, Type.BODY, modifier = Modifier.weight(1f)); Round("cross", "Remove step") { steps.removeAt(i) } }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Field(next, if (steps.isEmpty()) "Set the brightness to 10 percent" else "And then…", Modifier.weight(1f)) { next = it; puzzled = false }; Box(Modifier.press("Add step", give = 0.88f) { add() }.size(50.dp).filled(t.moss, 18.dp), Alignment.Center) { Glyph("plus", 22.dp, t.mossInk) } }
-        if (puzzled) Txt("They don’t know that one. Anything from the Tricks page works here" + (if (o.keyed) "." else ", and with Gemini nearly everything else."), Type.NOTE, t.persimmon)
+        if (puzzled) Txt("They don’t know that one. Anything from the Tricks page works here.", Type.NOTE, t.persimmon)
     }
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
         if (old != null) Knob("Forget it", Modifier.weight(1f), "trash", Look2.QUIET) { store.recipes = store.recipes.filter { it !== old }; way.sheet = null }

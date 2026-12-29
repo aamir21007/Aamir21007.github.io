@@ -130,7 +130,7 @@ sealed interface Act {
     /** The part of a longer request that made no sense: it is asked about when its turn comes. */
     data class Huh(val said: String) : Act
     /** Not possible, and why. */
-    data class Cannot(val why: String) : Act
+    data class Cannot(val why: String, /** What to ask, if an answer could still save it. */ val ask: Ask? = null) : Act
 }
 
 /** What a question is waiting for. */

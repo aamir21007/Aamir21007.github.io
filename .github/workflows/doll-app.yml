@@ -25,7 +25,7 @@ jobs:
         with: { gradle-version: 8.11.1 }
       - name: Dolls, commands and moods
         run: gradle -p doll-app/engine test --console=plain
-      - name: Looking things up and Gemini, against pretend servers
+      - name: Looking things up, against pretend servers
         run: gradle -p doll-app/preview test --console=plain
       # Asks the real services a few questions and prints the answers. They belong to others, so a bad day there is no reason to stop here.
       - name: The same questions to the real services

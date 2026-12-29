@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -17,8 +16,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Base64
-import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -33,18 +30,13 @@ import io.github.aamir21007.dolls.R
 import io.github.aamir21007.dolls.core.Guard
 import io.github.aamir21007.dolls.doer.Hands
 import io.github.aamir21007.dolls.sys
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Presses, types and scrolls when a doll is told to. It reads the screen only at the moment a command needs it and
- * keeps nothing. What it sees leaves the phone in one case only: when Gemini has been switched on with a key of
- * the person's own and a request needs it to work in another app. Passwords are never read or written.
+ * Presses, types and scrolls when a doll is told to. It reads the screen only at the moment a command needs it, keeps
+ * nothing, and what it sees never leaves the phone. Passwords are never read or written.
  */
 class HandsService : AccessibilityService(), Hands {
     private val main = Handler(Looper.getMainLooper())
@@ -183,7 +175,7 @@ class HandsService : AccessibilityService(), Hands {
         val s = t.sortedByDescending { it.length > 24 }.joinToString(". "); return if (s.length <= 220) s else s.take(217).substringBeforeLast(' ') + "…"
     }
 
-    // ---- For the AI ----------------------------------------------------------------------------------
+    // ---- Working through an app ----------------------------------------------------------------------
 
     override fun look(): Hands.Page {
         val p = page; val pack = p?.packageName?.toString().orEmpty(); var secret = false; val h = resources.displayMetrics.heightPixels
@@ -215,23 +207,6 @@ class HandsService : AccessibilityService(), Hands {
         if (f.isPassword) return false
         f.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-    }
-
-    override suspend fun see(): String? {
-        if (Build.VERSION.SDK_INT < 30) return null
-        return suspendCancellableCoroutine { k ->
-            runCatching {
-                takeScreenshot(Display.DEFAULT_DISPLAY, Dispatchers.Default.asExecutor(), object : TakeScreenshotCallback {
-                    override fun onSuccess(s: ScreenshotResult) { k.resume(runCatching { s.hardwareBuffer.use { b -> small(Bitmap.wrapHardwareBuffer(b, s.colorSpace)!!.copy(Bitmap.Config.ARGB_8888, false)) } }.getOrNull()) }
-                    override fun onFailure(code: Int) { k.resume(null) }
-                })
-            }.onFailure { if (k.isActive) k.resume(null) }
-        }
-    }
-    /** Just big enough to read. */
-    private fun small(b: Bitmap): String {
-        val k = minOf(1f, 720f / minOf(b.width, b.height)); val s = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true); val out = java.io.ByteArrayOutputStream()
-        s.compress(Bitmap.CompressFormat.JPEG, 62, out); return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     override fun spark(fromX: Int, fromY: Int, t: Hands.Target) = layer().fly(fromX.toFloat(), fromY.toFloat(), t.at.exactCenterX(), t.at.exactCenterY())

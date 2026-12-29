@@ -101,9 +101,9 @@ class Way {
     fun far(i: Int): Float { val p = page.value; val (a, b) = jump ?: return i - p; val k = (p - a) / (b - a); val s = if (b > a) 1f else -1f; return when (i) { a -> -k * s; b -> (1f - k) * s; else -> 9f } }
 
     fun follow(route: String, launch: (suspend () -> Unit) -> Unit) { when { route.startsWith("dress/") -> { star = route.substringAfter('/'); dressing = star; launch { go(1) } }; route == "settings" || route.startsWith("allow") -> launch { go(3) }; route == "name" -> { naming = true; launch { go(3) } }; route == "tricks" -> launch { go(2) }; route == "dolls" -> launch { go(1) }; route == "home" -> launch { go(0) }
-        // Words to put right, on the bar of the first page; the key for Gemini; the town the weather is for.
+        // Words to put right, on the bar of the first page; the town the weather is for.
         route.startsWith("type/") -> { val x = route.substringAfter('/'); draft = TextFieldValue(x, TextRange(x.length)); write++; launch { go(0) } }
-        route == "key" -> { sheet = { KeySheet() }; launch { go(3) } }; route == "town" -> { sheet = { TownSheet() }; launch { go(3) } }
+        route == "town" -> { sheet = { TownSheet() }; launch { go(3) } }
     } }
 }
 val LocalWay = staticCompositionLocalOf<Way> { error("no way") }

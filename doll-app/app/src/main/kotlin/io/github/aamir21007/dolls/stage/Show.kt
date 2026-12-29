@@ -31,10 +31,8 @@ import dolls.talk.Chatter
 import dolls.talk.Lines
 import dolls.talk.Marks
 import io.github.aamir21007.dolls.MainActivity
-import io.github.aamir21007.dolls.core.Agent
 import io.github.aamir21007.dolls.core.Chip
 import io.github.aamir21007.dolls.core.Found
-import io.github.aamir21007.dolls.core.Gemini
 import io.github.aamir21007.dolls.core.Guard
 import io.github.aamir21007.dolls.core.Later
 import io.github.aamir21007.dolls.core.Speech
@@ -45,7 +43,6 @@ import io.github.aamir21007.dolls.doer.Laters
 import io.github.aamir21007.dolls.doer.Mind
 import io.github.aamir21007.dolls.doer.Outcome
 import io.github.aamir21007.dolls.doer.Phone
-import io.github.aamir21007.dolls.doer.Secret
 import io.github.aamir21007.dolls.sys
 import io.github.aamir21007.dolls.ui.MenuItem
 import kotlinx.coroutines.*
@@ -70,7 +67,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private val world = World(); private val habits = Habits(); private val senses = Senses()
     private val troupe = Troupe(world)
     private val panes = LinkedHashMap<String, Pane>(); private val balloons = HashMap<String, Balloon>(); private val playing = HashMap<String, Voice.Playing>()
-    private val chatter = Chatter(today = java.time.LocalDate::now); private val brain = Brain(); private val voice = Voice(context, store); private val ear = Ear(context, store, this); private val doer = Doer(context, store); private val mind = Mind(context, store, brain)
+    private val chatter = Chatter(today = java.time.LocalDate::now); private val brain = Brain(); private val voice = Voice(context, store); private val ear = Ear(context, store, this, ::sense); private val doer = Doer(context, store); private val mind = Mind(context, store)
 
     private var screenW = 1080; private var screenH = 2400; private var floor = 2340; private var roof = 80; private var scale = 4; private var sideways = false
     private var full = false; private var away = 0L; private var asleep = false; private var rolling = false
@@ -322,7 +319,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     private fun tapBubble(c: Critter) { val s = balloons[c.model.id]?.state?.speech; if (s is Speech.Line && s.chips.isEmpty()) hush(c) else if (s is Speech.Thought && !s.heard) ear.finish() }
     /** In Silent Mode only written, otherwise with a mumble. */
-    private fun tell(c: Critter, text: String, chips: List<Chip> = emptyList(), hold: Float = 0f) { val h = if (hold > 0f) hold else Agent.reading(text) + (if (chips.isEmpty()) 0f else 3f); if (store.silent) show(c, Speech.Line(text, chips), h) else speak(c, text, chips = chips, hold = h) }
+    private fun tell(c: Critter, text: String, chips: List<Chip> = emptyList(), hold: Float = 0f) { val h = if (hold > 0f) hold else Speech.reading(text) + (if (chips.isEmpty()) 0f else 3f); if (store.silent) show(c, Speech.Line(text, chips), h) else speak(c, text, chips = chips, hold = h) }
 
     // ---- Doll physics --------------------------------------------------------------------------------
 
@@ -374,7 +371,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun letGo(p: Pane) {
         finger = null; if (listener !== p.doll) return
         // A short hold means "listen", a long one works like a walkie-talkie.
-        hearing?.held = false; if (!ear.open) return
+        hearing?.held = false; ear.held = false; if (!ear.open) return
         if (System.currentTimeMillis() - sinceTap > 1400) ear.finish()
     }
     override fun grab(p: Pane, rawX: Float, rawY: Float) { finger = null; learned(3, 0); refuse(); menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
@@ -420,11 +417,18 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (!ear.possible) { c.fail(); speak(c, "This phone has no *speech service.*| The Google app brings one!", hold = 8f); return }
         if (!service.canHear()) { service.needEars { listen(c, held) }; return }
         // Whoever is at work goes on with it, quietly, behind these words.
-        fresh(20_000); learned(1, 14); voice.hush(); lend(c); hearing?.held = held && finger === c; hearing?.let { show(c, it) }; ear.start()
+        fresh(20_000); learned(1, 14); voice.hush(); lend(c); hearing?.held = held && finger === c; hearing?.let { show(c, it) }; ear.start(); ear.held = held && finger === c
     }
     /** All ears for whatever comes next. */
-    private fun lend(c: Critter) { asking?.cancel(); listener = c; loop = false; c.listen(); hum(c, Sound.LISTEN); hearing = Speech.Thought().also { it.stop = { stopListening() } } }
+    private fun lend(c: Critter) { asking?.cancel(); sensed.clear(); listener = c; loop = false; c.listen(); hum(c, Sound.LISTEN); hearing = Speech.Thought().also { it.stop = { stopListening() } } }
     private var loop = false
+    /** How far somebody has got with their sentence. Thinking about that takes a moment, so it happens on the side. */
+    private val sensed = HashMap<String, Heard.Sense>(); private var sensing = ""
+    private fun sense(said: String): Heard.Sense {
+        sensed[said]?.let { return it }
+        if (sensing != said) { sensing = said; scope.launch { val x = withContext(Dispatchers.Default) { runCatching { brain.sense(said) }.getOrDefault(Heard.Sense.WORDS) }; sensed[said] = x; if (sensing == said) sensing = "" } }
+        return Heard.Sense.WORDS
+    }
     /** Ears shut; whatever was said is forgotten. */
     private fun stopListening() { ear.close(); val c = listener ?: return; val t = hearing; listener = null; hearing = null; c.puppet.level = 0f; if (t != null) leave(c, t); if (loop) again() }
     /** Takes a cloud away again. The doll goes back to its work, or to whatever it likes. */
@@ -445,9 +449,11 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun trouble(what: Ear.Trouble) {
         val c = listener ?: return; val t = hearing
         // The line went dead in the middle of a sentence: what has arrived is worth trying.
-        if (t != null && t.words.count { it == ' ' } > 0 && what != Ear.Trouble.MIC) { done(listOf(t.words)); return }
+        if (t != null && t.words.isNotBlank() && what != Ear.Trouble.MIC) { done(listOf(t.words)); return }
         listener = null; hearing = null; c.puppet.level = 0f
         if (loop) { if (t != null) leave(c, t); again(when (what) { Ear.Trouble.NOTHING -> 700; Ear.Trouble.NETWORK, Ear.Trouble.BUSY -> 6000; else -> 45_000 }); return }
+        // No answer yet: the question stays where it is, and a tap opens the ears again.
+        if (awaited != null && what == Ear.Trouble.NOTHING) { posed?.let { hum(c, Sound.HUH); c.wait(Clip.THINK); show(c, it, 40f) }; return }
         when (what) {
             Ear.Trouble.NOTHING -> { hum(c, Sound.NOPE); c.succeed(Clip.SHRUG); if (store.silent) hush(c) else speak(c, chatter.pick(Lines.nothing)) }
             Ear.Trouble.MIC -> { c.fail(); speak(c, "Something else is using the *microphone.*") }
@@ -468,16 +474,53 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     private var asking: Job? = null
-    /** Puts a question, and opens the ears again by itself once that has been read. */
-    private fun inquire(c: Critter, text: String, chips: List<Chip>, open: () -> Boolean) {
-        c.wait(Clip.THINK); speak(c, text, chips = chips, hold = 16f); asking?.cancel()
-        asking = scope.launch { delay(1300 + Marks.words(text) * 170L); if (open() && visible && ringing == null && (listener == null || loop) && ear.allowed && service.canHear()) { asking = null; if (listener != null) stopListening(); lend(c); if (chips.size < 2) hearing?.let { show(c, it) }; ear.start() } }
+    /** Puts a question, and opens the ears again by itself once that has been read. [other]: maybe it was the other language. */
+    private fun inquire(c: Critter, text: String, chips: List<Chip>, other: Boolean = false, open: () -> Boolean) {
+        c.wait(Clip.THINK); posed = Speech.Line(text, chips); hum(c, Sound.CHAT, Marks.words(text).coerceIn(2, 11), true); show(c, posed!!, 60f); asking?.cancel()
+        asking = scope.launch { delay(1300 + Marks.words(text) * 170L); if (open() && visible && ringing == null && (listener == null || loop) && ear.allowed && service.canHear()) { asking = null; if (listener != null) stopListening(); lend(c); if (chips.size < 2) hearing?.let { show(c, it) }; ear.start(other = other) } }
+    }
+
+    // ---- Asking back in the middle of a job ----------------------------------------------------------
+
+    /** Whoever is waiting for an answer: the next thing that is said, typed or tapped goes there. */
+    private var awaited: CompletableDeferred<List<String>?>? = null
+    private var posed: Speech.Line? = null
+    /** Asks and waits. Null means "never mind", or no answer for a long time. */
+    private suspend fun question(e: Errand, text: String, options: List<String> = emptyList(), other: Boolean = false): List<String>? {
+        while (taken(e.c) || !visible) delay(150); val c = e.c; val answer = CompletableDeferred<List<String>?>(); awaited = answer
+        inquire(c, text, options.take(4).map { o -> Chip(o, o == options[0]) { answer.complete(listOf(o)) } } + Chip("Never mind") { answer.complete(null) }, other) { awaited === answer }
+        try { return withTimeoutOrNull(75_000) { answer.await() } } finally { if (awaited === answer) { awaited = null; posed = null; asking?.cancel(); if (listener === c && ear.open && !loop) stopListening() }; if (errand === e && !taken(c)) { hush(c); show(c, e.thought) } }
+    }
+
+    private suspend fun think(said: List<String>, open: Act.Ask? = null): Plan? = gate.withLock { brain.open = open; withContext(Dispatchers.Default) { runCatching { brain.understand(said) }.getOrNull() } }
+
+    /** Something is missing or made no sense: asks, and gives back what to do instead. Null if there is nothing to go on. */
+    private suspend fun clear(e: Errand, a: Act): List<Act>? {
+        val ask = a as? Act.Ask ?: (a as? Act.Cannot)?.ask; val lost = (a as? Act.Huh)?.said?.let(::plain)
+        var text = ask?.question ?: chatter.pick(Lines.unknown).replace("{said}", lost.orEmpty())
+        repeat(3) { n ->
+            val said = question(e, text, ask?.options ?: if (n == 0) emptyList() else listOf("Search the web"), other = lost != null && n < 2) ?: return null.also { if (ask != null) brain.open = ask }
+            val p = think(said, ask)
+            if (p != null && p.steps.all { it is Act.Cancel }) { halt(e); throw CancellationException("stopped") }
+            if (lost != null && WEB.matches(said[0].trim())) return listOf(Act.Search(lost, Where.WEB))
+            if (p != null && !brain.unsure(p) && p.steps.none { it is Act.Huh }) { if (lost != null) learn(e, lost, said[0], p); return p.steps }
+            text = if (ask != null) "Sorry, that went *past* me.| ${ask.question}" else chatter.pick(Lines.still)
+        }
+        present(e, Outcome(false, chatter.pick(Lines.given), Clip.SHRUG, quiet = false)); delay(1500); return null
+    }
+    private fun plain(said: String) = said.replace(Regex("\\s*¦\\s*"), " ").trim()
+
+    /** A new way of saying something: next time nobody has to ask. It can be seen and changed on the Tricks page. */
+    private fun learn(e: Errand, said: String, means: String, p: Plan) {
+        val words = said.count { it == ' ' } + 1; if (words !in 2..9 || store.recipes.any { r -> r.says.any { it.equals(said, true) } }) return
+        if (p.steps.any { it is Act.Send || it is Act.Call || it is Act.Ask || it is Act.Cannot || it is Act.Cancel || it is Act.Again || it is Act.Look || it is Act.Type || it is Act.Note || it is Act.Remind || it is Act.At || it is Act.Quit || it is Act.TapNumber }) return
+        store.recipes = store.recipes + Recipe(said.replaceFirstChar { it.uppercase() }, listOf(said), listOf(plain(means))); e.learned = true; scope.launch { refreshBook() }
     }
 
     // ---- Doing ---------------------------------------------------------------------------------------
 
     /** Something that has been asked for, from the first word to the last step. */
-    private class Errand(var c: Critter, val said: List<String>, val thought: Speech.Thought) { var plan: Plan? = null }
+    private class Errand(var c: Critter, val said: List<String>, val thought: Speech.Thought) { var plan: Plan? = null; /** It now knows a new way of saying this. */ var learned = false; /** An answer has settled which way a message goes. */ var texted = false }
     /** What is being done right now. Only "stop" ends it early; everything else that is said meanwhile waits in the [queue]. */
     private var errand: Errand? = null
     private var job: Job? = null
@@ -490,20 +533,22 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     fun order(text: String) { comeBack(); leader()?.let { hear(it, listOf(text), false, Speech.Thought()) } }
 
     private fun hear(first: Critter, guesses: List<String>, casual: Boolean, thought: Speech.Thought) {
+        // Somebody is waiting for exactly this.
+        awaited?.let { a -> if (!casual) { if (a.complete(guesses)) { if (balloons[first.model.id]?.state?.speech === thought) hush(first); return } } }
         // "Miso, dance!" is for Miso.
         val called = guesses.take(4).firstNotNullOfOrNull { Names.called(it, names(), loose = casual) }
         if (casual && called == null) { leave(first, thought); again(); return }
         val c = called?.let { panes[it.id]?.doll } ?: first; if (c !== first) leave(first, thought)
         if (casual && called?.bare == true) { main.post { listen(c, false) }; return }
         val e = Errand(c, (if (casual) listOf(called!!.text) else guesses).map { it.replace(MEANT, "").ifBlank { it } }, thought)
-        val idle = errand == null; thought.heard(guesses[0].trim()); thought.stop = { halt(e) }; if (idle) { asking?.cancel(); c.wait(Clip.HEARD) }; show(c, thought)
+        val idle = errand == null; thought.heard(plain(guesses[0])); thought.stop = { halt(e) }; if (idle) { asking?.cancel(); c.wait(Clip.HEARD) }; show(c, thought)
         // Heard by accident, "loose" names are only taken seriously when the rest makes sense as well.
         val sure = !casual || Names.called(guesses[0], names()) != null
         scope.launch {
             withTimeoutOrNull(5000) { loaded.await() }
             gate.withLock {
                 e.plan = withContext(Dispatchers.Default) { runCatching { brain.understand(e.said) }.getOrNull() }; val plan = e.plan
-                if (casual && plan == null && !(sure && mind.ready)) { leave(c, thought); again(); return@withLock }
+                if (casual && brain.unsure(plan) && !sure) { leave(c, thought); again(); return@withLock }
                 // "Stop!" is the one thing that never waits for its turn.
                 if (plan != null && plan.steps.all { it is Act.Cancel } && errand != null) { halt(); return@withLock }
                 val now = errand; if (now == null) { begin(e); return@withLock }
@@ -512,7 +557,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             }
         }
     }
-    private fun waiting() { errand?.thought?.next = queue.joinToString(", ") { "“" + it.said[0] + "”" } }
+    private fun waiting() { errand?.thought?.next = queue.joinToString(", ") { "“" + plain(it.said[0]) + "”" } }
 
     private fun begin(e: Errand) {
         errand = e; e.thought.stop = { halt(e) }; waiting()
@@ -552,95 +597,24 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (!trick) if (r.ok) c.succeed(r.clip ?: Clip.DONE) else { c.fail(); hum(c, Sound.NO) }
         if (r.paper != null) { hum(c, Sound.CHAT, 7); show(c, r.paper, 60f); return }
         val line = r.say ?: if (trick || !r.ok) null else chatter.pick(Lines.done)
-        if (line == null || store.silent && r.quiet) hush(c) else speak(c, line, brief = r.say == null, chips = r.chips, hold = if (r.quiet) 0f else Agent.reading(line) + if (r.chips.isEmpty()) 1f else 5f)
+        if (line == null || store.silent && r.quiet) hush(c) else speak(c, line, brief = r.say == null, chips = r.chips, hold = if (r.quiet) 0f else Speech.reading(line) + if (r.chips.isEmpty()) 1f else 5f)
     }
 
-    /** What has just been said and answered, so that "and tomorrow?" makes sense to the AI. */
-    private class Talk(val at: Long, val said: String, val answer: String)
-    private val talks = ArrayDeque<Talk>()
-    private fun recent() = talks.filter { System.currentTimeMillis() - it.at < 300_000 }.takeLast(3).map { it.said to it.answer }
-    private fun note(e: Errand, answer: String?) { talks.addLast(Talk(System.currentTimeMillis(), e.said[0], answer?.let { Marks.plain(it) }?.takeIf { it.isNotBlank() } ?: "Done.")); if (talks.size > 6) talks.removeFirst() }
-    /** The AI has asked something back; until then the next sentence is taken as the answer. */
-    private var asked = 0L
-
-    /** Gets it done, whatever that takes: with its own wits, with a look into the internet, or with Gemini's help. */
+    /** Gets it done, whatever that takes: with its own wits, with a look into the internet, or by asking what was meant. */
     private suspend fun fulfil(e: Errand) {
-        val plan = e.plan; val reply = System.currentTimeMillis() < asked; asked = 0
-        if (plan == null || plan.steps.none { it is Act.Again }) before = e.said
+        var plan = e.plan; if (plan == null || plan.steps.none { it is Act.Again }) before = e.said
         delay(240)
-        val hard = brain.puzzling(plan, e.said[0]) || reply && (plan == null || plan.score < 0.97f)
-        if (plan != null && !hard) { perform(e, plan); return }
+        // Nobody can be found in an address book that is closed: ask Android for it, then go on.
+        if (plan != null && plan.steps.any { (it as? Act.Cannot)?.ask != null } && !Phone.contacts(context)) { step(e, "Opening the address book"); if (Blink.allow(context, android.Manifest.permission.READ_CONTACTS)) { refreshBook(); plan = think(e.said) ?: plan } }
         val question = (plan?.steps?.singleOrNull() as? Act.Look)?.what
-        if (mind.online) {
-            // Weather, money and news are the same for everybody and need no AI.
-            if (question != null && !reply && store.looksUp) { step(e, "Looking it up", Clip.SEARCH); mind.live(question)?.let { found(e, it); return } }
-            if (consult(e, plan)) return
-            if (question != null && store.looksUp) { step(e, "Looking it up", Clip.SEARCH); mind.find(question)?.let { found(e, it); return } }
-        } else if ((question != null && store.looksUp || plan == null && mind.ready) && !Guard.reaches(e.said[0], "")) {
+        if (question != null && store.looksUp && !mind.online) {
             wishes += Wish(e.said, System.currentTimeMillis()); if (wishes.size > 3) wishes.removeAt(0); val w = wishes.last()
             present(e, Outcome(true, "No *internet* right now.| I'll find out as soon as it's back!", Clip.SHRUG, quiet = false, chips = listOf(Chip("Good", true) { hush(e.c) }, Chip("Forget it") { wishes.remove(w); hush(e.c) }))); return
         }
-        if (plan != null) perform(e, plan) else unknown(e)
+        if (plan == null || question == null && brain.unsure(plan)) { hum(e.c, Sound.HMM); perform(e, Plan(listOf(Act.Huh(plain(e.said[0]))), 1f, e.said[0])) } else perform(e, plan)
     }
-
-    /** Hands it over to Gemini. False if there is no getting through and nothing has happened yet. */
-    private var tired = 0L; private var toldKey = false
-    private suspend fun consult(e: Errand, plan: Plan?): Boolean {
-        if (!mind.ready || System.currentTimeMillis() < tired) return false
-        val w = Worker(e); step(e, "Thinking", Clip.THINK); val last = plan?.steps?.lastOrNull(); val stuck = (last as? Act.Cannot)?.why ?: (last as? Act.Ask)?.question
-        try {
-            val r = mind.work(e.said, recent(), if (stuck == null) "" else "The doll's own grammar got stuck at: ${Marks.plain(stuck)}", mine(e.c).name, w)
-            note(e, r.say); Mind.trouble = null
-            if (r.asks && w.paper == null) { while (taken(e.c)) delay(120); asked = System.currentTimeMillis() + 90_000; val c = e.c; inquire(c, r.say, listOf(Chip("Never mind") { asked = 0; hush(c); c.release() })) { asked > 0 } }
-            else present(e, Outcome(true, r.say, quiet = false, chips = r.link?.let { l -> listOf(Chip("Show me") { hush(e.c); browse(l.url) }) }.orEmpty(), paper = w.paper))
-            return true
-        } catch (t: Gemini.Trouble) {
-            Mind.trouble = t.why; android.util.Log.w("dolls", "Gemini: ${t.why} ${t.detail.take(200)}"); val now = System.currentTimeMillis()
-            if (t.why == Gemini.Why.LIMIT) tired = now + maxOf(60, t.wait) * 1000L else if (t.why == Gemini.Why.KEY) tired = now + 600_000
-            val why = when (t.why) { Gemini.Why.KEY -> "Google doesn't know my *key* any more."; Gemini.Why.LIMIT -> "Gemini needs a *break.*"; Gemini.Why.OFFLINE -> "The *internet* went away."; Gemini.Why.REFUSED -> "Gemini wouldn't help with *that one.*"; else -> "Gemini isn't *answering.*" }
-            if (w.acted) { present(e, Outcome(false, "I got stuck halfway.| $why", quiet = false)); return true }
-            if (t.why == Gemini.Why.REFUSED) { present(e, Outcome(false, why, quiet = false)); return true }
-            if (t.why == Gemini.Why.KEY && !toldKey) { toldKey = true; present(e, Outcome(false, why, quiet = false, chips = listOf(Chip("Check the key", true) { hush(e.c); openApp("key") }))); return true }
-            step(e, Marks.plain(why), Clip.THINK); return false
-        }
-    }
-
-    /** The hands and eyes the AI borrows. */
-    private inner class Worker(val e: Errand) : Mind.Body {
-        /** Something has been changed on the phone, so starting all over again would do it twice. */
-        var acted = false; var paper: Speech.Paper? = null
-        override fun step(what: String, clip: Clip) = this@Show.step(e, what, clip)
-        override fun aim(t: Hands.Target) { acted = true; this@Show.aim(e.c, t) }
-        override fun paper(title: String, lines: List<String>) { val c = e.c; paper = Speech.Paper(title, lines, listOf(Chip("Keep it") { store.notes = listOf(title + "\n" + lines.joinToString("\n")) + store.notes; hush(c); c.succeed(Clip.SALUTE) }, Chip("Thanks", true) { hush(c); c.release() })) }
-        override suspend fun <T> unseen(go: suspend () -> T): T { ducked = true; decide(); try { return go() } finally { ducked = false; decide() } }
-        override suspend fun follow(text: String): String {
-            val plan = gate.withLock { withContext(Dispatchers.Default) { runCatching { brain.understand(listOf(text)) }.getOrNull() }.also { brain.open = null } } ?: return "The doll does not understand that. Put it more simply, or use another tool."
-            val wish = e.said.joinToString(" / "); val told = ArrayList<String>()
-            for (a in plan.steps) {
-                val no = when (a) {
-                    is Act.Look -> "That is a question. Use look_up for it."
-                    is Act.Cannot -> "Not possible: ${Marks.plain(a.why)}"
-                    is Act.Ask -> "Something is missing: ${Marks.plain(a.question)}" + (if (a.options.isEmpty()) "" else " Choices: ${a.options.joinToString(", ")}.") + " Say it again with everything in it, or ask the person."
-                    is Act.Cancel, is Act.Again -> "Only the person can say that."
-                    is Act.Call -> if (Guard.reaches(wish, a.who.name)) null else "The person has not asked to call ${a.who.name}. Do not do that."
-                    is Act.Send -> if (Guard.reaches(wish, a.who.name)) null else "The person has not asked to write to ${a.who.name}. Do not do that."
-                    is Act.Type -> if (Guard.mask(a.text) == a.text) null else "Card numbers, account numbers and codes are for the person to type."
-                    // What is put off is still the person's to ask for.
-                    is Act.At -> brain.understand(listOf(a.say))?.steps?.firstNotNullOfOrNull { s -> (s as? Act.Call)?.who ?: (s as? Act.Send)?.who }?.let { w -> if (Guard.reaches(wish, w.name)) null else "The person has not asked to reach ${w.name}. Do not do that." }
-                    else -> null
-                }
-                if (no != null) { told += no; break }
-                acted = true; val r = carry(e, a, strict = true); told += (if (r.ok) "Done" else "Failed") + (r.say?.let { ": " + Marks.plain(it) } ?: ".")
-                if (!r.ok || r.stop) break
-            }
-            return told.joinToString("\n")
-        }
-    }
-    /** The last press that spends money or wipes something: the AI has to leave that one alone. */
-    private class Final(val label: String) : Exception()
 
     /** Something was found out: says it, or pins it on the notepad if it is longer. */
-    private suspend fun found(e: Errand, f: Found) { note(e, f.say + f.lines.joinToString("") { "; $it" }); present(e, news(e.c, f)) }
     private fun news(c: Critter, f: Found): Outcome {
         val chips = ArrayList<Chip>(); if (f.guessed.isNotEmpty()) chips += Chip("Not ${f.guessed}?") { hush(c); openApp("town") }
         if (f.link.isNotEmpty()) chips += Chip(if (f.source.length in 1..14) f.source else "Read more") { hush(c); browse(f.link) }
@@ -649,48 +623,67 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     private fun browse(url: String) { Phone.open(context, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
 
-    private suspend fun unknown(e: Errand) {
-        val said = e.said[0]; val c = e.c; hum(c, Sound.HMM)
-        val chips = arrayListOf(Chip("Fix the words", true) { hush(c); openApp("type/$said") }, Chip("Search the web") { order("search the web for $said") })
-        if (Secret.key.isEmpty() && store.smart) chips += Chip("Make me smarter") { hush(c); openApp("key") }
-        present(e, Outcome(true, chatter.pick(Lines.unknown).replace("{said}", said), Clip.SHRUG, quiet = false, chips = chips))
-    }
-
     /** Questions that came while there was no internet. */
     private class Wish(val said: List<String>, val at: Long)
     private val wishes = ArrayList<Wish>()
     private val wires = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { main.postDelayed({ connected() }, 2000) } }
     private fun connected() {
-        if (!mind.online) return; tired = 0; val all = wishes.filter { System.currentTimeMillis() - it.at < 1_800_000 }; wishes.clear(); val c = leader() ?: return
+        if (!mind.online) return; val all = wishes.filter { System.currentTimeMillis() - it.at < 1_800_000 }; wishes.clear(); val c = leader() ?: return
         for (w in all) hear(c, w.said, false, Speech.Thought().also { it.step("The internet is back!") })
     }
 
-    /** Runs through all steps of a plan. One that fails does not keep the others from being done, unless they build on it. */
+    /**
+     * Runs through all steps of a plan. What is unclear on the way is asked about, and the answer goes in at that very
+     * place. A step that fails does not keep the others from being done, unless they build on it.
+     */
     private suspend fun perform(e: Errand, plan: Plan) {
         // Numbers on the buttons wait for "tap 7"; anything else clears them away.
         if (plan.steps.none { it is Act.TapNumber || it is Act.Scroll || it is Act.Hand && it.press == Press.NUMBERS }) Hands.now?.numbers(false)
-        var bad: Outcome? = null; val said = ArrayList<String>()
-        for ((i, a) in plan.steps.withIndex()) {
-            val r = carry(e, a); r.say?.let { said += it }; val lastOne = i == plan.steps.lastIndex; val trick = a is Act.Do || a is Act.Walk
-            if (r.stop) { note(e, r.say); return }
-            if (!r.ok) { bad = r; if (!lastOne && plan.steps.drop(i + 1).none { it is Act.Tap || it is Act.TapNumber || it is Act.Type || it is Act.Scroll || it is Act.Swipe || it is Act.Hand }) { present(e, r); delay(1900); continue }; present(e, r); note(e, r.say); return }
-            if (lastOne) { note(e, said.joinToString(" ")); if (!r.shown) present(e, if (bad != null && r.say == null) Outcome(true, "The rest is *done!*") else r, trick); return }
+        val todo = ArrayDeque(plan.steps); var bad: Outcome? = null; var asks = 0; var any = false
+        while (todo.isNotEmpty()) {
+            val a = todo.removeFirst()
+            if (a is Act.Ask || a is Act.Huh || a is Act.Cannot && a.ask != null) {
+                val more = if (asks++ < 5) clear(e, a) else null
+                if (more != null) todo.addAll(0, more) else if (todo.isEmpty() && !any) { hush(e.c); e.c.succeed(Clip.NOD); return }
+                continue
+            }
+            val r = carry(e, a); any = true; val lastOne = todo.isEmpty(); val trick = a is Act.Do || a is Act.Walk
+            if (r.stop) return
+            if (!r.ok && r.stuck != null && asks++ < 5) { val more = unstick(e, a, r.stuck, r.options); if (more != null) { todo.addAll(0, more); continue }; if (lastOne) { hush(e.c); return }; continue }
+            if (!r.ok) { bad = r; if (!lastOne && todo.none { it is Act.Tap || it is Act.TapNumber || it is Act.Type || it is Act.Scroll || it is Act.Swipe || it is Act.Hand }) { present(e, r); delay(1900); continue }; present(e, r); return }
+            if (lastOne) { val done = if (bad != null && r.say == null) Outcome(true, "The rest is *done!*") else if (e.learned && r.say == null && !r.shown) Outcome(true, chatter.pick(Lines.learned)) else r; if (!r.shown) present(e, done, trick); return }
             // Something worth reading in the middle stays for a moment.
-            if (r.shown) delay(2200) else if (trick) delay(1300) else if (r.paper != null || r.say != null && !r.quiet) { present(e, r); delay(((Agent.reading(r.say ?: "") * 700).toLong()).coerceAtMost(5000)) } else delay(500)
+            if (r.shown) delay(2200) else if (trick) delay(1300) else if (r.paper != null || r.say != null && !r.quiet) { present(e, r); delay(((Speech.reading(r.say ?: "") * 700).toLong()).coerceAtMost(5000)) } else delay(500)
         }
     }
 
-    /** Does one thing. [strict]: the AI is asking, not the person. */
+    /** Something is in the way in the middle of a job. The person sees what, says what to do, and it goes on from there. */
+    private suspend fun unstick(e: Errand, a: Act, text: String, options: List<String>): List<Act>? {
+        val said = question(e, text, options) ?: return null.also { Hands.now?.numbers(false) }; val t = plain(said[0])
+        if (a is Act.Send && t.length < 40) { val w = t.lowercase(); if ("whatsapp" in w) return listOf(a.copy(via = Via.WHATSAPP)); if (TEXTED.containsMatchIn(w)) { e.texted = true; return listOf(a.copy(via = Via.SMS)) }; if (AGAIN.containsMatchIn(w)) return listOf(a) }
+        Numbers.all(t.lowercase().removePrefix("number ").removePrefix("tap ").removePrefix("press "))?.let { return listOf(Act.TapNumber(it.toInt())) }
+        val p = think(said); if (p != null && p.steps.all { it is Act.Cancel }) { halt(e); throw CancellationException("stopped") }
+        if (SKIP.matches(t)) return emptyList()
+        return if (p != null && !brain.unsure(p)) p.steps else if (Hands.now != null) listOf(Act.Tap(t)) else null
+    }
+
+    /** Does one thing. [strict]: the doll has come up with this step by itself, so the last tap on paying or deleting is not its to make. */
     private suspend fun carry(e: Errand, a: Act, strict: Boolean = false): Outcome {
         if (a.careful && store.pause && !confirm(e.c, a)) return Outcome(true, stop = true).also { e.c.succeed(Clip.NOD); if (store.silent) hush(e.c) else speak(e.c, chatter.pick(Lines.cancel)) }
         if (a is Act.Look) {
-            if (store.looksUp) { if (!mind.online) return Outcome(false, "I can't look that up without *internet.*", quiet = false); step(e, "Looking it up", Clip.SEARCH); (mind.live(a.what) ?: mind.find(a.what))?.let { return news(e.c, it) } }
+            if (store.looksUp) { if (!mind.online) return Outcome(false, "I can't look that up without *internet.*", quiet = false); step(e, "Looking it up", Clip.SEARCH); mind.look(a.what)?.let { return news(e.c, it) } }
             step(e, "Asking the web"); return doer.act(Act.Search(a.what, Where.WEB)) {}
         }
         own(e.c, a)?.let { return it }
+        // "Tell Mom …" goes the way that is set, "text Mom …" is always a text.
+        if (a is Act.Send && a.via == Via.SMS && store.chats && !e.texted && doer.chats && e.said.none { TEXTED.containsMatchIn(it) }) return carry(e, a.copy(via = Via.WHATSAPP), strict)
+        // Where are films watched? Asked once, then it knows.
+        if (a is Act.Watch && a.app == null) { val all = doer.cinemas(a.what); val app = all.firstOrNull { it.id == store.cinema } ?: if (all.size < 2) all.firstOrNull() else question(e, "Ooh, a *film!*| Where do I look?", all.map { it.label }.take(4))?.let { x -> Like.best(plain(x[0]).lowercase(), all) { it.label }?.takeIf { it.second > 0.6f }?.first } ?: return Outcome(true, stop = true); if (app != null && all.size > 1) store.cinema = app.id; if (app != null) return carry(e, a.copy(app = app), strict) }
         step(e, doer.title(a)); delay(200)
         return try { doer.act(a) { t -> if (strict && Guard.last(t.label)) throw Final(t.label); aim(e.c, t) } } catch (x: CancellationException) { throw x } catch (x: Final) { Outcome(false, "“${x.label}” is the last step, and that one is *yours.*", quiet = false) } catch (x: Exception) { android.util.Log.w("dolls", "$a", x); Outcome(false, chatter.pick(Lines.oops), quiet = false) }
     }
+    /** The last press that spends money or wipes something. */
+    private class Final(val label: String) : Exception()
 
     /** Only with "Wait before calls and messages" switched on: a countdown before something that reaches another person. */
     private var pending: CompletableDeferred<Boolean>? = null
@@ -732,7 +725,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         is Act.Count -> { for (n in a.from downTo 1) { hum(c, Sound.HUH); c.wait(if (n % 2 == 0) Clip.NOD else Clip.STAND); show(c, Speech.Line("*$n*")); delay(1000) }; Outcome(true, "*GO!*", Clip.JOY) }
         is Act.Tell -> if (a.fact in listOf(Fact.TIME, Fact.DATE, Fact.BATTERY, Fact.STORAGE)) null else Outcome(true, chatter.tell(a.fact, c.model.id, mine(c).name), when (a.fact) { Fact.JOKE -> Clip.GIGGLE; Fact.FACT, Fact.THOUGHT -> Clip.THINK; Fact.LOVE -> Clip.LOVE; Fact.PRAISE -> Clip.PROUD; Fact.THANKS -> Clip.BOW; Fact.NIGHT -> Clip.YAWN; else -> Clip.WAVE }, quiet = a.fact != Fact.JOKE && a.fact != Fact.FACT && a.fact != Fact.THOUGHT)
         is Act.ListShow -> { c.succeed(Clip.READ); if (store.list.isEmpty()) Outcome(true, "Your list is *empty.*| So tidy!", quiet = false) else { show(c, Speech.Paper("Your list", store.list, listOf(Chip("Clear") { store.list = emptyList(); hush(c) }, Chip("Done", true) { hush(c); c.release() })), 20f); Outcome(true, shown = true) } }
-        is Act.Ask -> { ask(c, a); Outcome(true, stop = true) }
+        // "Close yourself": everything off, the notification and the app's own page included.
+        is Act.Quit -> { hush(c); speak(c, chatter.pick(Lines.quit), hold = 2.2f); c.succeed(Clip.WAVE); main.postDelayed({ service.quit() }, 1500); Outcome(true, stop = true) }
         is Act.Again -> { val g = before; if (g.isEmpty()) Outcome(false, "Do *what* again?", quiet = false) else { main.post { hear(c, g, false, Speech.Thought()) }; Outcome(true, stop = true) } }
         is Act.Cancel -> { stopRinging(); watch?.takeIf { it.going }?.let { w -> w.stop(); c.succeed(Clip.NOD); show(c, w); return Outcome(true, shown = true) }; store.later.filter { it.timer }.maxByOrNull { it.id }?.takeIf { it.id == freshTimer }?.let { Laters.cancel(context, it.id) }; Outcome(true, chatter.pick(Lines.cancel), Clip.NOD) }
         is Act.Page -> { openApp(if (a.name == "dress") "dress/${c.model.id}" else a.name); Outcome(true, if (a.name == "dress") "Ooh,| *dressing up!*" else null, if (a.name == "dress") Clip.JOY else null) }
@@ -796,8 +790,6 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         d.look = when (a.slot) { "hat" -> l.copy(hat = pick(Hat.values(), l.hat)); "glasses" -> l.copy(glasses = pick(Glasses.values(), l.glasses)); "neck" -> l.copy(neck = pick(Neckwear.values(), l.neck)); else -> l.copy(back = pick(Backwear.values(), l.back)) }
     }
 
-    private fun ask(c: Critter, a: Act.Ask) = inquire(c, a.question, a.options.take(4).map { o -> Chip(o) { hush(c); hear(c, listOf(o), false, Speech.Thought()) } } + Chip("Never mind") { brain.open = null; hush(c); c.release() }) { brain.open != null }
-
     // ---- Timers and reminders ------------------------------------------------------------------------
 
     private var ringing: Critter? = null
@@ -837,5 +829,13 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private val offered = HashSet<Int>()
 
     private fun stopRinging() { val c = ringing ?: return; ringing = null; voice.hush(); hush(c); c.succeed(Clip.NOD); resume(c) }
-    private companion object { /** "No, I said …": what counts is what comes after. */ val MEANT = Regex("^(?:(?:no|nope|wrong|not that)[, ]+)?(?:(?:i|what i) (?:said|meant)(?: was)?|i mean)[, ]+(?=\\S+ \\S)", RegexOption.IGNORE_CASE) }
+    private companion object {
+        /** Answers to "what should I do?" that hand it over to a web search. */
+        val WEB = Regex("(?:yes,? )?(?:please )?(?:search|google|look)(?: (?:the web|the internet|online|it up|it|for it|up|google|that|karo))*(?: for (?:it|that))?[.! ]*", RegexOption.IGNORE_CASE)
+        /** Ways of saying which way a message goes, and that it should be tried once more. */
+        private val TEXTED = Regex("(^|\\W)(text|sms)(\\W|$)", RegexOption.IGNORE_CASE)
+        private val AGAIN = Regex("(^|\\W)(again|retry|yes|haan|phir se|dobara)(\\W|$)", RegexOption.IGNORE_CASE)
+        val SKIP = Regex("(?:skip|next|leave)(?: (?:it|that|this|one|step))*[.! ]*|chhodo|rehne do|jaane do", RegexOption.IGNORE_CASE)
+        /** "No, I said …": what counts is what comes after. */ val MEANT = Regex("^(?:(?:no|nope|wrong|not that)[, ]+)?(?:(?:i|what i) (?:said|meant)(?: was)?|i mean)[, ]+(?=\\S+ \\S)", RegexOption.IGNORE_CASE)
+    }
 }

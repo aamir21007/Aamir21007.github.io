@@ -145,13 +145,12 @@ private fun NextStep(): Boolean {
         !a.mic -> Triple(Need.MIC, "Let them listen", "Only while you hold one")
         !a.popup -> Triple(Need.POPUP, "Let them open apps", "“Pop-ups in the background”")
         o.canPress && !a.hands && !store.noHands -> Triple(Need.HANDS, "Give them hands", "To press Send for you")
-        !o.keyed && !store.noKey -> Triple(null, "Smarter dolls", "With a free Gemini key")
         else -> return false
     }; val way = LocalWay.current
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).drawBehind { drawPath(smooth(size, 24.dp.toPx()), t.sunk) }.padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
-        Badge(when (need) { Need.OVERLAY -> "home"; Need.MIC -> "mic"; Need.POPUP -> "next"; Need.HANDS -> "hand"; else -> "spark" }, if (need == null) t.berry else t.persimmon, 38.dp); Column(Modifier.weight(1f)) { Txt(title, Type.BODY, lines = 2, weight = FontWeight.SemiBold); Txt(note, Type.TINY, t.soft, lines = 2) }
-        if (need == Need.HANDS || need == null) Box(Modifier.press("Not now", give = 0.86f) { if (need == null) store.noKey = true else store.noHands = true }.size(34.dp), Alignment.Center) { Glyph("cross", 16.dp, t.faint) }
-        Knob(if (need == null) "Set up" else "Allow", style = Look2.FILLED, small = true) { if (need == null) way.sheet = { KeySheet() } else if (need == Need.HANDS) way.sheet = { HandsTalk { way.sheet = null } } else o.ask(need) }
+        Badge(when (need) { Need.OVERLAY -> "home"; Need.MIC -> "mic"; Need.POPUP -> "next"; else -> "hand" }, t.persimmon, 38.dp); Column(Modifier.weight(1f)) { Txt(title, Type.BODY, lines = 2, weight = FontWeight.SemiBold); Txt(note, Type.TINY, t.soft, lines = 2) }
+        if (need == Need.HANDS) Box(Modifier.press("Not now", give = 0.86f) { store.noHands = true }.size(34.dp), Alignment.Center) { Glyph("cross", 16.dp, t.faint) }
+        Knob("Allow", style = Look2.FILLED, small = true) { if (need == Need.HANDS) way.sheet = { HandsTalk { way.sheet = null } } else o.ask(need) }
     }
     return true
 }

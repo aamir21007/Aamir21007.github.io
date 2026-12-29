@@ -131,8 +131,14 @@ object Lines {
     val sorry = listOf("All forgiven.| What were we talking about?", "It's okay!| I've already forgotten.", "No harm done.| Hug?")
     val bye = listOf("See you soon!", "Bye!| I'll guard the screen.", "Come back with *snacks*!", "Later!")
     val night = listOf("Good night!| Don't let the *bugs* byte.", "Sweet dreams.| I'll switch off the stars later.", "Night night!| I'm right behind you.")
-    val unknown = listOf("Hmm.| I heard “{said}”,| but I don't know that one.", "“{said}”?| That's not a trick I know *yet*.", "I listened really hard,| but “{said}” lost me.")
+    /** Asks what was meant. The answer is done right away and remembered. */
+    val unknown = listOf("Hmm.| I heard “{said}”.| What should I *do* for that?", "“{said}”?| That's new to me.| How else would you say it?", "I listened really hard,| but “{said}” lost me.| What do you *mean?*")
+    val still = listOf("Still not getting it.| Say it with *simpler* words?", "Hmm, no.| Try once more,| the way you'd tell a *puppy?*", "My head is spinning.| One more try?")
+    val learned = listOf("And next time| I'll *know* that one!", "Got it.| I'll *remember* that!", "Learned something *new* today!")
+    val given = listOf("I'm lost on this one.| Sorry!", "That one is beyond me.| For *now.*")
     val nothing = listOf("I didn't catch that.| Once more?", "Hm?| Say it again?", "All I heard was *wind*.")
+    /** The very last words, for "close yourself". */
+    val quit = listOf("Bye bye!| Open the app when you *miss* me.", "Lights out.| It was *lovely* here!", "Closing up shop.| See you *soon!*")
     val cancel = listOf("Okay, never mind!", "Forgotten.| What were we doing?", "Cancelled!")
     /** Answers to personal questions, see the grammar for what counts as which. */
     val asked = mapOf(

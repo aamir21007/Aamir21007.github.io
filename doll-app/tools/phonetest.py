@@ -102,7 +102,7 @@ def gap():
     """How far the lowest bubble keeps above the feet of the doll that says it, in dots of the doll. Its window is 64 by 88 of them, with the feet at 78."""
     d = doll()
     if not d or abs((d[2] - d[0]) / (d[3] - d[1]) - 64 / 88) > 0.01: return None
-    k = (d[3] - d[1]) / 88; b = [w[3] for w in windows() if w != d and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
+    k = (d[3] - d[1]) / 88; b = [w[3] for w in windows() if w != d and w[2] - w[0] != d[2] - d[0] and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
     return round((d[3] - 10 * k - max(b)) / k, 1) if b else None
 def feet(b): return (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
 def still():
@@ -202,7 +202,7 @@ if check(b is not None, "a doll is standing on the home screen"):
         carry(b, W * (0.35 + 0.3 * (k % 2)), H * 0.3, 400); time.sleep(1.4)
         if k == 2: shot("fed-up")
     shot("stand-in"); check(until(lambda: out() not in ("", first)), "after too much of that somebody else takes over"); say("out:", out()); time.sleep(4.5); shot("stand-in-clock")
-    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "dolls"); time.sleep(3); shot("on-break"); check(find("Back in 4:") is not None, "the break is five minutes long"); sh("input", "keyevent", "3"); time.sleep(1.5)
+    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "dolls"); time.sleep(3); shot("on-break"); check(find("Back in 4:") is not None or find(", 4:") is not None, "the break is five minutes long"); sh("input", "keyevent", "3"); time.sleep(1.5)
     order("doll physics off"); time.sleep(3); order("call " + first + " back"); time.sleep(4); say("out:", out())
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(2.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
@@ -212,13 +212,23 @@ if check(b is not None, "a doll is standing on the home screen"):
 # ---- Commands --------------------------------------------------------------------------------------------
 gaps = []
 for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4), ("how old are you", 1.4), ("start a stopwatch", 2.2), ("rock paper scissors", 1.6), ("rock", 2.8), ("take milk off my list", 1.4), ("find my phone", 1.5), ("stop", 1.0), ("count down from 20", 3.0), ("stop", 1.0),
-        ("what's the weather in Paris", 5.0), ("how much is 20 dollars in euros", 4.0), ("who was Ada Lovelace", 5.0), ("what's in the news", 5.0), ("please help me plan a small birthday party", 5.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("what's the weather in Paris", 5.0)]):
+        ("what's the weather in Paris", 5.0), ("how much is 20 dollars in euros", 4.0), ("who was Ada Lovelace", 5.0), ("what's in the news", 5.0), ("please help me plan a small birthday party", 5.0), ("tell me a joke instead", 2.0), ("torch jalao aur gaana bajao", 3.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("what's the weather in Paris", 5.0)]):
     r = order(what)
     if "Error" in r or "Exception" in r: say(r.strip()[-300:])
     time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); gaps.append(gap()); time.sleep(3.5 if "timer" not in what else 7); 
     if "timer" in what: shot("timer-rings"); sh("input", "tap", *map(str, (lambda b: (int((b[0] + b[2]) / 2), int(b[3] - (b[3] - b[1]) * 0.3)))(doll() or (0, 0, W, H)))); time.sleep(1.5)
 say("bubbles above the feet, in dots:", gaps); check(all(g is None or g >= 40 for g in gaps), "bubbles leave the doll's head free")
 order("open settings"); time.sleep(4); shot("do-open-settings"); check("settings" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“open settings” opens the settings")
+
+# Something it does not know: it asks, takes the answer, does it, and knows it the next time.
+sh("input", "keyevent", "3"); time.sleep(1.5); order("flurble the wotsit"); time.sleep(3); shot("asks-back"); check("settings" not in front(), "it asks before it does anything"); order("open settings"); time.sleep(4.5); shot("asks-answered"); check("settings" in front(), "the answer is carried out")
+sh("input", "keyevent", "3"); time.sleep(2.5); order("flurble the wotsit"); time.sleep(4.5); shot("asks-learned"); check("settings" in front(), "and it is remembered")
+# A message goes out from here, without opening anything. Android asks once whether that is all right.
+def texts(): return sh("content", "query", "--uri", "content://sms", "--projection", "address:type:body").strip()
+sh("input", "keyevent", "3"); time.sleep(1.5); order("text 5551234 I am running late"); time.sleep(4); shot("text-asks"); b = find("Allow", exact=True)
+if check(b is not None, "Android asks whether texts may be sent"): tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+time.sleep(5); shot("text-sent"); say("messages on the phone:", texts()[-300:]); check(until(lambda: re.search(r"5551234, type=2, body=I am running late", texts())), "the message is sent"); check("messaging" not in front(), "no other app opens for it")
+order("message 5551234 that dinner is ready and then go home"); time.sleep(5); say("messages on the phone:", texts()[-300:]); check("Dinner is ready" in texts(), "the next one goes out without a question")
 
 # ---- Hands -----------------------------------------------------------------------------------------------
 if not BRIEF:
@@ -227,10 +237,6 @@ if not BRIEF:
     order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.6, first=ordering("tap display")); time.sleep(4); shot("hands-tapped"); check(find("Brightness level") is not None, "“tap display” opens the display page")
     order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
     check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
-    # A message from start to finish, without a single question: written, and sent by pressing the button.
-    sh("input", "keyevent", "3"); time.sleep(1.5); strip("hands-text", 6, 1.0, first=ordering("text 5551234 I am running late")); strip("hands-text-sent", 6, 1.0)
-    check("messaging" in front(), "the message went to the messages app")
-    say("messages on the phone:", sh("content", "query", "--uri", "content://sms", "--projection", "address:type:body").strip()[-400:])
     # Several things in one breath, and a word to stop halfway.
     sh("input", "keyevent", "3"); time.sleep(2); order("open the clock and then go home"); time.sleep(9); shot("two-steps"); check("launcher" in front(), "“… and then go home” does both")
     order("count down from 20 and then open settings"); time.sleep(4); order("stop"); time.sleep(4); shot("stopped"); check("settings" not in front(), "“stop” ends everything that was still to come")
@@ -299,7 +305,6 @@ for name in ("Dolls", "Tricks", "Settings"):
         shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
 if not BRIEF:
     press("Home", exact=True, wait=1.5); other = "night" if find("Switch to night") else "day"; press("Switch to " + other, wait=2.5); shot("app-" + other); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
-    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "key"); time.sleep(3); check(find("Smarter with Gemini") is not None, "the page for the key opens"); shot("app-key"); sh("input", "keyevent", "4"); time.sleep(1.5)
     sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "type/wear\\ a\\ crown"); time.sleep(3); check(find("wear a crown") is not None, "words that were not understood come back to be corrected"); shot("app-correct"); sh("input", "keyevent", "4"); sh("input", "keyevent", "4"); time.sleep(1.5)
     sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "name"); time.sleep(3)
     if check(find("Poppet") is not None, "the page for name and icon opens"):
@@ -320,7 +325,7 @@ if not BRIEF:
     check(running(), "dolls come back after a restart"); time.sleep(8); sh("input", "keyevent", "224"); sh("wm", "dismiss-keyguard"); time.sleep(2); sh("input", "keyevent", "3"); shot("after-boot", 4)
 else: before = ""
 
-sh("input", "keyevent", "3"); time.sleep(2); strip("goodbye", 6, 0.45, first=ordering("everyone go home"))
+sh("input", "keyevent", "3"); time.sleep(2); strip("goodbye", 6, 0.6, first=ordering("close yourself")); time.sleep(3); check(until(lambda: not running()), "“close yourself” shuts everything down"); check(PKG not in "".join(re.findall(r"\* Recent #\d+: Task[^\n]*", sh("dumpsys", "activity", "recents"))), "the app itself is closed too")
 c = before + crashes(); print("===CRASHES"); print(c[-9000:]); print("===WARNINGS")
 print("\n".join([l for l in adb("logcat", "-d", "-v", "brief", t=40).split("\n") if re.search(r"DollService|dolls\b.*(Exception|denied|leak)|WindowLeaked|ForegroundService|StrictMode|ANR in", l)][-60:]))
 check(PKG not in c, "no crash"); check("ANR in " + PKG not in sh("logcat", "-d", "-b", "all", t=60), "never stuck")

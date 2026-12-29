@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import dolls.mind.Roam
 import dolls.mind.Sound
 import io.github.aamir21007.dolls.core.Mode
+import io.github.aamir21007.dolls.core.Tongue
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -48,11 +49,15 @@ fun Settings() {
             Switch("Pixel letters", "In their bubbles", "text", t.moss, store.pixelType) { store.pixelType = it }
         }
         Clever()
-        Section("Listening", "Your phone’s own speech service turns what you say into text. Most of it is then understood right here on the phone.") {
+        Section("Listening", "Your phone’s own speech service turns what you say into text. What it means is worked out right here on the phone.") {
+            Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Txt("You speak", Type.BODY); Choice(Tongue.values().toList(), store.tongue, { it.label }) { store.tongue = it }; Txt("They always answer in English.", Type.NOTE, t.soft) }; Rule()
             Switch("Tap to talk", if (store.tapListens) "A tap listens, holding gets a chat" else "Now: a tap gets a chat, holding listens", "mic", t.persimmon, store.tapListens) { store.tapListens = it }; Rule()
             Switch("Keep listening", "Say a name first: “${store.doll(store.lead).name}, open the camera.” Uses more battery.", "sound", teal, store.keepListening) { store.keepListening = it }; Rule()
             Line("Without internet", when (o.ears) { Ears.READY -> "English is on this phone, so they understand you offline too"; Ears.MISSING -> "Your phone still has to fetch its English for that"; Ears.COMING -> "The English language pack is on its way"; Ears.NONE -> "This phone can’t turn speech into text. Typing always works"; Ears.UNSURE -> "Works once English is downloaded in your phone’s own speech settings. Typing always works" }, "globe", clay) { if (o.ears == Ears.READY) Glyph("check", 22.dp, t.moss) else if (o.ears == Ears.MISSING) Knob("Fetch it", style = Look2.FILLED, small = true) { o.fetchEars() } }; Rule()
-            Switch("Only on this phone", "Never send what you say to an online speech service", "shield", olive, store.onPhone) { store.onPhone = it }; Rule()
+            Switch("Only on this phone", "Never send what you say to an online speech service", "shield", olive, store.onPhone) { store.onPhone = it }
+        }
+        Section("Calls and messages") {
+            Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Txt("“Message Mom” goes out as", Type.BODY); Choice(listOf(false, true), store.chats, { if (it) "WhatsApp" else "Text message" }) { store.chats = it }; Txt(if (store.chats) "They press Send in WhatsApp for you, so they need their hands. Say “text” for a text message." else "Straight from here, without opening anything. Say “on WhatsApp” for WhatsApp.", Type.NOTE, t.soft) }; Rule()
             Switch("Wait before calls and messages", if (store.pause) "A few seconds to change your mind" else "Off: they do it right away. Say “stop” to call it off", "clock", t.sun, store.pause) { store.pause = it }
         }
         Section("When to hide") {
@@ -80,51 +85,13 @@ private fun Who(name: String, on: Boolean, face: @Composable () -> Unit, go: () 
     }
 }
 
-/** Everything that needs the internet: looking things up, and the AI. */
+/** Everything that needs the internet. */
 @Composable
 private fun Clever() {
     val store = LocalStore.current; val o = LocalOutside.current; val t = LocalTones.current; val way = LocalWay.current
-    Section("The clever part", if (o.keyed && store.smart) "Gemini gets what you ask, what was said in the few minutes before, and the names of your apps and of people that fit. It works out the rest from there." else "Without internet they still do everything on the Tricks page that doesn’t say otherwise.") {
-        val sulk = o.sulk
-        if (!o.keyed) Line("Make them smarter", "With a free Gemini key they work out anything you ask, in any words", "spark", t.berry, onTap = { way.sheet = { KeySheet() } }) { Knob("Set up", style = Look2.FILLED, small = true) { way.sheet = { KeySheet() } } }
-        else Switch("Gemini", if (!store.smart) "Resting" else sulk ?: "Helps with whatever they can’t work out themselves", "spark", t.berry, store.smart) { store.smart = it }
-        if (o.keyed) {
-            Rule(); Switch("Work in other apps", if (o.canPress) "It may read the screen and press buttons to finish what you asked. What it reads goes to Google" else "Not in this edition", "hand", clay, store.sees && o.canPress, enabled = store.smart && o.canPress) { store.sees = it }
-            Rule(); Line("Your key", "Kept on this phone only", "key", olive, onTap = { way.sheet = { KeySheet() } }) { Glyph("next", 18.dp, t.faint) }
-        }
-        Rule(); Switch("Look things up", "Weather, news, exchange rates, facts. Free, without an account", "globe", teal, store.looksUp) { store.looksUp = it }
+    Section("Finding things out", "They think for themselves, right here on your phone. No other AI has a say. Without internet everything works except looking things up.") {
+        Switch("Look things up", "Weather, news, exchange rates, facts. Free, without an account", "globe", teal, store.looksUp) { store.looksUp = it }
         Rule(); Line("Your town", store.town.ifBlank { if (o.guess.isEmpty()) "For the weather" else "${o.guess}, going by your clock" }, "map", t.sun, onTap = { way.sheet = { TownSheet() } }) { Glyph("next", 18.dp, t.faint) }
-    }
-}
-
-/** Getting a key, step by step, on the phone itself. */
-@Composable
-fun KeySheet() {
-    val store = LocalStore.current; val o = LocalOutside.current; val t = LocalTones.current; val way = LocalWay.current; val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }; var wrong by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var done by remember { mutableStateOf(false) }
-    fun tryOut() { if (busy || text.isBlank()) return; busy = true; wrong = null; scope.launch { val w = o.key(text); busy = false; wrong = w; if (w == null) { done = true; store.smart = true; o.mumble(store.lead, Sound.TADA) } } }
-    Column(Modifier.fillMaxWidth().scrolls(600.dp), Arrangement.spacedBy(13.dp)) {
-        Txt(if (done) "They just got smarter" else if (o.keyed) "Your Gemini key" else "Smarter with Gemini", Type.TITLE)
-        if (done) {
-            Txt("Say anything, the way you would say it to a friend. If they can’t work it out alone, Gemini helps them until it’s done.", Type.BODY, t.soft)
-            for (x in listOf("Let Mom know I’m running late and put on something calm", "Find a quick pasta recipe and add what I need to my list")) Txt("“$x”", Type.BODY)
-            Knob("Lovely", Modifier.fillMaxWidth(), "check", Look2.FILLED) { way.sheet = null }
-            return@Column
-        }
-        Txt("Your dolls understand a lot by themselves. With a key from Google, the rest goes to Gemini: it works out what you mean, looks things up and finishes the whole errand. The free plan is enough for everyday use.", Type.BODY, t.soft)
-        @Composable fun step(n: String, title: String, content: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Txt(n, Type.HEAD, t.moss); Column(Modifier.weight(1f), Arrangement.spacedBy(9.dp)) { Txt(title, Type.BODY); content() } }
-        step("1", "Sign in with your Google account and tap “Create API key”.") { Knob("Open Google AI Studio", icon = "globe", style = Look2.QUIET, small = true) { o.open("https://aistudio.google.com/apikey") } }
-        step("2", "Copy the key, come back and paste it here.") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Field(text, "AIza…", Modifier.weight(1f), plain = true, done = ::tryOut) { text = it.trim(); wrong = null }; Knob("Paste", style = Look2.QUIET, small = true) { text = o.pasted().take(200); wrong = null; if (text.length > 20) tryOut() } }
-            wrong?.let { Txt(it, Type.NOTE, t.persimmon) }
-        }
-        Knob(if (busy) "Asking Google…" else "Check and save", Modifier.fillMaxWidth(), "key", Look2.FILLED, enabled = text.isNotBlank() && !busy) { tryOut() }
-        Box(Modifier.fillMaxWidth().card(22.dp).padding(14.dp)) { Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Txt("Good to know", Type.BODY)
-            Txt("What Gemini helps with goes to Google, and in other apps that includes what the screen shows. On the free plan Google may read along and use it to improve its products, so keep secrets out of it.", Type.NOTE, t.soft)
-            Txt("Password fields are never read, and card numbers and codes are blanked out. The last tap that pays or deletes something is always yours.", Type.NOTE, t.soft)
-        } }
-        if (o.keyed) Knob("Forget the key I have", Modifier.fillMaxWidth(), "trash", Look2.QUIET) { o.forgetKey(); way.sheet = null }
     }
 }
 
@@ -144,7 +111,7 @@ private fun Sources() {
     val t = LocalTones.current; val o = LocalOutside.current
     Column(Modifier.fillMaxWidth().scrolls(520.dp), Arrangement.spacedBy(4.dp)) {
         Txt("Where answers come from", Type.TITLE, modifier = Modifier.padding(bottom = 6.dp))
-        for ((n, about, link) in listOf(Triple("Open-Meteo", "Weather, licensed under CC BY 4.0", "https://open-meteo.com"), Triple("ExchangeRate-API", "Exchange rates, once a day", "https://www.exchangerate-api.com"), Triple("Google News and the BBC", "Headlines, linked to the original", "https://news.google.com"), Triple("Wikipedia, Wiktionary and Wikidata", "Facts and meanings, under CC BY-SA 4.0", "https://www.wikipedia.org"), Triple("MyMemory", "Translations of single phrases", "https://mymemory.translated.net"), Triple("Gemini", "Everything else, with your own key", "https://ai.google.dev"))) { Line(n, about, onTap = { o.open(link) }) { Glyph("next", 17.dp, t.faint) }; Rule() }
+        for ((n, about, link) in listOf(Triple("Open-Meteo", "Weather, licensed under CC BY 4.0", "https://open-meteo.com"), Triple("ExchangeRate-API", "Exchange rates, once a day", "https://www.exchangerate-api.com"), Triple("Google News and the BBC", "Headlines, linked to the original", "https://news.google.com"), Triple("Wikipedia, Wiktionary and Wikidata", "Facts and meanings, under CC BY-SA 4.0", "https://www.wikipedia.org"), Triple("MyMemory", "Translations of single phrases", "https://mymemory.translated.net"))) { Line(n, about, onTap = { o.open(link) }) { Glyph("next", 17.dp, t.faint) }; Rule() }
         Txt("Only the question itself is sent there. Answers can be wrong or out of date; have a second look when it matters.", Type.NOTE, t.soft, Modifier.padding(top = 9.dp))
     }
 }
@@ -164,6 +131,7 @@ fun ColumnScope.Permits() {
     if (o.canPress) one(Need.HANDS, a.hands, "Hands", "To press the buttons you ask for in other apps", "hand", clay)
     one(Need.PEOPLE, a.people, "Contacts", "So “text Mom” finds Mom", "people", teal)
     one(Need.CALLS, a.calls, "Phone calls", "To ring right away instead of opening the dialler", "phone", olive)
+    one(Need.TEXTS, a.texts, "Text messages", "To send what you say right away", "chat", rose)
     one(Need.BRIGHT, a.bright, "Screen brightness", "“Make it darker”", "sun", t.sun)
     one(Need.QUIET, a.quiet, "Do not disturb", "“Not now, world”", "moon", teal)
     if (!a.exact) one(Need.EXACT, false, "Exact timers", "So bells ring to the second", "clock", rose)
@@ -177,7 +145,7 @@ fun HandsTalk(then: () -> Unit) {
     Column(Modifier.fillMaxWidth().scrolls(560.dp), Arrangement.spacedBy(12.dp)) {
         Txt("Giving them hands", Type.TITLE)
         Txt("With Android’s accessibility switch a doll can look at the screen, find the button you mean and press it: Send, Play, number 7.", Type.BODY, t.soft)
-        for ((g, s) in listOf("check" to "They look only when you ask for something, and to stay clear of the keyboard.", "check" to "Nothing on your screen is saved. It is sent nowhere either, unless you connect Gemini and ask for something it has to work out inside another app.", "check" to "Everything except pressing buttons works without it.")) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Glyph(g, 19.dp, t.moss, modifier = Modifier.padding(top = 2.dp)); Txt(s, Type.BODY, modifier = Modifier.weight(1f)) }
+        for ((g, s) in listOf("check" to "They look only when you ask for something, and to stay clear of the keyboard.", "check" to "Nothing on your screen is saved or sent anywhere.", "check" to "Everything except pressing buttons works without it.")) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Glyph(g, 19.dp, t.moss, modifier = Modifier.padding(top = 2.dp)); Txt(s, Type.BODY, modifier = Modifier.weight(1f)) }
         Knob("Open the switch", Modifier.fillMaxWidth(), "hand", Look2.FILLED) { stuck = true; o.ask(Need.HANDS); }
         Txt("In the list, look under “Installed apps” or “Downloaded apps”.", Type.NOTE, t.soft)
         GreyedOut(stuck)

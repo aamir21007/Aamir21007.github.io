@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class TalkTest {
     private val all = Lines.facts + Lines.jokes + Lines.thoughts + Lines.tips + Lines.own.values.flatten() + Lines.topics.values.flatten() + Lines.chats.flatten() + Lines.pairs.values.flatten().flatten() + Lines.who.values +
-        Lines.how + Lines.thanks + Lines.praise + Lines.love + Lines.sorry + Lines.bye + Lines.night + Lines.unknown + Lines.nothing + Lines.cancel + Lines.done + Lines.oops + Lines.winning + Lines.beaten + Lines.even + Lines.asked.filterKeys { it != "HEAVY" }.values.flatten() + Days.all
+        Lines.how + Lines.thanks + Lines.praise + Lines.love + Lines.sorry + Lines.bye + Lines.night + Lines.unknown + Lines.still + Lines.learned + Lines.given + Lines.quit + Lines.nothing + Lines.cancel + Lines.done + Lines.oops + Lines.winning + Lines.beaten + Lines.even + Lines.asked.filterKeys { it != "HEAVY" }.values.flatten() + Days.all
 
     @Test fun `there is plenty to say and nothing twice`() {
         assertTrue(Lines.facts.size >= 95 && Lines.jokes.size >= 45 && Lines.thoughts.size >= 55, "${Lines.facts.size} ${Lines.jokes.size} ${Lines.thoughts.size}")

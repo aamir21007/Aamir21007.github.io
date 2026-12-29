@@ -22,6 +22,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KProperty
 
 enum class Mode(val label: String) { AUTO("Auto"), DAY("Day"), NIGHT("Night") }
+/** Languages the dolls listen for. */
+enum class Tongue(val label: String) { BOTH("Both"), ENGLISH("English"), HINDI("Hindi") }
 
 /** A timer or a reminder that has not gone off yet, or a command ([order]) that waits for its time. */
 data class Later(val id: Int, val at: Long, val what: String, val timer: Boolean, val days: Set<Int> = emptySet(), val every: Int = 0, val order: Boolean = false)
@@ -123,6 +125,12 @@ class Store(private val disk: Disk) {
     // Listening and doing
     var tapListens by kept(false)
     var keepListening by kept(false)
+    /** What the person speaks. The dolls answer in English either way. */
+    var tongue by kept(Tongue.BOTH)
+    /** Messages go out as a WhatsApp message instead of a text, unless one of them is asked for. */
+    var chats by kept(false)
+    /** The app films are watched in, once that has been asked. */
+    var cinema by kept("")
     /** "Not now" to the hands: stop offering them on the first page. */
     var noHands by kept(false)
     var askedNotes by kept(false)
@@ -137,12 +145,6 @@ class Store(private val disk: Disk) {
     // The internet
     /** Weather, news, rates and facts may be looked up. */
     var looksUp by kept(true)
-    /** Gemini may help with what the dolls do not understand by themselves, once there is a key. */
-    var smart by kept(true)
-    /** It may work in other apps: then it gets to know what is on the screen. */
-    var sees by kept(true)
-    /** "Not now" to the key: stop offering it on the first page. */
-    var noKey by kept(false)
     /** The town the weather is for; empty means a guess from the clock. */
     var town by kept("")
     var recipes by kept(emptyList<Recipe>())
@@ -193,7 +195,7 @@ class Store(private val disk: Disk) {
         put("on", on); put("silent", silent); put("mode", mode.name); put("welcomed", welcomed); put("volume", volume.toDouble()); put("polite", polite); put("buzz", buzz); put("pixelType", pixelType)
         put("size", size); put("roam", roam.name); put("climbs", climbs); put("physics", physics); put("napAfter", napAfter.toDouble()); put("thinksAloud", thinksAloud); put("hideSideways", hideSideways); put("hideFull", hideFull); put("boot", boot)
         put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("keepListening", keepListening); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("lesson", lesson); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("pause", pause)
-        put("looksUp", looksUp); put("smart", smart); put("sees", sees); put("noKey", noKey); put("town", town)
+        put("looksUp", looksUp); put("tongue", tongue.name); put("chats", chats); put("cinema", cinema); put("town", town)
         put("shifts", JSONArray().also { a -> shifts.forEach { a.put(JSONObject().put("away", it.away).put("cover", it.cover).put("until", it.until)) } })
         put("recipes", JSONArray().also { a -> recipes.forEach { a.put(JSONObject().put("name", it.name).put("says", JSONArray(it.says)).put("steps", JSONArray(it.steps)).put("on", it.on)) } })
         put("list", JSONArray(list)); put("notes", JSONArray(notes))
@@ -207,7 +209,7 @@ class Store(private val disk: Disk) {
         on = j.optBoolean("on", on); silent = j.optBoolean("silent", silent); mode = one<Mode>(j, "mode") ?: mode; welcomed = j.optBoolean("welcomed", welcomed); volume = j.optDouble("volume", 0.75).toFloat(); polite = j.optBoolean("polite", polite); buzz = j.optBoolean("buzz", buzz); pixelType = j.optBoolean("pixelType", pixelType)
         size = j.optInt("size", size); roam = one<Roam>(j, "roam") ?: roam; climbs = j.optBoolean("climbs", climbs); physics = j.optBoolean("physics", physics); napAfter = j.optDouble("napAfter", 75.0).toFloat(); thinksAloud = j.optBoolean("thinksAloud", thinksAloud); hideSideways = j.optBoolean("hideSideways", hideSideways); hideFull = j.optBoolean("hideFull", hideFull); boot = j.optBoolean("boot", boot)
         facts = j.optBoolean("facts", facts); jokes = j.optBoolean("jokes", jokes); thoughts = j.optBoolean("thoughts", thoughts); ownLines = texts(j, "ownLines"); tapListens = j.optBoolean("tapListens", tapListens); keepListening = j.optBoolean("keepListening", keepListening); onPhone = j.optBoolean("onPhone", onPhone); pause = j.optBoolean("pause", pause)
-        looksUp = j.optBoolean("looksUp", looksUp); smart = j.optBoolean("smart", smart); sees = j.optBoolean("sees", sees); noKey = j.optBoolean("noKey", noKey); town = j.optString("town", town)
+        looksUp = j.optBoolean("looksUp", looksUp); tongue = one<Tongue>(j, "tongue") ?: tongue; chats = j.optBoolean("chats", chats); cinema = j.optString("cinema", cinema); town = j.optString("town", town)
         shifts = j.optJSONArray("shifts")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Shift(it.optString("away"), it.optString("cover"), it.optLong("until")) }.filter { s -> dolls.any { it.id == s.away } } } ?: emptyList()
         recipes = j.optJSONArray("recipes")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Recipe(it.optString("name"), texts(it, "says"), texts(it, "steps"), it.optBoolean("on", true)) } } ?: emptyList()
         list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); lesson = j.optInt("lesson", lesson); welcomeStep = j.optInt("welcomeStep", 0)

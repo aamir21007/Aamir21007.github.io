@@ -1,6 +1,7 @@
 package io.github.aamir21007.dolls.stage
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.BatteryManager
@@ -28,6 +30,8 @@ import io.github.aamir21007.dolls.R
 import io.github.aamir21007.dolls.doer.Laters
 import io.github.aamir21007.dolls.doer.Phone
 import io.github.aamir21007.dolls.sys
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
 
 /** Keeps the dolls on screen while other apps are in front. */
@@ -106,6 +110,9 @@ class DollService : Service() {
     /** Lets everyone say goodbye first. */
     fun end() { if (ending) return; ending = true; store.on = false; val s = stage ?: return stopSelf(); s.farewell { if (ending) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } } }
 
+    /** "Close yourself": the dolls, the notification, the ears and the app's own page. It stays off until somebody opens it. */
+    fun quit() { runCatching { sys<ActivityManager>().appTasks.forEach { it.finishAndRemoveTask() } }; end() }
+
     override fun onDestroy() { runCatching { unregisterReceiver(phone) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
 
     companion object {
@@ -128,15 +135,28 @@ class DollService : Service() {
 class Blink : Activity() {
     /** On a slow phone this page can come to the front twice before it is gone. What it was opened for happens once. */
     private var done = false
-    override fun onCreate(state: Bundle?) { super.onCreate(state) }
+    override fun onRequestPermissionsResult(code: Int, asked: Array<out String>, answers: IntArray) { super.onRequestPermissionsResult(code, asked, answers); answer?.complete(answers.firstOrNull() == PackageManager.PERMISSION_GRANTED); leave() }
+    override fun onDestroy() { super.onDestroy(); if (isFinishing) answer?.complete(false) }
+    private fun leave() { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; done = false }
     override fun onResume() {
         super.onResume(); if (done) return; done = true; val s = DollApp.store
+        intent.getStringExtra("allow")?.let { requestPermissions(arrayOf(it), 7); return }
         // The shortcut for Silent Mode works without calling anybody out.
         if (intent.action == DollService.QUIET && !DollService.running) { s.silent = !s.silent; Toast.makeText(this, if (s.silent) "Silent Mode is on" else "Silent Mode is off", Toast.LENGTH_SHORT).show() }
         else if (intent.hasExtra("later") && !Laters.settle(this, intent.getIntExtra("later", 0))) Unit
         else if (!DollService.start(this, intent.action, seen = true, text = intent.getStringExtra("text"))) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        window.decorView.postDelayed({ finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }, 60)
+        window.decorView.postDelayed({ leave() }, 60)
+    }
+    companion object {
+        private var answer: CompletableDeferred<Boolean>? = null
+        /** Asks for a permission in the middle of a job, on top of whatever is open. True once it is there. */
+        suspend fun allow(c: Context, permission: String): Boolean {
+            if (Phone.has(c, permission)) return true
+            val a = CompletableDeferred<Boolean>(); answer = a
+            if (!Phone.open(c, Intent(c, Blink::class.java).putExtra("allow", permission).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))) return false
+            withTimeoutOrNull(60_000) { a.await() }; return Phone.has(c, permission)
+        }
     }
 }
 

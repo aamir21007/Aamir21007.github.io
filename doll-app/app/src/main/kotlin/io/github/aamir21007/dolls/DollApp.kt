@@ -10,6 +10,8 @@ import io.github.aamir21007.dolls.core.Store
 class DollApp : Application() {
     override fun onCreate() {
         super.onCreate(); self = this
+        // Earlier versions could be given the key of an AI service. It is gone, and so is the key.
+        if (java.io.File(applicationInfo.dataDir, "shared_prefs/secret.xml").exists()) deleteSharedPreferences("secret")
         // The last crash is kept, so that it can be copied from the settings page.
         val then = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

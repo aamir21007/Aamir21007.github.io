@@ -22,6 +22,8 @@ object Times {
         var i = 0; var sum = 0.0; var last = 0
         while (i < w.size) {
             if (w[i] == "and" && i > 0) { i++; if (w.getOrNull(i) == "a" && w.getOrNull(i + 1) == "half" && last > 0) { sum += last / 2.0; i += 2; continue }; if (w.getOrNull(i) == "half" && last > 0) { sum += last / 2.0; i++; continue } }
+            // "Ten minutes and …": there is more to come, and it is no time.
+            if (i >= w.size) return null
             if (w[i] == "half" && w.getOrNull(i + 1) in setOf("a", "an")) { val u = units[w.getOrNull(i + 2)] ?: return null; sum += u / 2.0; last = u; i += 3; continue }
             if ((w[i] == "a" || w[i] == "an" || w[i] == "one") && units[w.getOrNull(i + 1)] != null) { last = units.getValue(w[i + 1]); sum += last; i += 2; continue }
             if ((w[i] == "a" || w[i] == "three") && w.getOrNull(i + 1).let { it == "quarter" || it == "quarters" }) { var j = i + 2; if (w.getOrNull(j) == "of") j++; if (w.getOrNull(j) in setOf("a", "an")) j++; val u = units[w.getOrNull(j)] ?: return null; sum += u * (if (w[i] == "a") 0.25 else 0.75); last = u; i = j + 1; continue }

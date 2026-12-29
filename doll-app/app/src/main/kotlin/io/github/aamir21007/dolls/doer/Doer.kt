@@ -29,6 +29,7 @@ import io.github.aamir21007.dolls.core.Chip
 import io.github.aamir21007.dolls.core.Mode
 import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
+import io.github.aamir21007.dolls.stage.Blink
 import io.github.aamir21007.dolls.sys
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
@@ -43,7 +44,8 @@ import java.util.Locale
  * How something went. [say] is a line for the bubble, [quiet] hides it in Silent Mode, and [paper] goes on the notepad
  * instead. [shown]: it has already put something in the bubble itself. [stop]: whatever comes after it is off.
  */
-class Outcome(val ok: Boolean, val say: String? = null, val clip: Clip? = null, val quiet: Boolean = true, val stop: Boolean = false, val shown: Boolean = false, val chips: List<Chip> = emptyList(), val paper: Speech.Paper? = null)
+class Outcome(val ok: Boolean, val say: String? = null, val clip: Clip? = null, val quiet: Boolean = true, val stop: Boolean = false, val shown: Boolean = false, val chips: List<Chip> = emptyList(), val paper: Speech.Paper? = null,
+    /** What to ask when an answer could get it going again, and the likeliest answers. */ val stuck: String? = null, val options: List<String> = emptyList())
 
 /** Carries out everything that happens outside the doll itself. */
 class Doer(private val c: Context, private val store: Store) {
@@ -55,6 +57,8 @@ class Doer(private val c: Context, private val store: Store) {
     private fun ok(say: String, quiet: Boolean = true, clip: Clip? = null) = Outcome(true, say, clip, quiet)
     private fun no(say: String) = Outcome(false, say, quiet = false)
     private fun go(vararg tries: Intent): Boolean = Phone.open(c, *tries)
+    private val FILM = Regex("\\b(?:movies?|films?|series|season|episode|web ?series|show|serial|cinema)\\b", RegexOption.IGNORE_CASE)
+    private val CINEMAS = listOf("in.startv.hotstar", "com.netflix.mediaclient", "com.amazon.avod.thirdpartyclient", "com.sonyliv", "com.graymatrix.did", "com.jio.media.ondemand", "com.disney.disneyplus", "com.mxtech.videoplayer.ad", "com.google.android.videos", "com.hulu.plus", "com.wbd.stream", "com.plexapp.android")
     /** Numbers for calls for help. */
     private val HELP = setOf("112", "911", "999", "15", "1122", "115", "100", "101", "102", "108", "110", "118", "119", "000", "111")
     private fun view(u: String, app: String? = null) = Intent(Intent.ACTION_VIEW, Uri.parse(u)).apply { if (app != null) setPackage(app) }
@@ -63,7 +67,7 @@ class Doer(private val c: Context, private val store: Store) {
 
     /** A short description of what is about to happen, for the "busy" bubble. */
     fun title(a: Act): String = when (a) {
-        is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> "Looking for “${a.what}”"; is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Media -> "On it"
+        is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> "Looking for “${a.what}”"; is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Watch -> "Finding “${a.what}”"; is Act.Media -> "On it"
         is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
         is Act.Wait -> "Waiting ${Times.show(a.seconds)}"
         else -> "On it"
@@ -74,6 +78,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Search -> search(a)
         is Act.Go -> if (go(*(if (a.near) arrayOf(view("geo:0,0?q=${enc(a.place)}")) else if (a.place.isBlank()) arrayOf(view("geo:0,0")) else arrayOf(view("google.navigation:q=${enc(a.place)}"), view("geo:0,0?q=${enc(a.place)}"))), view("https://www.google.com/maps/search/?api=1&query=${enc(a.place)}"))) done else no("I couldn't find a map app.")
         is Act.Play -> play(a)
+        is Act.Watch -> watch(a)
         is Act.Media -> { key(when (a.key) { Key.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY; Key.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE; Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT; Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; Key.STOP -> KeyEvent.KEYCODE_MEDIA_STOP }); done }
         is Act.Call -> call(a, spark)
         is Act.Send -> send(a, spark)
@@ -188,19 +193,41 @@ class Doer(private val c: Context, private val store: Store) {
 
     private fun key(code: Int) { audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
 
+    /** Apps that show films, as far as they are on this phone; YouTube has everything else. */
+    fun cinemas(what: String): List<App> {
+        val all = Phone.apps(c); fun of(pack: String) = all.firstOrNull { it.id.startsWith("$pack/") }
+        val tube = of("com.google.android.youtube"); if (!FILM.containsMatchIn(what)) return listOfNotNull(tube)
+        return CINEMAS.mapNotNull(::of) + listOfNotNull(tube)
+    }
+    private suspend fun watch(a: Act.Watch): Outcome {
+        val app = a.app ?: return search(Act.Search(a.what, Where.YOUTUBE)); val what = a.what.replace(Regex(" (?:movie|film|full movie)$", RegexOption.IGNORE_CASE), "")
+        return if (app.id.startsWith("com.google.android.youtube/")) search(Act.Search(a.what, Where.YOUTUBE)) else inside(Act.Search(what, Where.APP, app))
+    }
+
+    /** Whether there is a WhatsApp to send with. */
+    val chats get() = chat() != null
+    private fun chat(): String? = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pm.getLaunchIntentForPackage(it) != null }
     private suspend fun send(a: Act.Send, spark: (Hands.Target) -> Unit): Outcome {
-        val before = hands?.front
-        if (a.via == Via.WHATSAPP) {
-            val n = international(a.who.number); val u = "https://api.whatsapp.com/send?phone=${n.removePrefix("+")}&text=${enc(a.body)}"
-            if (!go(view(u, "com.whatsapp"), view(u, "com.whatsapp.w4b"))) return no("WhatsApp isn't on this phone.")
-        } else if (!go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", a.who.number, null)).putExtra("sms_body", a.body))) return no("I couldn't find a messages app.")
-        val h = hands ?: return ok("It's all written.| Just press *send!*", quiet = false)
+        val sent = Outcome(true, "Sent to *${a.who.name}!*", Clip.SEND)
+        if (a.via == Via.SMS) {
+            // Straight from here if Android allows it: nothing opens, and nobody has to press anything.
+            if (Texts.possible(c) && Blink.allow(c, Manifest.permission.SEND_SMS)) return Texts.send(c, a.who.number, a.body)?.let { why -> Outcome(false, "Not sent.| $why", stuck = "“${a.body}” didn't go out.| $why", options = if (chat() != null) listOf("Try again", "Send it on WhatsApp") else listOf("Try again")) } ?: sent
+            if (!go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", a.who.number, null)).putExtra("sms_body", a.body))) return no("I couldn't find a messages app.")
+        } else {
+            val app = chat() ?: return Outcome(false, "WhatsApp isn't on this phone.", stuck = "WhatsApp isn't on this phone.| Send it as a *text* instead?", options = listOf("Yes, as a text"))
+            if (!go(view("https://api.whatsapp.com/send?phone=${international(a.who.number).removePrefix("+")}&text=${enc(a.body)}", app))) return no("WhatsApp won't open.")
+        }
+        val h = hands ?: return Outcome(true, "It's all written.| Just press *send!*", quiet = false)
+        val pack = if (a.via == Via.WHATSAPP) chat() else null
         // Wait for the chat to open with the words in it, then press the button everyone knows.
-        waitFor(5000) { h.front != before || h.sendButton() != null }
-        var t: Hands.Target? = null; waitFor(7000) { t = h.sendButton(); t != null }
-        val b = t ?: return ok("It's all written.| Just press *send!*", quiet = false)
-        spark(b); delay(480)
-        return if (h.tap(h.sendButton() ?: b)) Outcome(true, "Sent to *${a.who.name}!*", Clip.SEND) else ok("It's all written.| Just press *send!*", quiet = false)
+        var t: Hands.Target? = null; var gone = false
+        waitFor(14_000) { t = if (pack == null || h.front == pack) h.sendButton() else null; if (t == null && pack != null && h.front == pack) gone = h.read().let { "on WhatsApp" in it && ("isn't" in it || "isn’t" in it || "not on" in it) }; t != null || gone }
+        if (gone) { h.find("OK")?.let(h::tap); return Outcome(false, "*${a.who.name}* isn't on WhatsApp.", stuck = "*${a.who.name}* isn't on WhatsApp.| Send it as a *text* instead?", options = listOf("Yes, as a text")) }
+        val b = t ?: return Outcome(false, "I can't find the *send* button.", stuck = "It's written, but I can't find the *send* button.| What should I press?")
+        spark(b); delay(420)
+        // The button goes away once the message is out. If it stays, it gets another press.
+        repeat(3) { val now = h.sendButton() ?: return sent; h.tap(now); if (waitFor(1600) { h.sendButton() == null }) return sent }
+        return Outcome(false, "The *send* button won't budge.", quiet = false)
     }
     private fun international(n: String): String {
         val iso = Phone.lands(c).firstOrNull() ?: Locale.getDefault().country.ifBlank { "US" }
@@ -287,7 +314,7 @@ class Doer(private val c: Context, private val store: Store) {
         suspend fun look() = h.find(a.label) ?: h.reveal(a.label)?.let { r -> delay(650); h.find(a.label) ?: r }
         var t = look(); var pages = 0
         while (t == null && pages < 4 && h.scroll(Dir.DOWN)) { pages++; delay(650); t = look() }
-        if (t == null) { repeat(pages) { h.scroll(Dir.UP); delay(260) }; return no("I can't find “${a.label}”.| Say *show numbers* and pick one!") }
+        if (t == null) { repeat(pages) { h.scroll(Dir.UP); delay(260) }; h.numbers(true); return Outcome(false, "I can't find “${a.label}”.", stuck = "I can't see “${a.label}” here.| Which *number* is it?", options = listOf("Skip it")) }
         spark(t); delay(420)
         return if (h.tap(t, a.long)) done else no("“${t.label}” won't budge.")
     }
