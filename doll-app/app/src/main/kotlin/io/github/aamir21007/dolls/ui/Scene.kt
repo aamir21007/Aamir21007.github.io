@@ -97,15 +97,17 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
         for (s in spots) { seats[s] = here.drop(i).take(s.seats); i += s.seats }
         for (s in spots) {
             val want = seats.getValue(s)
-            for (d in s.troupe.dolls.toList()) if (d.model.id !in want && d.state != Critter.State.LEAVING) { bubbles[d.model.id]?.speech = null; d.leave { s.troupe.dolls.remove(d) } }
+            for (d in s.troupe.dolls.toList()) if (d.model.id !in want) { bubbles[d.model.id]?.speech = null; if (fresh > 0f) s.troupe.dolls.remove(d) else if (d.state != Critter.State.LEAVING) d.leave { s.troupe.dolls.remove(d) } }
             for ((k, id) in want.withIndex()) if (s.troupe.dolls.none { it.model.id == id }) {
                 val d = store.doll(id); val c = Critter(d.model, d.look, s.world, s.habits, s.senses, this, 31L * (k + 1) + s.at * 1009L + System.nanoTime() / 1000)
-                s.lanes[id] = 3 + (k * 7) % 17; s.troupe.dolls += c; c.x = s.world.w * (0.22f + 0.28f * k); if (started) c.enter(0.22f + 0.28f * k)
+                s.lanes[id] = 3 + (k * 7) % 17; s.troupe.dolls += c; c.x = s.world.w * (0.22f + 0.28f * k); if (started && fresh <= 0f) c.enter(0.22f + 0.28f * k)
             }
         }
         started = true
     }
     private var started = false
+    /** Counts down after the app was away for a while: whoever left meanwhile is simply gone, without a second goodbye. */
+    private var fresh = 0f; private var drawn = 0L
     fun dress(id: String, look: Look) = later { for (s in spots) for (c in s.troupe.dolls) if (c.model.id == id) c.look = look; if (star?.model?.id == id) star?.let { it.look = look; it.burst(Puff.SPARKLE, Where.BODY); it.burst(Puff.SPARKLE, Where.HEAD); it.jolt(1.6f) } }
 
     // ---- The one on the tree stump -------------------------------------------------------------------
@@ -136,6 +138,7 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
 
     /** Moves the world on and draws it. Runs off the main thread. */
     fun step(dt: Float) {
+        val now = System.nanoTime(); if (now - drawn > 1_500_000_000L) fresh = 1.2f; drawn = now; fresh -= dt
         while (true) (todo.poll() ?: break)()
         clock += dt
         // Critically damped springs: the camera leans into a move and settles without wobbling.

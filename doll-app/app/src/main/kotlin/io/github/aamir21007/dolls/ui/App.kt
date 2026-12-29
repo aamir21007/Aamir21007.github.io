@@ -74,7 +74,7 @@ class Way {
 
     suspend fun go(i: Int) { tab = i; page.animateTo(i.toFloat(), spring(0.86f, 190f)) }
     fun at(i: Int) { tab = i }
-    fun follow(route: String, launch: (suspend () -> Unit) -> Unit) { when { route.startsWith("dress/") -> { star = route.substringAfter('/'); dressing = star; launch { go(1) } }; route == "settings" || route.startsWith("allow") -> launch { go(3) }; route == "tricks" -> launch { go(2) }; route == "dolls" -> launch { go(1) }; route == "home" -> launch { go(0) } } }
+    fun follow(route: String, launch: (suspend () -> Unit) -> Unit) { when { route.startsWith("dress/") -> { star = route.substringAfter('/'); dressing = star; launch { go(1) } }; route == "settings" || route.startsWith("allow") -> launch { go(3) }; route == "name" -> { naming = true; launch { go(3) } }; route == "tricks" -> launch { go(2) }; route == "dolls" -> launch { go(1) }; route == "home" -> launch { go(0) } } }
 }
 val LocalWay = staticCompositionLocalOf<Way> { error("no way") }
 

@@ -46,7 +46,7 @@ class HandsService : AccessibilityService(), Hands {
     override fun onDestroy() { if (Hands.now === this) Hands.now = null; super.onDestroy() }
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         // Numbers belong to the page they were made for.
-        if (e?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.packageName != packageName && layer?.numbers?.isNotEmpty() == true && SystemClock.uptimeMillis() - numbered > 1200) numbers(false)
+        if (e?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.packageName != packageName && layer?.numbers?.isNotEmpty() == true && SystemClock.uptimeMillis() - since > 1200) numbers(false)
     }
     override fun onInterrupt() {}
 
@@ -57,7 +57,14 @@ class HandsService : AccessibilityService(), Hands {
         return best ?: rootInActiveWindow
     }
     override val front get() = page?.packageName?.toString()
-    override val keyboard: Int? get() { val r = Rect(); val k = runCatching { windows }.getOrNull()?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return null; k.getBoundsInScreen(r); return if (r.height() > 120 * resources.displayMetrics.density) r.top else null }
+    override val keyboard: Int? get() {
+        val r = Rect(); val d = resources.displayMetrics.density
+        (runCatching { windows }.getOrNull()?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return null).getBoundsInScreen(r)
+        if (r.height() <= 120 * d) return null
+        // Nobody stands in front of the line that is being written; on top of it is a good place.
+        val f = Rect(); findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.getBoundsInScreen(f)
+        return if (!f.isEmpty && f.bottom <= r.top + 6 * d && r.top - f.bottom < 36 * d && f.height() < 170 * d) f.top - (5 * d).toInt() else r.top
+    }
 
     override fun press(p: Press): Boolean = when (p) {
         Press.BACK -> performGlobalAction(GLOBAL_ACTION_BACK); Press.HOME -> performGlobalAction(GLOBAL_ACTION_HOME); Press.RECENTS -> performGlobalAction(GLOBAL_ACTION_RECENTS)
@@ -72,31 +79,39 @@ class HandsService : AccessibilityService(), Hands {
 
     private class Item(val node: AccessibilityNodeInfo, val label: String, val at: Rect, val act: AccessibilityNodeInfo?)
 
-    private fun walk(n: AccessibilityNodeInfo?, depth: Int, out: ArrayList<Item>, budget: IntArray) {
+    /** Collects what can be seen on the page or, with [beyond], what lies just outside of the screen. */
+    private fun walk(n: AccessibilityNodeInfo?, depth: Int, out: ArrayList<Item>, budget: IntArray, beyond: Boolean) {
         if (n == null || depth > 60 || budget[0]-- <= 0) return
-        if (!n.isVisibleToUser) return
+        val seen = n.isVisibleToUser; if (!seen && !beyond) return
         val r = Rect(); n.getBoundsInScreen(r)
         val own = listOf(n.text, n.contentDescription, if (Build.VERSION.SDK_INT >= 26) n.hintText else null).firstOrNull { !it.isNullOrBlank() }?.toString()?.trim().orEmpty()
         var hit: AccessibilityNodeInfo? = n; var up = 0; while (hit != null && !hit.isClickable && up < 6) { hit = hit.parent; up++ }
-        if (r.width() > 4 && r.height() > 4 && (own.isNotEmpty() || n.isClickable)) out += Item(n, own, r, if (hit?.isClickable == true) hit else null)
-        for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1, out, budget)
+        if ((if (beyond) !seen else r.width() > 4 && r.height() > 4) && (own.isNotEmpty() || n.isClickable)) out += Item(n, own, r, if (hit?.isClickable == true) hit else null)
+        for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1, out, budget, beyond)
     }
-    private fun items(): List<Item> { val out = ArrayList<Item>(); val b = intArrayOf(2600); walk(page, 0, out, b); return out }
+    private fun items(beyond: Boolean = false): List<Item> { val out = ArrayList<Item>(); val b = intArrayOf(2600); walk(page, 0, out, b, beyond); return out }
 
-    override fun find(label: String): Hands.Target? {
+    override fun find(label: String) = best(items(), label, 0.66f)
+    override fun reveal(label: String) = best(items(beyond = true), label, 0.80f)?.also { (it.node as AccessibilityNodeInfo).performAction(AccessibilityAction.ACTION_SHOW_ON_SCREEN.id) }
+
+    private fun best(all: List<Item>, label: String, least: Float): Hands.Target? {
         var best: Item? = null; var top = 0f
-        for (i in items()) {
+        for (i in all) {
             if (i.label.isEmpty() || i.label.length > 90) { if (i.label.isEmpty()) { val id = i.node.viewIdResourceName?.substringAfter('/')?.replace('_', ' ') ?: continue; val s = Like.score(id, label) * 0.72f; if (s > top) { top = s; best = i } }; continue }
             var s = Like.score(i.label, label); val a = i.label.lowercase(); val b = label.lowercase()
             if (a != b && a.startsWith(b)) s = maxOf(s, 0.88f) else if (a.contains(" $b")) s = maxOf(s, 0.80f)
+            // Of two that fit, the one with less around it is more likely meant.
+            s += 0.03f * minOf(1f, b.length / a.length.toFloat())
             if (i.act == null) s -= 0.06f; if (i.node.isEditable) s += 0.01f
             if (s > top) { top = s; best = i }
         }
-        return best?.takeIf { top > 0.66f }?.let { Hands.Target(it.label.ifEmpty { label }, it.at, it.act ?: it.node) }
+        return best?.takeIf { top > least }?.let { Hands.Target(it.label.ifEmpty { label }, it.at, it.act ?: it.node) }
     }
 
     override fun tap(t: Hands.Target, long: Boolean): Boolean {
         val n = t.node as? AccessibilityNodeInfo; n?.refresh()
+        // Still out of sight: that can be pressed all the same, just not with a finger.
+        if (n != null && !n.isVisibleToUser) return n.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)
         val now = Rect(t.at); n?.getBoundsInScreen(now)
         layer().ring(now.exactCenterX(), now.exactCenterY())
         if (n != null && n.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)) return true
@@ -106,13 +121,17 @@ class HandsService : AccessibilityService(), Hands {
 
     // ---- Numbers -------------------------------------------------------------------------------------
 
-    private var targets = emptyList<Hands.Target>(); private var numbered = 0L
+    private var targets = emptyList<Hands.Target>(); private var since = 0L
+    private val tidy = Runnable { numbers(false) }
+    override val numbered get() = targets.isNotEmpty()
     override fun numbers(show: Boolean): Int {
+        main.removeCallbacks(tidy)
+        if (!show && targets.isEmpty()) return 0
         if (!show) { targets = emptyList(); layer?.numbers = emptyList(); layer?.kick(); return 0 }
         val seen = ArrayList<Rect>(); val out = ArrayList<Hands.Target>()
         for (i in items()) { val a = i.act ?: continue; val r = Rect(); a.getBoundsInScreen(r); if (r.width() < 12 || r.height() < 12 || seen.any { it == r }) continue; seen += Rect(r); out += Hands.Target(i.label, r, a); if (out.size >= 99) break }
-        targets = out.sortedWith(compareBy({ it.at.top / 48 }, { it.at.left })); numbered = SystemClock.uptimeMillis()
-        layer().numbers = targets.map { it.at }; layer().kick(); return targets.size
+        targets = out.sortedWith(compareBy({ it.at.top / 48 }, { it.at.left })); since = SystemClock.uptimeMillis()
+        layer().numbers = targets.map { it.at }; layer().kick(); main.postDelayed(tidy, 45_000); return targets.size
     }
     override fun number(n: Int) = targets.getOrNull(n - 1)
 

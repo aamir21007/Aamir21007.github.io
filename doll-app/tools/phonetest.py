@@ -63,6 +63,12 @@ def find(text, exact=False):
                 if area > 0 and (best is None or area < best[1]): best = (b, area)
     return best[0] if best else None
 def tap(x, y): sh("input", "tap", str(int(x)), str(int(y)))
+def scroll(what):
+    """Swipes up beside the dolls and checks that the page followed."""
+    y = H * 0.72; x = next((x for x in (W * 0.5, W * 0.3, W * 0.7, W * 0.12, W * 0.88) if not any(b[0] - 60 < x < b[2] + 60 and b[1] - 60 < y < b[3] for b in windows())), W * 0.5)
+    a = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(H * 0.3)), "400"); time.sleep(1)
+    b = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; both = [k for k in a if k in b]
+    check(any(a[k] - b[k] > 40 for k in both) or not both, what + " scrolls")
 def press(text, must=True, wait=0.8, exact=False):
     b = find(text, exact)
     if b is None:
@@ -151,7 +157,7 @@ if check(b is not None, "a doll is standing on the home screen"):
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     strip("thrown", 6, 0.35, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 500", lead=0.75); time.sleep(3); shot("after-throw")
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
-    sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(1.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
+    sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(2.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(y)), "700"); time.sleep(0.7); shot("listening"); time.sleep(6); shot("listening-after")
 
@@ -167,7 +173,7 @@ order("open settings"); time.sleep(4); shot("do-open-settings"); check("settings
 if not BRIEF:
     sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
     check("HandsService" in sh("dumpsys", "accessibility"), "the hands service runs")
-    order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.4, first=ordering("tap display")); time.sleep(3); shot("hands-tapped")
+    order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.6, first=ordering("tap display")); time.sleep(4); shot("hands-tapped"); check(find("Brightness level") is not None, "“tap display” opens the display page")
     order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
     check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
     # A message from start to finish: shown first, then written, then sent by pressing the button.
@@ -183,10 +189,11 @@ if not BRIEF:
     if check(f.startswith("/sdcard"), "a screenshot was taken"):
         try: emit("screenshot-file", Image.open(io.BytesIO(adb("exec-out", "cat", f"'{f}'", raw=True, t=30))).convert("RGB"))
         except Exception as e: say("no picture:", e)
+    sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     sh("input", "keyevent", "3"); time.sleep(1); sh("am", "start", "-a", "android.intent.action.SENDTO", "-d", "sms:5557777"); time.sleep(4)
     b = find("Text message") or find("SMS") or find("Message"); 
     if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
-    time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(2.5); shot("keyboard-typed"); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5)
+    time.sleep(3); shot("keyboard"); order("type hello from up here"); time.sleep(2.5); shot("keyboard-typed"); sh("input", "keyevent", "4"); sh("input", "keyevent", "3"); time.sleep(1.5); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     sh("settings", "put", "secure", "accessibility_enabled", "0"); sh("settings", "delete", "secure", "enabled_accessibility_services"); time.sleep(1)
 
 # ---- Tiles, shortcuts and Silent Mode --------------------------------------------------------------------
@@ -198,8 +205,12 @@ if not BRIEF:
     sh("cmd", "statusbar", "expand-notifications"); shot("shade", 1.5); sh("cmd", "statusbar", "expand-settings"); shot("shade-tiles", 1.5); sh("cmd", "statusbar", "collapse"); time.sleep(1)
     order("what time is it"); time.sleep(1.6); shot("silent-answer"); time.sleep(3); order("dance"); time.sleep(1.5); shot("silent-dance"); time.sleep(4)
     sh("am", "start", "-n", f"{PKG}/.stage.Blink", "-a", "quiet"); time.sleep(2.5); check(not said("Silent Mode:"), "the shortcut switches it off again")
-    sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(5); check(not running(), "the tile sends everyone home")
-    sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(4); check(running(), "the tile calls them out again"); shot("back-out")
+    def flick():
+        """Taps the tile while the panel is open, because Android only connects tiles to their apps then."""
+        sh("cmd", "statusbar", "expand-settings"); time.sleep(2.5); sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(1.5); sh("cmd", "statusbar", "collapse"); time.sleep(4)
+    flick(); check(not running(), "the tile sends everyone home"); flick(); check(running(), "the tile calls them out again"); shot("back-out")
+    sh("am", "startservice", "-n", f"{PKG}/.stage.DollService", "-a", "stop"); time.sleep(5); check(not running(), "the button in the notification sends everyone home")
+    sh("am", "start", "-n", f"{PKG}/.stage.Blink"); time.sleep(4); check(running(), "the shortcut calls them out")
 
 # ---- A party, naps and wandering -------------------------------------------------------------------------
 sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.5)
@@ -213,12 +224,13 @@ if not BRIEF:
 sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); shot("app-home")
 for name in ("Dolls", "Tricks", "Settings"):
     press(name, exact=True, wait=1.6); shot("app-" + name.lower()); cpu("page " + name, 3)
-    if name == "Settings" and not BRIEF: sh("input", "swipe", str(W // 2), str(int(H * 0.75)), str(W // 2), str(int(H * 0.3)), "300"); shot("app-settings-2", 1); sh("input", "swipe", str(W // 2), str(int(H * 0.75)), str(W // 2), str(int(H * 0.3)), "300"); shot("app-settings-3", 1); sh("input", "swipe", str(W // 2), str(int(H * 0.3)), str(W // 2), str(int(H * 0.9)), "120"); sh("input", "swipe", str(W // 2), str(int(H * 0.3)), str(W // 2), str(int(H * 0.9)), "120"); time.sleep(1)
+    if name != "Dolls": scroll("the page " + name); shot(f"app-{name.lower()}-2")
+    if name == "Settings" and not BRIEF: scroll("the page Settings"); shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
 if not BRIEF:
-    press("Home", exact=True, wait=1.5); press("Switch to night", wait=2); shot("app-night"); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
-    press("Settings", exact=True, wait=1.6)
-    if press("Name and icon", must=False, wait=1.8) or press("Name", must=False, wait=1.8):
-        shot("app-naming"); press("Poppet", must=False); shot("app-naming-2"); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)
+    press("Home", exact=True, wait=1.5); other = "night" if find("Switch to night") else "day"; press("Switch to " + other, wait=2.5); shot("app-" + other); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
+    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "name"); time.sleep(3)
+    if check(find("Poppet") is not None, "the page for name and icon opens"):
+        shot("app-naming"); press("Poppet"); shot("app-naming-2"); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)
         on = [l for l in sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER").split() if PKG in l]; say("launcher entries", on)
         check(len(on) == 1 and "poppet" in on[0], "the new name reached the home screen"); check(running(), "the dolls survived the new name")
         sh("input", "swipe", str(W // 2), str(int(H * 0.8)), str(W // 2), str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
@@ -232,7 +244,7 @@ if not BRIEF:
     for _ in range(20):
         time.sleep(3)
         if running(): break
-    check(running(), "dolls come back after a restart"); sh("input", "keyevent", "3"); shot("after-boot", 4)
+    check(running(), "dolls come back after a restart"); time.sleep(8); sh("input", "keyevent", "224"); sh("wm", "dismiss-keyguard"); time.sleep(2); sh("input", "keyevent", "3"); shot("after-boot", 4)
 else: before = ""
 
 sh("input", "keyevent", "3"); time.sleep(2); strip("goodbye", 6, 0.45, first=ordering("everyone go home"))

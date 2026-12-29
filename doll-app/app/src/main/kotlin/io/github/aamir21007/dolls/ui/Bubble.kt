@@ -29,6 +29,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -206,14 +207,14 @@ fun QuickMenu(title: String, hint: String, items: List<MenuItem>, dark: Boolean,
             val p = smooth(size, 30.dp.toPx()); val e = smooth(size, 30.dp.toPx(), 0.6.dp.toPx()); val rim = Brush.linearGradient(listOf(t.rim, t.rim.copy(alpha = 0.1f), t.rim.copy(alpha = t.rim.alpha * 0.6f)), Offset.Zero, Offset(size.width, size.height))
             val milk = if (dark) Color(0xFF17343B).copy(alpha = if (live) 0.62f else 0.96f) else Color(0xFFFAFBF3).copy(alpha = if (live) 0.60f else 0.96f)
             onDrawBehind { drawPath(p, milk); drawPath(p, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.08f else 0.4f), Color.Transparent))); drawPath(e, rim, style = Stroke(1.2.dp.toPx())) }
-        }.padding(16.dp), Arrangement.spacedBy(13.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt(title, Type.HEAD, lines = 1); Txt(hint, Type.NOTE, t.soft, lines = 1) }
-            for ((r, row) in items.chunked(4).withIndex()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        }.padding(horizontal = 11.dp, vertical = 16.dp), Arrangement.spacedBy(13.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt(title, Type.HEAD, lines = 1); Txt(hint, Type.NOTE, t.soft, lines = 1) }
+            for ((r, row) in items.chunked(4).withIndex()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
                 for ((c, i) in row.withIndex()) {
                     val pop = remember { Animatable(0f) }; LaunchedEffect(Unit) { kotlinx.coroutines.delay(30L + (r * 4 + c) * 26L); pop.animateTo(1f, spring(0.5f, 460f)) }
                     Column(Modifier.weight(1f).graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value.coerceIn(0f, 1f) }.press(i.label, give = 0.9f) { close(); i.go() }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                         Box(Modifier.size(52.dp).then(if (i.on) Modifier.filled(t.moss, 26.dp) else Modifier.drawBehind { drawPath(smooth(size, 26.dp.toPx()), if (dark) Color(0x2EFFFFFF) else Color(0x99FFFFFF)); drawPath(smooth(size, 26.dp.toPx(), 0.5.dp.toPx()), Brush.verticalGradient(listOf(t.rim, Color.Transparent)), style = Stroke(1.dp.toPx())) }), Alignment.Center) { Glyph(i.icon, 24.dp, if (i.on) t.mossInk else t.ink) }
-                        Txt(i.label, Type.TINY, t.soft, lines = 1)
+                        Txt(i.label, Type.TINY, t.soft, align = TextAlign.Center, lines = 2)
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }

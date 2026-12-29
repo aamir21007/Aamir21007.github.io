@@ -99,6 +99,10 @@ sealed interface Act {
     data class Theme(val dark: Boolean?) : Act
     /** Dress up: "hat", "glasses", "neck" or "back", and the item's name. */
     data class Wear(val slot: String, val item: String) : Act
+    /** Opens a page of the dolls' own app: "home", "dress", "name" or "settings". */
+    data class Page(val name: String) : Act
+    /** How tall the dolls are, one step up or down. */
+    data class Size(val level: Level) : Act
     data class Wait(val seconds: Int) : Act
     /** Another doll-side question before anything can happen. */
     data class Ask(val question: String, val gap: Gap, val options: List<String> = emptyList(), val people: List<Person> = emptyList(), val via: Via = Via.SMS, val body: String = "", val call: Boolean = false, val video: Boolean = false) : Act

@@ -11,15 +11,19 @@ import dolls.brain.Press
 interface Hands {
     /** Package name of the app in front. */
     val front: String?
-    /** Upper edge of the keyboard on screen, or null while it is closed. */
+    /** Upper edge of the keyboard on screen, or of the text field right above it. Null while the keyboard is closed. */
     val keyboard: Int?
 
     fun press(p: Press): Boolean
     /** Finds the control that best fits [label] and where it is. */
     fun find(label: String): Target?
+    /** The same for things that are on the page but just outside of the screen, and asks them to come into view. */
+    fun reveal(label: String): Target?
     fun tap(t: Target, long: Boolean = false): Boolean
     /** Little numbers on everything that can be pressed. Returns how many there are. */
     fun numbers(show: Boolean): Int
+    /** Whether the numbers are showing. */
+    val numbered: Boolean
     fun number(n: Int): Target?
     fun type(text: String): Boolean
     fun scroll(dir: Dir): Boolean

@@ -90,7 +90,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Tap -> tap(a, spark)
         is Act.TapNumber -> { val h = hands; if (h == null) noHands else { val t = h.number(a.n); if (t == null) no("I can't see a number ${a.n}.") else { spark(t); delay(420); h.numbers(false); if (h.tap(t)) done else no("Number ${a.n} won't budge.") } } }
         is Act.Type -> { val h = hands; if (h == null) noHands else if (h.type(a.text)) done else no("Tap into a text box first,| then I'll type.") }
-        is Act.Scroll -> { val h = hands; if (h == null) noHands else { var moved = h.scroll(a.dir); if (a.toEnd) { var n = 0; while (moved && n++ < 40) { delay(160); moved = h.scroll(a.dir) }; moved = true }; if (moved) done else no("That's as far as it goes.") } }
+        is Act.Scroll -> { val h = hands; if (h == null) noHands else { var moved = h.scroll(a.dir); if (a.toEnd) { var n = 0; while (moved && n++ < 40) { delay(160); moved = h.scroll(a.dir) }; moved = true }; if (h.numbered) { delay(600); h.numbers(true) }; if (moved) done else no("That's as far as it goes.") } }
         is Act.Swipe -> { val h = hands; if (h == null) noHands else { h.swipe(a.dir); done } }
         is Act.Note -> { store.notes = listOf(a.text) + store.notes; ok("Noted!| “${a.text}”", clip = Clip.SALUTE) }
         is Act.ListAdd -> { store.list = store.list + a.items.filter { i -> store.list.none { it.equals(i, true) } }; ok(if (a.items.size == 1) "*${a.items[0]}*: on the list." else "${a.items.size} things on the list.", clip = Clip.SALUTE) }
@@ -265,9 +265,10 @@ class Doer(private val c: Context, private val store: Store) {
 
     private suspend fun tap(a: Act.Tap, spark: (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands
-        // Not on the screen? Have a look further down the page, and come back if it is not there either.
-        var t = h.find(a.label); var pages = 0
-        while (t == null && pages < 4 && h.scroll(Dir.DOWN)) { pages++; delay(650); t = h.find(a.label) }
+        // Not in sight? It may be just outside of the screen or further down the page. Come back if it is not there either.
+        suspend fun look() = h.find(a.label) ?: h.reveal(a.label)?.let { r -> delay(650); h.find(a.label) ?: r }
+        var t = look(); var pages = 0
+        while (t == null && pages < 4 && h.scroll(Dir.DOWN)) { pages++; delay(650); t = look() }
         if (t == null) { repeat(pages) { h.scroll(Dir.UP); delay(260) }; return no("I can't find “${a.label}”.| Say *show numbers* and pick one!") }
         spark(t); delay(420)
         return if (h.tap(t, a.long)) done else no("“${t.label}” won't budge.")

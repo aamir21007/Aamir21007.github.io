@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Region
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -60,6 +61,16 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
             else if (params.x != x || params.y != y || params.width != w * scale) { params.x = x; params.y = y; params.width = w * scale; params.height = h * scale; runCatching { wm.updateViewLayout(this, params) } }
             invalidate()
         }
+        private val body = Rect()
+        /** From Android 13 on, fingers beside the doll reach the app below; earlier the whole window catches them. */
+        fun fit(tall: Int) {
+            if (Build.VERSION.SDK_INT < 33) return
+            val l = (OX - 24 - cutX) * scale; val t = ((OY - tall - 8 - cutY).coerceAtLeast(0)) * scale
+            if (!body.isEmpty && abs(t - body.top) < 5 * scale && l == body.left) return
+            val c = rootSurfaceControl ?: return
+            body.set(l, t, (OX + 24 - cutX) * scale, h * scale); c.setTouchableRegion(Region(body))
+        }
+        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); body.setEmpty() }
         fun drop() { if (attached) { attached = false; runCatching { wm.removeViewImmediate(this) } } }
         @SuppressLint("ClickableViewAccessibility") override fun onTouchEvent(e: MotionEvent) = finger(e)
     }
@@ -116,7 +127,7 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         lastX = px; lastY = py; lastScale = scale; lastFade = fade
         // Never swap windows under a finger: that would cut the touch short.
         val want = if (touching) active else if (roomy > 0f) wide else snug
-        want.load(c.argb); want.put(px, py)
+        want.load(c.argb); want.put(px, py); want.fit(doll.puppet.painter.standing().toInt())
         if (want !== active) { if (want.shown) { active.drop(); active = want } else if (active.attached) { active.load(c.argb); active.put(px, py) } else active = want }
         else { val other = if (active === snug) wide else snug; if (other.attached && active.shown) other.drop() }
     }

@@ -177,6 +177,8 @@ class BrainTest {
 
     @Test fun `talking to all of them at once`() = check(
         "everyone come out" to Act.AllDolls(true), "party time" to Act.AllDolls(true), "everyone go home" to Act.AllDolls(false),
+        "change your clothes" to Act.Page("dress"), "dress up" to Act.Page("dress"), "dress up as a wizard" to Act.Wear("hat", "WIZARD"), "change the app icon" to Act.Page("name"), "open your settings" to Act.Page("settings"), "open settings" to Act.Panel(Sheet.SETTINGS), "open the app" to Act.Page("home"),
+        "make yourself bigger" to Act.Size(Level.UP), "you're too big" to Act.Size(Level.DOWN), "make the text bigger" to Act.Letters(Level.UP), "turn yourself off" to Act.AllDolls(false), "be quiet for a while" to Act.Silent(true), "close the app" to Act.Hand(Press.CLOSE), "close all apps" to Act.Hand(Press.RECENTS),
         "everybody go to sleep" to Act.Nap(true), "wake up everyone" to Act.Nap(false), "go to sleep" to Act.Nap(true),
     )
 

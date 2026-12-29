@@ -12,7 +12,7 @@ object Examples {
         Subject("Press & scroll", "hand", "In whatever app is open", listOf("Show numbers", "Tap number 7", "Tap Send", "Scroll down", "Go back", "Take a screenshot", "Type see you soon", "Read the screen"), hands = true),
         Subject("Music", "note", "In your own music app", listOf("Play some lo-fi music", "Pause the music", "Next song", "Turn the volume down")),
         Subject("Lists & sums", "book", "Little things to remember", listOf("Add milk and eggs to my list", "Take milk off my list", "Show my list", "Take a note: call the plumber back", "What’s 18 percent of 64?", "How many cups are in a litre?", "Clear my list")),
-        Subject("Just for fun", "heart", "They love an audience", listOf("Let’s play a game", "Do a flip!", "Dance!", "Tell me a joke", "Tell me a fun fact", "Count down from five", "Put on a crown", "Go to the left", "Take a nap", "Do your special move")),
+        Subject("Just for fun", "heart", "They love an audience", listOf("Let’s play a game", "Do a flip!", "Dance!", "Tell me a joke", "Tell me a fun fact", "Count down from five", "Put on a crown", "Change your clothes", "Make yourself bigger", "Go to the left", "Take a nap", "Do your special move")),
     )
 
     /** For the line on the home page. Nothing in here calls or writes to anybody when tapped. */

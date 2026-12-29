@@ -402,6 +402,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     private suspend fun perform(c: Critter, plan: Plan) {
+        // Numbers on the buttons wait for "tap 7"; anything else clears them away.
+        if (plan.steps.none { it is Act.TapNumber || it is Act.Scroll || it is Act.Hand && it.press == Press.NUMBERS }) Hands.now?.numbers(false)
         for ((i, a) in plan.steps.withIndex()) {
             val lastOne = i == plan.steps.lastIndex
             if (a.careful && store.asks && !confirm(c, a)) { c.succeed(Clip.NOD); if (!store.silent) speak(c, chatter.pick(Lines.cancel)) else hush(c); return }
@@ -435,6 +437,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     private fun aim(c: Critter, t: Hands.Target) {
+        if (t.at.isEmpty) return
         c.point(t.at.exactCenterX() / scale); val p = panes[c.model.id] ?: return
         Hands.now?.spark(p.screenX, (p.headY + p.screenY) / 2, t)
     }
@@ -462,6 +465,11 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         is Act.Ask -> { ask(c, a); Outcome(true, stop = true) }
         is Act.Again -> { val g = before; if (g.isEmpty()) Outcome(false, "Do *what* again?", quiet = false) else { main.post { hear(c, g, false) }; Outcome(true, stop = true) } }
         is Act.Cancel -> { stopRinging(); watch?.takeIf { it.going }?.let { w -> w.stop(); c.succeed(Clip.NOD); show(c, w); return Outcome(true, stop = true) }; store.later.filter { it.timer }.maxByOrNull { it.id }?.takeIf { it.id == freshTimer }?.let { Laters.cancel(context, it.id) }; Outcome(true, chatter.pick(Lines.cancel), Clip.NOD) }
+        is Act.Page -> { openApp(if (a.name == "dress") "dress/${c.model.id}" else a.name); Outcome(true, if (a.name == "dress") "Ooh,| *dressing up!*" else null, if (a.name == "dress") Clip.JOY else null) }
+        is Act.Size -> {
+            val up = a.level == Level.UP; val to = store.size + if (up) 1 else -1
+            if (to !in 0..2) Outcome(false, if (up) "This is as *big* as I get!" else "Any smaller| and you'd _lose_ me.") else { store.size = to; Outcome(true, if (up) "*Whoa!*| The view from up here!" else "_Teeny tiny!_", Clip.JOY) }
+        }
         is Act.Help -> { openApp("tricks"); Outcome(true, "Here's *everything* I know!", Clip.PROUD) }
         is Act.Timer -> { freshTimer = (store.later.maxOfOrNull { it.id } ?: 100) + 1; null }
         else -> null
