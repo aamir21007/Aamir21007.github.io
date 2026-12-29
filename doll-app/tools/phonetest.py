@@ -63,9 +63,12 @@ def find(text, exact=False):
                 if area > 0 and (best is None or area < best[1]): best = (b, area)
     return best[0] if best else None
 def tap(x, y): sh("input", "tap", str(int(x)), str(int(y)))
+def beside(y):
+    """A place across the screen where a finger at this height touches no doll."""
+    return next((x for x in (W * 0.5, W * 0.3, W * 0.7, W * 0.12, W * 0.88) if not any(b[0] - 60 < x < b[2] + 60 and b[1] - 60 < y < b[3] for b in windows())), W * 0.5)
 def scroll(what):
     """Swipes up beside the dolls and checks that the page followed."""
-    y = H * 0.72; x = next((x for x in (W * 0.5, W * 0.3, W * 0.7, W * 0.12, W * 0.88) if not any(b[0] - 60 < x < b[2] + 60 and b[1] - 60 < y < b[3] for b in windows())), W * 0.5)
+    y = H * 0.72; x = beside(y)
     a = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(H * 0.3)), "400"); time.sleep(1)
     b = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; both = [k for k in a if k in b]
     check(any(a[k] - b[k] > 40 for k in both) or not both, what + " scrolls")
@@ -230,10 +233,10 @@ if not BRIEF:
     press("Home", exact=True, wait=1.5); other = "night" if find("Switch to night") else "day"; press("Switch to " + other, wait=2.5); shot("app-" + other); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
     sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "name"); time.sleep(3)
     if check(find("Poppet") is not None, "the page for name and icon opens"):
-        shot("app-naming"); press("Poppet"); shot("app-naming-2"); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)
+        shot("app-naming"); press("Poppet"); shot("app-naming-2"); press("Use this one", wait=1.5); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)
         on = [l for l in sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER").split() if PKG in l]; say("launcher entries", on)
         check(len(on) == 1 and "poppet" in on[0], "the new name reached the home screen"); check(running(), "the dolls survived the new name")
-        sh("input", "swipe", str(W // 2), str(int(H * 0.8)), str(W // 2), str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
+        x = str(int(beside(H * 0.6))); sh("input", "swipe", x, str(int(H * 0.6)), x, str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
 
     # ---- After a restart ---------------------------------------------------------------------------------
     before = crashes(); adb("reboot"); time.sleep(10); adb("wait-for-device", t=200)
