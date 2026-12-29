@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only for the test phone, see build.sh. A film app with everything that gets in the way: profiles, an offer, advertisements. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="in.startv.hotstar" android:versionCode="1" android:versionName="pretend">
+    <application android:label="JioHotstar" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name="standin.Films" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -4,6 +4,7 @@ import dolls.brain.Pick
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Pages the way Android describes them. */
 class PickTest {
@@ -70,5 +71,18 @@ class PickTest {
     @Test fun `asks which of the family is watching`() {
         val p = listOf(row("Asha", 0.3f, 0.15f, 0.1f, 0.3f), row("Kids", 0.3f, 0.15f, 0.5f, 0.3f), row("Add Profile", 0.5f, 0.15f, 0.1f, 0.3f), row("Edit", 0.05f, 0.05f, 0.8f, 0.2f))
         assertEquals(listOf("Asha", "Kids"), Pick.family("Who’s Watching?\nAsha", p)); assertEquals(emptyList(), Pick.family("Trending now", p))
+    }
+
+    /** The same pages as in the pretend film app of the test phone (tools/standin/Films.java). */
+    @Test fun `all the way through a film app`() {
+        fun rows(vararg l: String, from: Float = 0.12f) = l.mapIndexed { i, s -> Pick.Thing(s, 0.05f, from + i * 0.07f, 0.9f, 0.06f, s.startsWith("Search for")) }
+        fun tabs() = listOf("Home", "Search", "Downloads", "Profile").mapIndexed { i, s -> Pick.Thing(s, i * 0.25f, 0.88f, 0.25f, 0.07f, false) }
+        val who = rows("Mia", "Ben", "Kids", "Add profile"); assertEquals(listOf("Mia", "Ben", "Kids"), Pick.family("Who's watching?", who))
+        val offer = rows("Allow", "Not now"); assertNull(Pick.search(offer)); assertEquals(1, Pick.away(offer)); assertTrue(Pick.family("Hear about new films first?", offer).isEmpty())
+        val home = rows("Red Harbour", "Night Train to Nowhere", "Paper Moons") + tabs(); assertEquals("Search", home[Pick.search(home)!!].label); assertNull(Pick.away(home))
+        val line = rows("Search for movies and shows"); assertEquals(0, Pick.search(line)); assertNull(Pick.best(line, "the lantern keepers"))
+        val found = listOf(row("the lantern keepers", 0.05f, field = true)) + rows("Sponsored · Shoes for every weather", "The lantern keepers · Trailer · 2 min", "The lantern keepers · Film · 2019 · 1 h 52 min", "The making of The lantern keepers · 24 min", "Cooking with lanterns · Show")
+        assertEquals("The lantern keepers · Film · 2019 · 1 h 52 min", found[Pick.best(found, "the lantern keepers")!!].label); assertEquals("The lantern keepers · Trailer · 2 min", found[Pick.nth(found, 1)!!].label)
+        val film = rows("Rent for ₹149", "Play", "Watchlist"); assertEquals("Play", film[Pick.start(film)!!].label); val ad = rows("Skip ad"); assertEquals(0, Pick.skip(ad))
     }
 }

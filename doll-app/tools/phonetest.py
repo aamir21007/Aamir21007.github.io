@@ -6,7 +6,7 @@
 Pictures come out as blocks between "===SHOT <name>" and "===END"; tools/shots.py turns a log back into files.
 Exits with an error if the app crashed or a step that must work did not.
 """
-import base64, io, re, subprocess, sys, time, shlex
+import base64, io, os, re, subprocess, sys, time, shlex
 import xml.etree.ElementTree as ET
 from PIL import Image
 
@@ -276,6 +276,16 @@ if not BRIEF:
     sh("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"); sh("am", "set-debug-app", "--persistent", "com.android.chrome")
     if "com.android.chrome" in sh("pm", "list", "packages"):
         n = len(log("step did Search")); order("open wikipedia.org and search for red panda"); time.sleep(9); shot("website"); ok = until(lambda: len(log("step did Search")) > n, 60); time.sleep(6); shot("website-searched"); check(ok and any("red panda" in l.lower() for l in labels(80)) and "chrome" in front(), "searches a website"); say("on the page:", labels(24))
+    # Two pretend apps (tools/standin) have everything in the way that real ones do. They write down what is pressed.
+    def pressed(): return [l.split("standin :")[-1].strip() for l in sh("logcat", "-d", "-s", "standin", t=30).splitlines() if "standin" in l and "beginning" not in l]
+    if all(map(os.path.exists, ("chat.apk", "films.apk"))):
+        for a in ("chat.apk", "films.apk"): adb("install", "-r", a, t=120)
+        sh("input", "keyevent", "3"); time.sleep(6); order("send a WhatsApp message to 5551234 saying the robot says hi and then go home"); time.sleep(3.5); shot("whatsapp")
+        check(until(lambda: any(l.startswith("sent to 5551234: The robot says hi") for l in pressed()), 45), "a WhatsApp message goes out by itself"); check(until(lambda: "launcher" in front(), 20), "and then it goes on"); shot("whatsapp-sent")
+        order("play the lantern keepers on Hotstar"); check(until(lambda: log("step asks about Watch"), 45), "“Who's watching?” is a question for the person"); time.sleep(1.5); shot("film-who"); order("Mia")
+        done = until(lambda: any(l.startswith("playing ") for l in pressed()), 75); shot("film-playing"); check(done and any(l.startswith("playing The lantern keepers · Film") for l in pressed()), "gets past the offer, searches, picks the film itself and presses play")
+        check(until(lambda: "skipped the ad" in pressed(), 25), "skips the advertisement"); shot("film-skipped"); say("pressed:", *pressed(), sep="\n   "); check(not any(l.startswith("wrong") for l in pressed()), "nothing else was pressed"); order("stop"); time.sleep(1)
+        for a in ("com.whatsapp", "in.startv.hotstar"): adb("uninstall", a, t=60)
     # What the real thing looks like, if it is on this phone. It changes all the time, so this is no test.
     apps = sh("pm", "list", "packages"); say("players:", [p for p in ("com.google.android.youtube", "com.google.android.apps.youtube.music", "com.spotify.music") if p in apps])
     if "com.google.android.youtube\n" in apps:

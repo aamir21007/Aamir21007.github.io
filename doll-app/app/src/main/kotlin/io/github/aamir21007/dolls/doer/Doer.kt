@@ -123,7 +123,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Hand -> hand(a.press)
         is Act.Tap -> tap(a, spark)
         is Act.TapNumber -> { val h = hands; if (h == null) noHands else { val t = h.number(a.n); if (t == null) no("I can't see a number ${a.n}.") else { spark(t); delay(420); h.numbers(false); if (h.tap(t)) done else no("Number ${a.n} won't budge.") } } }
-        is Act.Type -> { val h = hands; if (h == null) noHands else if (h.type(a.text)) done else no("Tap into a text box first,| then I'll type.") }
+        is Act.Type -> { val h = hands; if (h == null) noHands else if (h.type(a.text) || write(h, a.text, spark)) done else no("Tap into a text box first,| then I'll type.") }
         is Act.Scroll -> { val h = hands; if (h == null) noHands else { var moved = h.scroll(a.dir); if (a.toEnd) { var n = 0; while (moved && n++ < 40) { delay(160); moved = h.scroll(a.dir) }; moved = true }; if (h.numbered) { delay(600); h.numbers(true) }; if (moved) done else no("That's as far as it goes.") } }
         is Act.Swipe -> { val h = hands; if (h == null) noHands else { h.swipe(a.dir); done } }
         is Act.Note -> { store.notes = listOf(a.text) + store.notes; ok("Noted!| “${a.text}”", clip = Clip.SALUTE) }
@@ -241,6 +241,12 @@ class Doer(private val c: Context, private val store: Store) {
         }
         h.numbers(true); return Outcome(false, "I can't find the *search* here.", stuck = "I can't find the *search* here.| Which *number* is it?", options = listOf("Skip it"), then = listOf(Act.Wait(1), Act.Type(a.what), Act.Hand(Press.ENTER)))
     }
+    /** Nobody has tapped into a line yet: into the one that asks for words, then. */
+    private suspend fun write(h: Hands, text: String, spark: (Hands.Target) -> Unit): Boolean {
+        val p = see(h); val t = p.items.firstOrNull { it.field && !it.secret && it.label != Pick.ADDRESS } ?: p.items.lastOrNull { LINE.matches(it.label.trim()) } ?: return false
+        press(h, t, spark); waitFor(2500) { h.cursor }; delay(250); return h.type(text)
+    }
+    private val LINE = Regex("(?:(?:text|rcs|sms|chat|type|write|enter|send)(?: an?| your)? ?message|message|(?:add|write|leave) an? (?:public )?(?:comment|reply|note|caption|review|message)|comment|reply|(?:type|write) (?:here|something)|note|title|aa|search\\b.{0,40})[ .…:]*", RegexOption.IGNORE_CASE)
     /** Sends off what has been written: with the key on the keyboard, or with whatever the page has for it. */
     private suspend fun enter(h: Hands, what: String, spark: (Hands.Target) -> Unit) {
         if (h.press(Press.ENTER)) return; val p = see(h); val i = p.items.indexOfFirst { !it.field && it.label.lowercase() in SENDS }.takeIf { it >= 0 } ?: p.items.indexOfFirst { !it.field && it.label.equals(what, true) }

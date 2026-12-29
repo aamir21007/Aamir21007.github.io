@@ -98,6 +98,9 @@ jobs:
           pip install --quiet pillow
           keytool -genkeypair -keystore test.jks -storepass testtest -keypass testtest -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=test
           $(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner sign --ks test.jks --ks-pass pass:testtest --out app.apk $(find apks -name '*full*.apk')
+      - name: Pretend apps for the hands to find their way through
+        if: matrix.mode == ''
+        run: bash doll-app/tools/standin/build.sh .
       - name: Use it
         uses: reactivecircus/android-emulator-runner@v2
         with:

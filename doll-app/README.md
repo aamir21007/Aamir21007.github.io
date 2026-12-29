@@ -103,7 +103,9 @@ gradle -p . :app:assembleFullRelease                 # needs the Android SDK
 ```
 
 GitHub Actions does all of this on every push. It also uses the app on Android 8, 11, 15 and 16 emulators
-(`tools/phonetest.py`) and puts pictures of every step into the log.
+(`tools/phonetest.py`) and puts pictures of every step into the log. The hands practise there on two
+pretend apps (`tools/standin/`): a messenger, and a film app with profiles, an offer and advertisements in the way. They
+are built for the test phone alone.
 
 ## Releases
 

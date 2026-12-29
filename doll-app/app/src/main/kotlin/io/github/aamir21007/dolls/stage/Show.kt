@@ -561,6 +561,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             if (p != null && p.steps.all { it is Act.Cancel }) { halt(e); throw CancellationException("stopped") }
             if (lost != null && WEB.matches(said[0].trim())) return listOf(Act.Search(lost, Where.WEB))
             if (p != null && !brain.unsure(p) && p.steps.none { it is Act.Huh }) { if (lost != null) learn(e, lost, said[0], p); return p.steps }
+            // Between friends one may just as well change the subject.
+            if (lost != null && chatting) pal.reply(plain(said[0]), mine(e.c).name)?.let { r -> e.ends = r.last; if (store.you != pal.you) store.you = pal.you; return listOf(Act.Say(r.text, "NOD")) }
             text = if (ask != null) "Sorry, that went *past* me.| ${ask.question}" else chatter.pick(Lines.still)
         }
         present(e, Outcome(false, chatter.pick(Lines.given), Clip.SHRUG, quiet = false)); delay(1500); return null
