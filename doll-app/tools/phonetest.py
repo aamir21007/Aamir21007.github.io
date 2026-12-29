@@ -238,7 +238,7 @@ order("message 5551234 that dinner is ready and then go home"); time.sleep(5); s
 
 # ---- Ears and voice --------------------------------------------------------------------------------------
 def log(what): return [l for l in sh("logcat", "-d", "-s", "dolls", t=30).splitlines() if what in l]
-check(bool(log("speaking after")), "what is unclear is asked in real words"); say("voice:", *[l.split("dolls   :")[-1].strip() for l in log("voice ready")[-1:] + log("speaking after")[-3:]])
+check(bool(log("speaking after")), "what is unclear is asked in real words"); check(bool([l for l in log(" heard ") if not l.split(" heard ")[1].startswith("0.0")]), "and it really comes out of the loudspeaker"); say(*[l.split("dolls   :")[-1].strip() for l in log(" heard ")[-4:]]); say("voice:", *[l.split("dolls   :")[-1].strip() for l in log("voice ready")[-1:] + log("speaking after")[-3:]])
 # One doll calls another with the speaking voice, and the ears have to notice it. No microphone is needed for that.
 def echo(text, more=""): return sh(f"am start-foreground-service -n {PKG}/.stage.DollService -a echo --ez seen true --es text {shlex.quote(text)} {more}")
 sh("input", "keyevent", "3"); time.sleep(1.5); name = re.split(r", | and ", out())[0]; say("calling", name)

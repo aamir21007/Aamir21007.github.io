@@ -136,7 +136,7 @@ class Store(private val disk: Disk) {
     var you by kept("")
     /** The voice for questions, 0 to 7. -1: everyone has their own. */
     var speaker by kept(-1)
-    /** Whether the phone's speech service takes sound from us: 1 yes, -1 no, 0 nobody knows yet. */
+    /** Whether the phone's speech service takes sound from us: 1 yes, 0 nobody knows yet, below that how often it did not. */
     var pipes by kept(0)
     /** What the person speaks. The dolls answer in English either way. */
     var tongue by kept(Tongue.BOTH)

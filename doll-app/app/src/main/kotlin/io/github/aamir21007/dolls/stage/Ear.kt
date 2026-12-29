@@ -37,6 +37,8 @@ class Ear(private val context: Context, private val store: Store, private val mi
         fun level(value: Float)
         /** Best guess first, with a "¦" for every pause. */
         fun done(guesses: List<String>)
+        /** What was said so far has not been heard, but now it listens. */
+        fun lost()
         fun trouble(what: Trouble)
     }
     enum class Trouble { NOTHING, MIC, NONE, NETWORK, BUSY, OFFLINE }
@@ -80,7 +82,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
      */
     fun start(other: Boolean = false, since: Long = -1L, brief: Boolean = false, cut: ((String) -> Names.Call)? = null) {
         talk = Heard(sense); ending = 0; silences = 0; stumbles = 0; began = now(); held = false; tongue = if (other && store.tongue == Tongue.BOTH && !switches) HINDI else null
-        this.cut = cut; this.brief = brief; from = if (since >= 0 && Build.VERSION.SDK_INT >= 33 && store.pipes >= 0 && mic.open) since else -1L; named = cut == null || from < 0
+        this.cut = cut; this.brief = brief; from = if (since >= 0 && Build.VERSION.SDK_INT >= 33 && store.pipes > -3 && mic.open) since else -1L; named = cut == null || from < 0
         // "Only on this phone" is a promise: rather no ears than online ones.
         when {
             !allowed -> heard.trouble(Trouble.MIC); !possible -> heard.trouble(Trouble.NONE); store.onPhone && !offline -> heard.trouble(Trouble.OFFLINE)
@@ -104,13 +106,15 @@ class Ear(private val context: Context, private val store: Store, private val mi
         }
         if (open) main.postDelayed(this, if (from >= 0) 70 else 120)
     } }
-    /** Some speech services do not take sound from others. This one then gets the microphone, now and every time after. */
+    /** Some speech services do not take sound from others. This one then gets the microphone, and after three times always. */
     private fun drinks(t: Long) {
-        val p = pour ?: return; if (p.flows) { if (store.pipes == 0 && !talk.empty) store.pipes = 1; return }; if (t - poured < 2600 || ending > 0) return
-        store.pipes = -1; from = -1; named = true; p.close(); pour = null; Log.i("dolls", "ears: takes no sound from us")
-        // Does it hear all the same? Then it has a microphone already.
-        if (talk.empty) direct()
+        val p = pour ?: return; if (p.flows) { if (store.pipes < 1 && !talk.empty) store.pipes = 1; return }
+        // One that has only just been woken needs a while; one that says it is ready does not.
+        if (ending > 0 || t - poured < 6000 && (ready == 0L || t - ready < 1500)) return
+        spill()
     }
+    private fun spill() { if (store.pipes < 1) store.pipes--; Log.i("dolls", "ears: takes no sound from us, ${store.pipes}"); val lost = talk.empty; from = -1; named = true; pour?.close(); pour = null; if (lost) { began = now(); direct(); heard.lost() } }
+    private var ready = 0L
     /** The recogniser listens for itself, with the microphone in its own hands. */
     private fun direct() { from = -1; named = true; drop(); val id = ++session; mic.lend { if (id == session && open) begin(local) } }
 
@@ -134,7 +138,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
     /** What is asked of the recogniser, along with the sound if that comes from us. */
     private fun ask(): Intent {
         val q = request(); pour?.close(); pour = null; if (from < 0 || Build.VERSION.SDK_INT < 33) return q
-        val p = mic.Pour(from); pour = p; poured = now()
+        val p = mic.Pour(from); pour = p; poured = now(); ready = 0
         Log.i("dolls", "ears: from ${(mic.now - from) * 10 / Mic.RATE / 10f} s ago"); q.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, p.source).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Mic.RATE)
         if (!whole) q.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE); return q
     }
@@ -144,7 +148,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
     private inner class Listens(val r: SpeechRecognizer, val id: Int) : RecognitionListener {
         private fun mine() = id == session && open
         private var said = false
-        override fun onReadyForSpeech(p: Bundle?) {}
+        override fun onReadyForSpeech(p: Bundle?) { if (mine() && ready == 0L) ready = now() }
         override fun onBeginningOfSpeech() {}
         override fun onBufferReceived(b: ByteArray?) {}
         override fun onEndOfSpeech() {}
@@ -160,7 +164,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
         override fun onError(code: Int) {
             if (!mine()) return; Log.i("dolls", "ears: error $code, ${if (local) "offline" else "online"}${if (from >= 0) ", our sound" else ""}${if (said) ", in the middle" else ""}")
             // It wants a microphone, not sound that somebody hands over.
-            if (code == SpeechRecognizer.ERROR_AUDIO && from >= 0 && !said) { store.pipes = -1; direct(); return }
+            if (code == SpeechRecognizer.ERROR_AUDIO && from >= 0 && !said) { spill(); return }
             // One of the finer points is too much for this recogniser: then without it.
             if ((code == 12 || code == 13 || code == 14 || code == SpeechRecognizer.ERROR_CLIENT) && !said && (switches || strings)) { if (switches) deaf = true else whole = true; next(id, 60, true); return }
             if ((code == 12 || code == 13) && tongue != null) { tongue = null; next(id, anew = !said); return }

@@ -23,6 +23,7 @@ import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.sys
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
+import java.util.concurrent.LinkedBlockingQueue
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -102,22 +103,27 @@ class Talker(private val context: Context, private val store: Store) {
 
     private fun speak(v: OfflineTts, text: String, sid: Int, l: Line, began: () -> Unit): Boolean {
         val breaths = Reading(sounds(context)).aloud(text); if (breaths.isEmpty()) return true
-        val t0 = SystemClock.elapsedRealtime(); var written = 0
-        // Room for a whole speech, so that the next sentence can be made while this one is still being heard.
+        val t0 = SystemClock.elapsedRealtime(); var written = 0; var out = false
+        // Android starts to play once this much has been handed over, so it must be little: a short line would never be heard.
+        val room = maxOf(AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE / 2)
         val t = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(Phones.usage(AudioAttributes.USAGE_ASSISTANT)).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(RATE * 2 * 25).build()
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(room).build()
+        // The next sentence is made while this one is being heard, so somebody else hands them over.
+        val ready = LinkedBlockingQueue<ShortArray>()
+        val hands = Thread({ runCatching { t.play(); while (!l.stopped) { val p = ready.take(); if (p.isEmpty()) break; var at = 0; while (at < p.size && !l.stopped) { val n = t.write(p, at, minOf(p.size - at, RATE / 10)); if (n <= 0) return@runCatching; at += n } } } }, "saying").apply { isDaemon = true }
         try {
-            t.setVolume((0.55f + store.volume * 0.6f).coerceAtMost(1f)); l.track = t
+            t.setVolume((0.55f + store.volume * 0.6f).coerceAtMost(1f)); l.track = t; hands.start()
             for ((i, b) in breaths.withIndex()) {
                 if (l.stopped) return false
                 val a = v.sound(GenerationConfig(sid = sid, speed = PACE[sid], tokens = arrayOf(b.toTypedArray()))); if (a.isEmpty()) continue
-                val pcm = even(a, last = i == breaths.lastIndex); if (l.stopped) return false; l.add(pcm); t.write(pcm, 0, pcm.size); written += pcm.size
-                if (i == 0) { t.play(); began(); Log.i("dolls", "speaking after ${SystemClock.elapsedRealtime() - t0} ms, ${pcm.size * 10 / RATE / 10f} s of sound") }
+                val pcm = even(a, last = i == breaths.lastIndex); if (l.stopped) return false; l.add(pcm); written += pcm.size; ready.put(pcm)
+                if (!out) { out = true; began(); Log.i("dolls", "speaking after ${SystemClock.elapsedRealtime() - t0} ms, ${pcm.size * 10 / RATE / 10f} s of sound") }
             }
-            // Until the last of it has been heard.
-            var at = -1; var stuck = 0; while (!l.stopped && t.playbackHeadPosition < written - RATE / 50 && stuck < 25) { val p = t.playbackHeadPosition; if (p == at) stuck++ else stuck = 0; at = p; Thread.sleep(30) }
-            return !l.stopped
-        } finally { l.track = null; runCatching { if (l.stopped) { t.pause(); t.flush() }; t.stop() }; t.release() }
+            // A little silence pushes the last word out. Then it waits until that has been heard.
+            ready.put(ShortArray(room / 2 + RATE / 10)); var at = -1; var stuck = 0
+            while (!l.stopped && t.playbackHeadPosition < written && stuck < 90) { val p = t.playbackHeadPosition; if (p == at) stuck++ else stuck = 0; at = p; Thread.sleep(30) }
+            if (!l.stopped) Log.i("dolls", "heard ${at.coerceAtLeast(0) * 10 / RATE / 10f} of ${written * 10 / RATE / 10f} s"); return !l.stopped
+        } finally { l.track = null; ready.put(ShortArray(0)); runCatching { t.pause(); t.flush() }; hands.join(400); t.release() }
     }
 
     /** All voices about equally loud, and a breath of silence after each stretch. */

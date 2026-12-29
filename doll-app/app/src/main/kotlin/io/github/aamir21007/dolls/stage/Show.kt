@@ -505,6 +505,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun partial(text: String) { val c = listener ?: return; hearing?.let { it.hear(text); if (balloons[c.model.id]?.state?.speech !== it) show(c, it) } }
     override fun level(value: Float) { val t = hearing ?: return; listener?.puppet?.level = value; t.level = value }
     override fun done(guesses: List<String>) { val c = listener ?: return; val t = hearing; listener = null; hearing = null; c.puppet.level = 0f; hear(c, guesses, t ?: Speech.Thought(), doubt = !ear.named, spoken = true) }
+    override fun lost() { val c = listener ?: return; hum(c, Sound.HUH) }
     override fun trouble(what: Ear.Trouble) {
         val c = listener ?: return; val t = hearing
         // The line went dead in the middle of a sentence: what has arrived is worth trying.
