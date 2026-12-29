@@ -95,6 +95,12 @@ def doll():
         if w: return max(w, key=lambda b: b[1])
         time.sleep(0.4)
     return None
+def gap():
+    """How far the lowest bubble keeps above the feet of the doll that says it, in dots of the doll. Its window is 64 by 88 of them, with the feet at 78."""
+    d = doll()
+    if not d or abs((d[2] - d[0]) / (d[3] - d[1]) - 64 / 88) > 0.01: return None
+    k = (d[3] - d[1]) / 88; b = [w[3] for w in windows() if w != d and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
+    return round((d[3] - 10 * k - max(b)) / k, 1) if b else None
 def feet(b): return (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
 def still():
     """A doll that has come to rest, so that a finger can hit it."""
@@ -200,12 +206,14 @@ if check(b is not None, "a doll is standing on the home screen"):
     sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(y)), "700"); time.sleep(0.7); shot("listening"); time.sleep(6); shot("listening-after")
 
 # ---- Commands --------------------------------------------------------------------------------------------
+gaps = []
 for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4), ("how old are you", 1.4), ("start a stopwatch", 2.2), ("rock paper scissors", 1.6), ("rock", 2.8), ("take milk off my list", 1.4), ("find my phone", 1.5), ("stop", 1.0), ("count down from 20", 3.0), ("stop", 1.0),
         ("what's the weather in Paris", 5.0), ("how much is 20 dollars in euros", 4.0), ("who was Ada Lovelace", 5.0), ("what's in the news", 5.0), ("please help me plan a small birthday party", 5.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("what's the weather in Paris", 5.0)]):
     r = order(what)
     if "Error" in r or "Exception" in r: say(r.strip()[-300:])
-    time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); time.sleep(3.5 if "timer" not in what else 7); 
+    time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); gaps.append(gap()); time.sleep(3.5 if "timer" not in what else 7); 
     if "timer" in what: shot("timer-rings"); sh("input", "tap", *map(str, (lambda b: (int((b[0] + b[2]) / 2), int(b[3] - (b[3] - b[1]) * 0.3)))(doll() or (0, 0, W, H)))); time.sleep(1.5)
+say("bubbles above the feet, in dots:", gaps); check(all(g is None or g >= 40 for g in gaps), "bubbles leave the doll's head free")
 order("open settings"); time.sleep(4); shot("do-open-settings"); check("settings" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“open settings” opens the settings")
 
 # ---- Hands -----------------------------------------------------------------------------------------------

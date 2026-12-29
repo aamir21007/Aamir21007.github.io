@@ -4,6 +4,7 @@ import dolls.art.Cast
 import dolls.brain.*
 import dolls.mind.Trick
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.test.Test
@@ -104,6 +105,59 @@ class BrainTest {
         "hide the dolls" to Act.AllDolls(false), "come here" to Act.Walk(0.5f), "go to the left" to Act.Walk(0f), "hide" to Act.Hide(), "tell me a joke" to Act.Tell(Fact.JOKE), "fun fact" to Act.Tell(Fact.FACT), "hello" to Act.Tell(Fact.HELLO), "Hey Pom" to Act.Tell(Fact.HELLO), "thank you" to Act.Tell(Fact.THANKS), "good boy" to Act.Tell(Fact.PRAISE), "i love you" to Act.Tell(Fact.LOVE), "who are you" to Act.Tell(Fact.WHO), "what can you do" to Act.Help, "again" to Act.Again, "stop" to Act.Cancel,
         "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true), "Pom, open the door" to Act.Cannot("I can’t find an app called “Door”."),
     )
+
+    @Test fun `help, diaries and voice notes`() {
+        for (s in listOf("call the police", "call an ambulance", "I need an ambulance", "call 112", "dial 911", "phone the fire brigade")) assertEquals("112", (act(s) as? Act.Call)?.who?.number, s)
+        assertEquals(Act.Agenda(LocalDate.of(2026, 3, 12)), act("what's on my calendar tomorrow")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 13)), act("do I have anything on Friday")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 11)), act("what's my schedule")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 12)), act("am I free tomorrow")); brain().understand(listOf("show me my calendar for tomorrow"), now)!!.let { assertTrue(brain().puzzling(it, "show me my calendar for tomorrow")) }
+        assertEquals(Act.Shoot("voice"), act("record a voice note")); assertEquals(Act.Shoot("video"), act("record a video")); assertEquals(Act.Volume(Level.SET, 80), act("increase volume to 80 percent")); assertEquals(Act.Bright(Level.SET, 20), act("lower the brightness to 20 percent")); assertEquals(Act.Volume(Level.UP), act("increase the volume"))
+        assertEquals(Act.Unset(Due.ALARM), act("delete my last alarm")); assertEquals(Act.Unset(Due.ALARM), act("cancel the alarm")); assertEquals(Act.Unset(Due.TIMER), act("stop the timer"))
+        // Reading something out begins in its app. The AI may do better, if there is one.
+        for (s in listOf("what are my notifications", "read my notifications", "read me my latest emails", "read out my whatsapp messages", "do I have any new messages", "what's in my inbox", "tell me my messages")) assertEquals(Act.Hand(Press.READ), brain().understand(listOf(s), now)!!.steps.last(), s)
+        for (s in listOf("show notifications", "show me my notifications", "open my messages")) assertEquals(1, brain().understand(listOf(s), now)!!.steps.size, s)
+        val p = brain().understand(listOf("read my new messages"), now)!!; assertEquals(listOf("Open", "Wait", "Hand"), p.steps.map { it::class.simpleName }); assertTrue(brain().puzzling(p, "read my new messages")); assertEquals(Act.Hand(Press.READ), act("read the screen")); assertEquals(Act.Hand(Press.READ), act("read this message"))
+    }
+
+    @Test fun `only words are sent as a message`() {
+        for (s in listOf("send my location to Sam", "send a photo to Sam", "send it to Sam", "text Sam this photo", "send Sam a message saying this", "send this link to Sam on WhatsApp", "take a screenshot and send it to Sam")) { val p = brain().understand(listOf(s), now)!!; assertTrue(p.steps.none { it is Act.Send }, "$s → ${p.steps}"); assertTrue(brain().puzzling(p, s), s) }
+        for (s in listOf("text Sam it is late", "tell Sam this photo is great", "text Sam send me the photo", "text Sam that I love it")) assertTrue(act(s) is Act.Send, "$s → ${act(s)}")
+    }
+
+    @Test fun `the message speaks to whoever gets it`() {
+        val book = mapOf("ask Sam if he is coming" to "Are you coming?", "ask Sam where he is" to "Where are you?", "ask Mom what's for dinner" to "What is for dinner?", "ask Sam to call me" to "Please call me", "tell Mom to call me when she gets home" to "Please call me when you get home", "text Mom to bring her keys" to "Please bring your keys", "tell Sam not to wait for me" to "Please don't wait for me",
+            "ask Sam when he comes home" to "When do you come home?", "ask Sam what he wants to eat" to "What do you want to eat?", "ask Mom if she needs anything" to "Do you need anything?", "ask Sam if he got my message" to "Did you get my message?", "ask Mom if dinner is ready" to "Is dinner ready?", "ask Sam whether he has finished" to "Have you finished?", "ask Sam if he has a charger" to "Do you have a charger?",
+            "ask Sam if he can pick me up" to "Can you pick me up?", "ask Mom where the keys are" to "Where are the keys?", "ask Mom for the recipe" to "Can I have the recipe, please?", "ask Sam how he is" to "How are you?", "ask Sam are you there" to "Are you there?", "ask Mom if I should bring something" to "Should I bring something?", "ask Sam what time he will be here" to "What time will you be here?", "ask Sam if he still wants to come" to "Do you still want to come?",
+            "message Sam and ask him where he is" to "Where are you?", "text Sam asking if he is coming" to "Are you coming?", "text Mom and tell her I'm late" to "I'm late", "text Mom and tell her that I'm late" to "I'm late", "tell Mom I love her" to "I love you", "tell Sam he is late" to "You are late", "let Mom know I'll call her back" to "I will call you back",
+            // Somebody else is meant, or the words are exact: nothing is changed.
+            "tell Mom I met Sara and her dog" to "I met Sara and her dog", "tell Mom I saw him yesterday" to "I saw him yesterday", "text Sam I met her yesterday" to "I met her yesterday", "tell Mom Dad lost his keys" to "Dad lost his keys", "text Mom ask Dad to call me" to "Ask Dad to call me", "tell Mom good night" to "Good night", "send Mom happy birthday" to "Happy birthday", "reply to Mom I'm on my way" to "I'm on my way", "tell Mom dinner was great" to "Dinner was great")
+        for ((s, b) in book) assertEquals(b, (act(s) as? Act.Send)?.body, "$s → ${act(s)}")
+        // What cannot be put safely is not sent.
+        for (s in listOf("ask Sam about the thing", "text Sam and ask him something", "send Sam 500 rupees", "send the report to Sam", "send my keys to Mom", "send Mom money")) assertTrue(brain().understand(listOf(s), now)?.steps?.none { it is Act.Send } ?: true, "$s → ${act(s)}")
+        for (s in listOf("send Sam a message on whatsapp saying meet me at 5", "send hello to 0300 1234567 on whatsapp", "say happy birthday to Mom on whatsapp", "ask Sam on whatsapp if he is coming", "ask Sam if he is coming on whatsapp")) assertEquals(Via.WHATSAPP, (act(s) as? Act.Send)?.via, "$s → ${act(s)}")
+        assertEquals("Meet me at 5", (act("send Sam a message on whatsapp saying meet me at 5") as Act.Send).body); assertTrue(act("say hi to Mom") is Act.Say)
+    }
+
+    @Test fun `one message to several people`() {
+        fun sent(s: String) = brain().understand(listOf(s), now)!!.steps.map { (it as? Act.Send)?.let { m -> m.who.name + ": " + m.body } ?: it.toString() }
+        for (s in listOf("text Mom and Dad that I'm late", "tell Mom and Dad I'm late", "send I'm late to Mom and Dad", "send a message to Mom and Dad saying I'm late", "let Mom and Dad know that I'm late")) assertEquals(listOf("Mom: I'm late", "Papa: I'm late"), sent(s), s)
+        assertEquals(listOf("Mom: Hello", "Papa: Hello", "Sara Khan: Hello"), sent("text Mom, Dad and Sara hello"))
+        val b = brain(); assertTrue(b.understand(listOf("text Mom and Dad"), now)!!.steps.single() is Act.Ask); assertEquals(2, b.understand(listOf("I'm on my way"), now)!!.steps.size)
+        assertEquals(listOf("Mom: I'm late and sorry"), sent("text Mom I'm late and sorry")); assertEquals(listOf("Mom: Dad and I are late"), sent("text Mom Dad and I are late"))
+        brain().understand(listOf("tell Mom good night and set an alarm for 7"), now)!!.steps.let { assertEquals("Good night", (it[0] as Act.Send).body); assertTrue(it[1] is Act.Alarm) }
+    }
+
+    @Test fun `countdowns, spelling and calls that come in`() {
+        fun say(s: String) = (act(s) as? Act.Say)?.text ?: act(s).toString()
+        assertEquals("*2 days* until Friday.", say("how many days until Friday")); assertEquals("*289 days* until Christmas.", say("how many days until Christmas")); assertEquals("Just *one more day!*", say("how many days until tomorrow")); assertEquals("*B E A U T I F U L*", say("how do you spell beautiful"))
+        assertEquals(Act.Snooze(10), act("snooze")); assertEquals(Act.Snooze(5), act("snooze for 5 minutes")); assertEquals(Act.Snooze(15), act("snooze the alarm for 15 minutes")); assertEquals(Act.Unset(Due.ALARM), act("cancel my alarm for tomorrow"))
+        assertEquals(Act.Tap("answer"), act("answer the call")); assertEquals(Act.Tap("decline"), act("decline the call")); assertEquals(Act.Tap("end call"), act("hang up")); assertEquals(Act.Look("define serendipity"), act("define serendipity")); assertEquals(Act.Look("news about Pakistan"), act("tell me the news about Pakistan"))
+        assertEquals(Act.Shoot("photo"), brain().understand(listOf("open the camera and take a photo"), now)!!.steps.single()); assertTrue(act("write down that the key is under the mat") is Act.Note); assertTrue(act("follow me") is Act.Stay)
+    }
+
+    @Test fun `ways, meetings and orders`() {
+        assertEquals(Act.Go("the airport"), act("how long does it take to get to the airport")); assertEquals(Act.Go("Oxford"), act("how far is it to Oxford")); assertTrue(act("how long does it take to get to the moon") is Act.Look); assertTrue(act("how far is the moon") is Act.Look)
+        assertEquals(Act.Agenda(LocalDate.of(2026, 3, 11)), act("when is my next appointment"))
+        for (s in listOf("order a pizza", "book a table for two", "reserve a hotel in Rome")) { val p = brain().understand(listOf(s), now)!!; assertEquals(Where.WEB, (p.steps.single() as Act.Search).where, s); assertTrue(brain().puzzling(p, s), s) }
+    }
 
     @Test fun `calling dolls by name`() {
         for (s in listOf("Rumpus come out", "come out Rumpus", "let Rumpus out", "call Rumpus", "bring Rumpus back")) assertEquals<List<Act>?>(listOf(Act.Doll("rumpus", true)), acts(s), s)

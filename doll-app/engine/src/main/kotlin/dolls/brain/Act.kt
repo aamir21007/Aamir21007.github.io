@@ -50,6 +50,10 @@ sealed interface Act {
     data class Timer(val seconds: Int, val label: String) : Act
     data class Remind(val at: LocalDateTime, val what: String, val days: Set<DayOfWeek>, val everySeconds: Int = 0) : Act
     data class Event(val title: String, val at: LocalDateTime?) : Act
+    /** The alarm that is ringing comes back in this many minutes. */
+    data class Snooze(val minutes: Int) : Act
+    /** The calendar, open at this day. */
+    data class Agenda(val day: java.time.LocalDate) : Act
     /** Calls off the last timer, reminder or alarm, or [all] of them. */
     data class Unset(val what: Due, val all: Boolean = false) : Act
     /** What is running or planned. */

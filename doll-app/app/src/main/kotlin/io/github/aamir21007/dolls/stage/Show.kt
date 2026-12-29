@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.PowerManager
 import android.view.Choreographer
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -81,7 +83,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     fun close() {
         store.unwatch(watcher); runCatching { context.sys<ConnectivityManager>().unregisterNetworkCallback(wires) }; rolling = false; Choreographer.getInstance().removeFrameCallback(this); main.removeCallbacksAndMessages(null); scope.cancel(); ear.close(); menu?.dismiss()
-        balloons.values.forEach { it.drop() }; panes.values.forEach { it.close() }; panes.clear(); probe?.let { runCatching { wm.removeViewImmediate(it) } }; voice.close(); owner.close(); painter.shutdown()
+        balloons.values.forEach { it.drop() }; panes.values.forEach { it.close() }; panes.clear(); listOfNotNull(probe, corner).forEach { runCatching { wm.removeViewImmediate(it) } }; voice.close(); owner.close(); painter.shutdown()
     }
     /** Everyone waves and hops off before the service ends. */
     fun farewell(then: () -> Unit) {
@@ -149,7 +151,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         val w = screenW / scale.toFloat(); val k = w / world.w
         world.w = w; world.h = (floor - roof) / scale.toFloat(); for (c in troupe.dolls) c.x *= k
         panes.values.forEach { it.scale = scale }
-        decide()
+        survey(); decide()
     }
     fun turned() { measure(); menu?.close() }
 
@@ -160,6 +162,14 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (Build.VERSION.SDK_INT >= 30) v.setOnApplyWindowInsetsListener { _, i -> val f = !i.isVisible(WindowInsets.Type.statusBars()); if (f != full) { full = f; decide() }; i }
         else @Suppress("DEPRECATION") v.setOnSystemUiVisibilityChangeListener { s -> val f = s and View.SYSTEM_UI_FLAG_FULLSCREEN != 0; if (f != full) { full = f; decide() } }
         runCatching { wm.addView(v, floating(1, 1, touch = false).apply { alpha = 0f }) }
+        if (Build.VERSION.SDK_INT < 30) { val w = View(context); corner = w; runCatching { wm.addView(w, floating(1, 1, touch = false).apply { alpha = 0f; gravity = Gravity.BOTTOM or Gravity.RIGHT }) } }
+    }
+    /** What windows are measured against: the whole screen, but before Android 11 without the navigation bar. Its twin in the far corner tells. */
+    private val area = Rect(); private var corner: View? = null; private val spot = IntArray(2)
+    private fun survey() {
+        area.set(0, 0, screenW, screenH); val a = probe; val b = corner; if (a == null || b == null || a.width == 0 || b.width == 0) return
+        b.getLocationOnScreen(spot); val r = spot[0] + b.width; val f = spot[1] + b.height; a.getLocationOnScreen(spot)
+        if (r - spot[0] > screenW / 2 && f - spot[1] > screenH / 2) area.set(spot[0], spot[1], r, f)
     }
 
     /** Our own app is in front: the dolls stand on its tab bar, or stay out of the way of its panels. */
@@ -197,13 +207,13 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun doFrame(now: Long) {
         if (!rolling) return
         val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f); last = now
-        var busy = 8; val lead = leader()
+        var busy = 8; val lead = leader(); if (Build.VERSION.SDK_INT < 30) survey()
         for (p in panes.values.toList()) {
             val id = p.doll.model.id; val sound = playing[id]
             p.doll.puppet.talk = if (sound != null) { if (sound.over) { playing.remove(id); 0f } else sound.mouth } else (balloons[id]?.state?.murmur ?: 0f)
             p.shy = reading && p.doll !== lead && p.age > 5f && p.doll.state != Critter.State.SERVING && p.doll.state != Critter.State.LEAVING
             p.step(dt, floor, thrifty); busy = maxOf(busy, p.rate(thrifty))
-            balloons[id]?.let { b -> if (b.open && p.shy) b.hide() else if (b.open) b.follow(p.screenX, p.headY, p.screenY, screenW, roof) }
+            balloons[id]?.let { b -> if (b.open && p.shy) b.hide() else if (b.open) b.follow(p.screenX, p.headY, p.screenY, screenW, roof, area) }
         }
         spread(dt)
         troupe.mingle(dt)
@@ -298,7 +308,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private fun taken(c: Critter) = listener === c && hearing != null || ringing === c
     private fun show(c: Critter, s: Speech, seconds: Float = 0f) {
         if (!visible || panes[c.model.id]?.doll !== c) return
-        val b = balloon(c); panes[c.model.id]?.let { b.follow(it.screenX, it.headY, it.screenY, screenW, roof) }; b.show(s)
+        val b = balloon(c); panes[c.model.id]?.let { b.follow(it.screenX, it.headY, it.screenY, screenW, roof, area) }; b.show(s)
         closers.remove(c.model.id)?.let(main::removeCallbacks)
         if (seconds > 0f) { val r = Runnable { if (b.state.speech === s) b.hide() }; closers[c.model.id] = r; main.postDelayed(r, (seconds * 1000).toLong()) }
     }
@@ -728,6 +738,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             if (to !in 0..2) Outcome(false, if (up) "This is as *big* as I get!" else "Any smaller| and you'd _lose_ me.") else { store.size = to; Outcome(true, if (up) "*Whoa!*| The view from up here!" else "_Teeny tiny!_", Clip.JOY) }
         }
         is Act.Help -> { openApp("tricks"); Outcome(true, "Here's *everything* I know!", Clip.PROUD) }
+        is Act.Snooze -> rung?.takeIf { System.currentTimeMillis() - rungAt < 300_000 }?.let { l -> stopRinging(); rung = null; Laters.add(context, System.currentTimeMillis() + a.minutes * 60_000L, l.what, l.timer); Outcome(true, "Again in *${a.minutes} ${if (a.minutes == 1) "minute" else "minutes"}*.") }
         is Act.Timer -> { freshTimer = (store.later.maxOfOrNull { it.id } ?: 100) + 1; null }
         else -> null
     }
@@ -787,13 +798,15 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     // ---- Timers and reminders ------------------------------------------------------------------------
 
     private var ringing: Critter? = null
+    /** The last bell and when it rang, for "snooze". */
+    private var rung: Later? = null; private var rungAt = 0L
     /** Rings a bell for a timer or holds up a sign for a reminder. False if no doll is around to do it. */
     fun ring(l: Later, words: String? = null): Boolean {
         if (asleep || panes.isEmpty()) return false
         away = 0; if (!visible) return false
         // Whoever is at work is only disturbed if nobody else is around.
         val c = leader()?.takeIf { errand?.c !== it } ?: panes.values.firstOrNull { errand?.c !== it.doll }?.doll ?: leader() ?: return false
-        stopListening(); ringing = c; c.alert(if (l.timer) Clip.RING else Clip.HOLD_SIGN)
+        stopListening(); ringing = c; if (words == null) { rung = l; rungAt = System.currentTimeMillis() }; c.alert(if (l.timer) Clip.RING else Clip.HOLD_SIGN)
         val text = words ?: if (l.timer) (if (l.what.isBlank()) "*Time's up!*" else "*${l.what}* is ready!") else "^Don't forget!^| ${l.what}"
         show(c, Speech.Line(text, if (words != null) listOf(Chip("Found you!", true) { stopRinging() }) else listOf(Chip("+5 min") { stopRinging(); Laters.add(context, System.currentTimeMillis() + 300_000, l.what, l.timer) }, Chip(if (l.timer) "Stop" else "Done", true) { stopRinging() })))
         var n = 0

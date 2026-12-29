@@ -2,6 +2,7 @@ package io.github.aamir21007.dolls.stage
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -60,7 +61,7 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
     private val params = floating(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
     private var view: ComposeView? = null
     private val remove = Runnable { drop() }
-    private var headX = 0; private var headY = 0; private var footY = 0; private var screenW = 0; private var top = 0
+    private var headX = 0; private var headY = 0; private var footY = 0; private var screenW = 0; private var top = 0; private var area = Rect(); private var hold = Gravity.LEFT
     val open get() = state.speech != null
     /** When it appeared. */
     var born = 0L; private set
@@ -88,21 +89,28 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
     fun hide() { if (state.speech == null) return; state.speech = null; view?.postDelayed(remove, 420) }
     fun drop() { state.speech = null; view?.let { it.removeCallbacks(remove); runCatching { wm.removeViewImmediate(it) } }; view = null; push = 0f }
 
-    fun follow(x: Int, head: Int, foot: Int, width: Int, roof: Int) { headX = x; headY = head; footY = foot; screenW = width; top = roof; aim() }
+    /** [area] is the part of the screen that windows are measured against. */
+    fun follow(x: Int, head: Int, foot: Int, width: Int, roof: Int, area: Rect) { headX = x; headY = head; footY = foot; screenW = width; top = roof; this.area = area; aim() }
     fun settle() = place(false)
 
     private fun aim() {
         val w = width; val h = height; if (w == 0) return
         val edge = (8 * density).roundToInt(); val gap = (3 * density).roundToInt()
-        x = (headX - w / 2).coerceIn(edge, maxOf(edge, screenW - w - edge))
+        val free = headX - w / 2; x = free.coerceIn(edge, maxOf(edge, screenW - w - edge)); hold = if (x == free) Gravity.CENTER_HORIZONTAL else if (x == edge) Gravity.LEFT else Gravity.RIGHT
         // Above the head if there is room, otherwise below the feet.
         val under = headY - gap - h < top + edge; rest = if (under) footY + gap else headY - gap - h
         state.below = under; state.tail = ((headX - x).toFloat() / w).coerceIn(0.09f, 0.91f)
     }
+    /**
+     * The window is held where the doll is, by its lower edge and its middle. So it can grow with the words in it
+     * and never reaches down over the doll or jumps sideways, not even for a single picture.
+     */
     private fun place(force: Boolean) {
         val v = view ?: return; if (v.width == 0) return
-        if (force) aim(); val y = if (state.below) rest else maxOf(rest - push.roundToInt(), minOf(rest, top))
-        if (force || params.x != x || params.y != y) { params.x = x; params.y = y; runCatching { wm.updateViewLayout(v, params) } }
+        if (force) aim(); val t = if (state.below) rest else maxOf(rest - push.roundToInt(), minOf(rest, top))
+        val px = when (hold) { Gravity.LEFT -> x; Gravity.RIGHT -> area.width() - x - v.width; else -> headX - area.width() / 2 }; val py = if (state.below) t else area.height() - t - v.height
+        val g = hold or (if (state.below) Gravity.TOP else Gravity.BOTTOM)
+        if (force || params.x != px || params.y != py || params.gravity != g) { params.x = px; params.y = py; params.gravity = g; runCatching { wm.updateViewLayout(v, params) } }
     }
 }
 

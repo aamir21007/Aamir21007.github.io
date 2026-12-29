@@ -17,7 +17,9 @@ Either one can be installed over the other later; nothing is lost.
 
 What the dolls hear appears in a thought cloud while it is being said. Then, without asking back:
 
-1. The phone itself understands most commands (`brain/Grammar.kt`). This works without internet.
+1. The phone itself understands most commands (`brain/Grammar.kt`). This works without internet. Messages are put
+   into the right words on the way (`brain/Relay.kt`): "ask Ali if he is coming" is sent as "Are you coming?". What
+   cannot be put safely is not sent.
 2. Weather, news, exchange rates, translations and facts are looked up on free services that need no account
    (`core/Finder.kt`).
 3. Anything else goes to Gemini, if there is a key in the settings (`doer/Mind.kt`). It can use the dolls' commands,

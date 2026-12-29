@@ -53,13 +53,15 @@ class Doer(private val c: Context, private val store: Store) {
     private fun ok(say: String, quiet: Boolean = true, clip: Clip? = null) = Outcome(true, say, clip, quiet)
     private fun no(say: String) = Outcome(false, say, quiet = false)
     private fun go(vararg tries: Intent): Boolean = Phone.open(c, *tries)
+    /** Numbers for calls for help. */
+    private val HELP = setOf("112", "911", "999", "15", "1122", "115", "100", "101", "102", "108", "110", "118", "119", "000", "111")
     private fun view(u: String, app: String? = null) = Intent(Intent.ACTION_VIEW, Uri.parse(u)).apply { if (app != null) setPackage(app) }
     private fun enc(s: String) = Uri.encode(s)
     private val noHands get() = if (io.github.aamir21007.dolls.BuildConfig.HANDS) no("I need my *hands* for that.| Switch them on in the settings!") else no("I can't press buttons in this edition.| Everything else works!")
 
     /** A short description of what is about to happen, for the "busy" bubble. */
     fun title(a: Act): String = when (a) {
-        is Act.Open -> "Opening ${a.app.label}"; is Act.Search -> "Looking for “${a.what}”"; is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Media -> "On it"
+        is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> "Looking for “${a.what}”"; is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Media -> "On it"
         is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
         else -> "On it"
     }
@@ -77,6 +79,8 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Timer -> { Laters.add(c, System.currentTimeMillis() + a.seconds * 1000L, a.label, true); ok("*${Times.show(a.seconds)}*.| Starting… *now!*", clip = Clip.SALUTE) }
         is Act.Remind -> { val at = a.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); Laters.add(c, at, a.what, false, a.days, a.everySeconds); ok("I'll remind you *${Times.day(a.at.toLocalDate(), LocalDate.now())} at ${clock(a.at.toLocalTime())}*.", clip = Clip.SALUTE) }
         is Act.Event -> { val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, a.title); a.at?.let { i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }; if (go(i)) done else no("I couldn't find a calendar app.") }
+        is Act.Snooze -> if (go(Intent(AlarmClock.ACTION_SNOOZE_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, a.minutes))) done else no("Your clock app doesn't let me *snooze.*")
+        is Act.Agenda -> { val at = a.day.atTime(8, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(); if (go(view("content://com.android.calendar/time/$at"), Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))) done else no("I couldn't find a calendar app.") }
         is Act.Unset, is Act.Left -> if (go(Intent(AlarmClock.ACTION_SHOW_ALARMS))) ok("Alarms live in your *clock app.*| Here they are!", quiet = false) else no("I couldn't find a clock app.")
         is Act.Torch -> torch(a.on)
         is Act.Turn -> tweak { r -> Settings.System.putInt(r, Settings.System.ACCELEROMETER_ROTATION, if (a.on) 1 else 0); ok(if (a.on) "Now turn the phone *sideways!*" else "The screen stays _put._") }
@@ -126,7 +130,10 @@ class Doer(private val c: Context, private val store: Store) {
             spark(b); delay(480); return if (h!!.tap(b)) done else ok("Here's the chat.| The call button is at the *top!*", quiet = false)
         }
         if (a.via == Via.WHATSAPP && !a.video) return no("WhatsApp isn't on this phone.")
-        val u = Uri.fromParts("tel", a.who.number, null); val tries = if (Phone.calls(c)) listOf(Intent(Intent.ACTION_CALL, u), Intent(Intent.ACTION_DIAL, u)) else listOf(Intent(Intent.ACTION_DIAL, u))
+        val u = Uri.fromParts("tel", a.who.number, null)
+        // Android leaves calls for help to the person's own finger. The number stands there, ready to go.
+        if (a.who.number in HELP) return if (go(Intent(Intent.ACTION_DIAL, u))) ok("Press the *green button!*| 112 gets you help in most countries.", quiet = false) else no("This phone can't make calls.")
+        val tries = if (Phone.calls(c)) listOf(Intent(Intent.ACTION_CALL, u), Intent(Intent.ACTION_DIAL, u)) else listOf(Intent(Intent.ACTION_DIAL, u))
         if (a.video) tries.forEach { it.putExtra(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, VideoProfile.STATE_BIDIRECTIONAL) }
         return if (go(*tries.toTypedArray())) done else no("This phone can't make calls.")
     }
@@ -251,6 +258,7 @@ class Doer(private val c: Context, private val store: Store) {
     }
 
     private fun shoot(kind: String): Outcome {
+        if (kind == "voice") return if (go(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION))) done else no("I couldn't find a *recorder* app.")
         val i = if (kind == "video") Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA) else Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         if (kind == "selfie") i.putExtra("android.intent.extras.CAMERA_FACING", 1).putExtra("android.intent.extras.LENS_FACING_FRONT", 1).putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
         return if (go(i)) Outcome(true, if (kind == "selfie") "Say *cheese!*" else null, if (kind == "selfie") Clip.SELFIE else null) else no("I couldn't find a camera app.")
