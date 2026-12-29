@@ -726,7 +726,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     /** Whether a step builds on the one before it: there is nothing to pick from when the search did not work. */
-    private fun leans(a: Act) = a is Act.Tap || a is Act.TapNumber || a is Act.Type || a is Act.Scroll || a is Act.Swipe || a is Act.Pick || a is Act.Start || a is Act.Skip || a is Act.Search && a.where == Where.APP && a.app == null || a is Act.Hand && (a.press == Press.ENTER || a.press == Press.BACK || a.press == Press.READ || a.press == Press.NUMBERS)
+    private fun leans(a: Act) = a is Act.Tap || a is Act.TapNumber || a is Act.Type || a is Act.Scroll || a is Act.Swipe || a is Act.Pick && a.app == null || a is Act.Start || a is Act.Skip || a is Act.Part && a.app == null || a is Act.Search && a.where == Where.APP && a.app == null || a is Act.Hand && (a.press == Press.ENTER || a.press == Press.BACK || a.press == Press.READ || a.press == Press.NUMBERS)
 
     /** Keeps an eye on something in the background, such as an advertisement that can be skipped soon. */
     private var tending: Job? = null
@@ -762,7 +762,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     /** Whether this happens on the screen, or is nobody else's business while the phone is locked. */
     private fun sight(a: Act) = when (a) {
-        is Act.Open, is Act.Search, is Act.Site, is Act.Pick, is Act.Start, is Act.Skip, is Act.Go, is Act.Watch, is Act.Mail, is Act.Alarm, is Act.Event, is Act.Calls, is Act.Agenda, is Act.Panel, is Act.Shoot, is Act.About, is Act.Tap, is Act.TapNumber, is Act.Type, is Act.Scroll, is Act.Swipe, is Act.Hand, is Act.Snooze, is Act.Page, is Act.Help -> true
+        is Act.Open, is Act.Search, is Act.Site, is Act.Part, is Act.Talk, is Act.Pick, is Act.Start, is Act.Skip, is Act.Go, is Act.Watch, is Act.Mail, is Act.Alarm, is Act.Event, is Act.Calls, is Act.Agenda, is Act.Panel, is Act.Shoot, is Act.About, is Act.Tap, is Act.TapNumber, is Act.Type, is Act.Scroll, is Act.Swipe, is Act.Hand, is Act.Snooze, is Act.Page, is Act.Help -> true
         is Act.Play -> a.what.isNotBlank(); is Act.Call -> !phones.on || a.via == Via.WHATSAPP; is Act.Send -> !phones.on || a.via == Via.WHATSAPP; else -> false
     }
     /** Wakes the screen. If it needs a finger or a code, it says so and waits a while. */

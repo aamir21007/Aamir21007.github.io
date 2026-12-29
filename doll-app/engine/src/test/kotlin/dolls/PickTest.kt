@@ -85,4 +85,21 @@ class PickTest {
         assertEquals("The lantern keepers · Film · 2019 · 1 h 52 min", found[Pick.best(found, "the lantern keepers")!!].label); assertEquals("The lantern keepers · Trailer · 2 min", found[Pick.nth(found, 1)!!].label)
         val film = rows("Rent for ₹149", "Play", "Watchlist"); assertEquals("Play", film[Pick.start(film)!!].label); val ad = rows("Skip ad"); assertEquals(0, Pick.skip(ad))
     }
+
+    @Test fun `tabs, the cart and everything that is one's own`() {
+        fun List<Pick.Thing>.part(n: String) = Pick.part(this, n)?.let { this[it].label }
+        fun List<Pick.Thing>.mine() = Pick.mine(this)?.let { this[it].label }
+        fun tabs(vararg l: String) = l.mapIndexed { i, s -> row(s, 0.93f, 0.06f, i.toFloat() / l.size, 1f / l.size) }
+        val insta = listOf(row("Reel by nova.lane, 3 days ago", 0.2f, 0.2f), row("Messages, 3 new", 0.04f, 0.05f, 0.88f, 0.1f)) + tabs("Home", "Search and explore", "Reels", "Profile")
+        assertEquals("Reels", insta.part("reels")); assertEquals("Messages, 3 new", insta.part("dms")); assertEquals("Profile", insta.part("profile")); assertNull(insta.part("cart"))
+        assertEquals("Shorts", tube.part("shorts")); assertEquals("You", tube.part("profile")); assertNull(tube.part("downloads")); assertEquals("You", tube.mine())
+        val shop = listOf(row("Search for products", 0.05f)) + tabs("Home", "Categories", "Account", "Cart 2 items")
+        assertEquals("Cart 2 items", shop.part("cart")); assertNull(shop.part("orders")); assertEquals("Account", shop.mine()); assertEquals("Your Orders", listOf(row("Your Orders", 0.2f), row("Buy Again", 0.3f)).part("orders"))
+        assertEquals("Updates", tabs("Chats", "Updates", "Communities", "Calls").part("status")); assertEquals("More options", listOf(row("Camera", 0.05f, 0.05f, 0.7f, 0.1f), row("More options", 0.05f, 0.05f, 0.9f, 0.1f)).mine())
+        assertEquals(1, Pick.clear(listOf(row("Files", 0.2f, 0.5f), row("Clear all", 0.85f, 0.05f)))); assertEquals(0, Pick.clear(listOf(row("Close all", 0.85f, 0.05f)))); assertNull(Pick.clear(listOf(row("Clear search history", 0.5f))))
+    }
+    @Test fun `a channel, if somebody asks for one`() {
+        val p = listOf(row("Hill Records, 2.1M subscribers, 420 videos", 0.2f, 0.1f), row("Hill Records: our best year - 4 minutes, 22 seconds - 5M views - play video", 0.32f, 0.3f))
+        assertEquals(p[0].label, p.best("Hill Records channel")); assertEquals(p[1].label, p.best("Hill Records"))
+    }
 }

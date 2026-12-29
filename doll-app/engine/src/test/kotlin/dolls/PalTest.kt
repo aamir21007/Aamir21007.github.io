@@ -43,4 +43,12 @@ class PalTest {
         val p = pal(); p.reply("how was your day", "Pom"); assertTrue(p.reply("it was good", "Pom")!!.text.let { "best" in it || "good" in it || "earned" in it }); p.reply("how was your day", "Pom"); assertTrue(p.reply("pretty bad", "Pom")!!.text.let { "sorry" in it || "lot" in it })
         assertNotNull(p.reply("my train was late", "Pom")); assertNotNull(p.reply("yes", "Pom"))
     }
+
+    /** Speech recognition writes Hindi letters. The same words typed in Latin ones must get the same kind of answer. */
+    @Test fun `small talk in Hindi letters`() {
+        val same = listOf("मुझे भूख लगी है" to "mujhe bhook lagi hai", "मुझे बहुत प्यास लगी है" to "mujhe bahut pyaas lagi hai", "बोर हो रहा हूं" to "bore ho raha hoon", "मैं बहुत थक गया हूं" to "main bahut thak gaya hoon", "मुझे नींद आ रही है" to "mujhe neend aa rahi hai", "मुझे नींद नहीं आ रही" to "mujhe neend nahi aa rahi", "बहुत गर्मी है" to "bahut garmi hai", "मुझसे बात करो" to "mujhse baat karo", "मैं घर आ गया" to "main ghar aa gaya")
+        fun said(s: String) = Pal { it[0] }.reply(s, "Pom")?.text
+        val wrong = same.filter { (a, b) -> said(b) == null || said(a) != said(b) }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n") { (a, b) -> "$a / $b → ${said(a)} / ${said(b)}" })
+    }
 }

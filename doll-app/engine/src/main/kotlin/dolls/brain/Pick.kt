@@ -26,7 +26,8 @@ object Pick {
     private val SHORT = any("\\bplay short\\b", "\\bshorts?\\b.{0,20}$", "#shorts\\b")
     /** Not the thing itself, unless somebody asks for just that. */
     private val ABOUT = listOf("trailer", "teaser", "reaction", "cover", "karaoke", "status", "review", "explained", "lofi", "slowed", "remix", "ringtone", "instrumental", "lyrics", "live", "making", "behind", "jukebox", "mashup", "8d", "sped", "promo", "interview", "parody", "tutorial")
-    private val SMALL = setOf("a", "an", "the", "of", "by", "from", "for", "me", "my", "and", "in", "on", "to", "with", "some", "song", "songs", "video", "videos", "movie", "movies", "film", "films", "full", "new", "latest", "official", "music", "episode", "show", "series", "ka", "ki", "ke", "gaana", "gaane", "wala", "wali", "one", "please", "called", "named")
+    private val COLLECTIONS = setOf("channel", "profile", "artist", "account", "page", "playlist", "album")
+    private val SMALL = setOf("channel", "profile", "artist", "account", "page", "a", "an", "the", "of", "by", "from", "for", "me", "my", "and", "in", "on", "to", "with", "some", "song", "songs", "video", "videos", "movie", "movies", "film", "films", "full", "new", "latest", "official", "music", "episode", "show", "series", "ka", "ki", "ke", "gaana", "gaane", "wala", "wali", "one", "please", "called", "named")
 
     /** What a list is made of, from top to bottom: no menus, no tabs, no advertisements. */
     fun entries(all: List<Thing>): List<Int> {
@@ -41,6 +42,37 @@ object Pick {
             .sortedWith(compareBy({ (all[it].top / 0.02f).toInt() }, { all[it].left }))
     }
 
+    private class Part(names: String, shown: String) { val names = names.split('|').toSet(); val shown = named(shown) }
+    private fun named(what: String) = Regex("^(?:(?:my|your|view|open|go to|see|show|all) )*(?:$what)(?:$|[ ,.:;·•(].{0,40}$)", RegexOption.IGNORE_CASE)
+    /** What people call the parts of an app, and what the button for it may say. */
+    private val PARTS = listOf(
+        Part("reels|reel", "reels?"), Part("shorts|short", "shorts?"), Part("status|statuses|updates", "updates|status(?:es)?"), Part("stories|story", "stories|story"),
+        Part("messages|message|dms|dm|inbox|chats|chat|direct messages|conversations", "direct(?: messag\\w+)?|messages?|messenger|messaging|inbox|chats?|conversations"),
+        Part("profile|account", "profile|account|you|me"), Part("cart|shopping cart|basket|shopping basket|bag|shopping bag|trolley", "(?:shopping )?(?:cart|basket|bag|trolley)"), Part("orders|order history|purchases", "orders|order history|purchases"),
+        Part("downloads|offline videos", "downloads|offline"), Part("subscriptions|subs", "subscriptions"), Part("history|watch history|viewing history", "(?:watch |viewing )?history"), Part("notifications|alerts|activity", "notifications?|activity|alerts"), Part("settings", "settings"),
+        Part("library|collection", "library|collection"), Part("playlists", "playlists"), Part("liked songs|liked music", "liked (?:songs|music)"), Part("liked videos", "liked videos"), Part("saved|saved posts|saved items|bookmarks", "saved|bookmarks"), Part("wishlist|wish list|favourites|favorites", "wish ?list|favou?rites|saved items"),
+        Part("watchlist|watch list|watch later|my list", "watch ?list|watch later|my list"), Part("calls|call history|call log", "calls|recents"), Part("groups", "groups"), Part("communities", "communities"), Part("channels", "channels"), Part("explore", "search and explore|explore|discover"), Part("offers|deals", "offers|deals|today's deals"),
+        Part("friends|friend requests", "friends|friend requests"), Part("marketplace", "marketplace"), Part("archive|archived|archived chats", "archived?"), Part("spam|spam folder|junk", "spam|junk"), Part("drafts", "drafts"), Part("trash|bin", "trash|bin"), Part("sent|sent mail", "sent"), Part("starred|starred messages", "starred(?: messages)?"),
+    )
+    /** Whether apps have a part of that name. */
+    fun known(name: String) = PARTS.any { name in it.names }
+    /** Nobody needs to say where these are. */
+    private val ALONE = "reels|shorts|status|stories|dms|direct messages|cart|shopping cart|basket|shopping bag|orders|order history|subscriptions|watch history|liked videos|liked songs|playlists|wishlist|wish list|watchlist|watch list|watch later|my list|saved posts|profile|library|explore|friend requests|archived chats|marketplace".split('|').toSet()
+    fun alone(name: String) = name in ALONE
+
+    /** The button or tab for the part [name]. */
+    fun part(all: List<Thing>, name: String): Int? {
+        val like = PARTS.firstOrNull { name in it.names }?.shown ?: named(Regex.escape(name))
+        return all.indices.filter { !all[it].field && all[it].height < 0.25f && like.containsMatchIn(all[it].label.trim()) }.maxByOrNull { val t = all[it]; val l = t.label.trim(); (if (l.equals(name, true)) 1f else 0f) + (if (l.length < name.length + 7) 0.6f else 0f) + (if (t.top > 0.85f) 0.5f else 0f) - l.length / 100f }
+    }
+    private val MINE = Regex("^(?:(?:my |your )?(?:account|profile|you|me)|menu|more|more options|(?:open |show )?navigation (?:drawer|menu)|profile picture)(?:$|[ ,.:·•].{0,24}$)", RegexOption.IGNORE_CASE)
+    /** The way to everything that is one's own: orders, downloads, the settings. */
+    fun mine(all: List<Thing>): Int? = all.indices.filter { !all[it].field && all[it].height < 0.2f && MINE.containsMatchIn(all[it].label.trim()) }.maxByOrNull { val l = all[it].label.lowercase(); (if ("account" in l || "profile" in l || l.startsWith("you") || l == "me") 1f else if ("option" in l) 0f else 0.5f) - l.length / 100f }
+
+    private val CLEARS = Regex("^(?:(?:clear|close|end|remove|clean)(?: up)? (?:all|everything)(?: (?:apps|recent apps|tasks|open apps|windows))?|clear|clean(?: up)?)$", RegexOption.IGNORE_CASE)
+    /** Puts away all apps that are still open. */
+    fun clear(all: List<Thing>): Int? = all.indices.firstOrNull { !all[it].field && CLEARS.matches(all[it].label.trim()) }
+
     private fun words(s: String) = Like.plain(s).split(' ').filter { it.isNotEmpty() }
     private fun same(a: String, b: String) = a == b || a.length > 3 && b.length > 3 && Like.score(a, b) > 0.83f
 
@@ -50,7 +82,7 @@ object Pick {
         for ((rank, i) in list.withIndex()) {
             val l = all[i].label; val has = words(l); val hit = if (want.isEmpty()) 0f else want.count { w -> has.any { same(w, it) } } / want.size.toFloat(); val plays = PLAYS.containsMatchIn(l)
             var s = hit - 0.045f * minOf(rank, 8)
-            if (plays) s += 0.3f; if (CROWD.containsMatchIn(l)) s -= 0.4f
+            if (plays) s += 0.3f; if (CROWD.containsMatchIn(l)) s += if (asked.any { it in COLLECTIONS }) 0.35f else -0.4f
             if (SHORT.containsMatchIn(l) && "short" !in asked && "shorts" !in asked) s -= 0.25f
             if (ABOUT.any { it in has && it !in asked }) s -= 0.12f
             if (l.isBlank()) s -= 0.2f

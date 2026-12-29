@@ -31,7 +31,7 @@ enum class Via { SMS, WHATSAPP }
 enum class Dir { UP, DOWN, LEFT, RIGHT }
 enum class Sheet(val label: String) { WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DATA("mobile data"), PLANE("airplane mode"), HOTSPOT("hotspot"), LOCATION("location"), NFC("NFC"), BATTERY("battery"), DISPLAY("display"), SOUND("sound"), APPS("apps"), STORAGE("storage"), LANGUAGE("language"), ACCESSIBILITY("accessibility"), PRIVACY("privacy"), DATE("date and time"), UPDATE("system update"), WALLPAPER("wallpaper"), DARK("dark theme"), SETTINGS("settings") }
 enum class Key { PLAY, PAUSE, NEXT, PREVIOUS, STOP }
-enum class Press { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK, SHOT, LOCK, POWER, SPLIT, ENTER, CLOSE, NUMBERS, NUMBERS_OFF, READ }
+enum class Press { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK, SHOT, LOCK, POWER, SPLIT, ENTER, CLOSE, NUMBERS, NUMBERS_OFF, READ, /** Every app that is still open is put away. */ CLEAR }
 enum class Fact { TIME, DATE, BATTERY, STORAGE, JOKE, FACT, THOUGHT, HELLO, THANKS, WHO, HOW, LOVE, BYE, MORNING, NIGHT, PRAISE, SORRY }
 /** Things that are waiting to go off. */
 enum class Due(val label: String) { TIMER("timer"), REMINDER("reminder"), ALARM("alarm") }
@@ -92,7 +92,11 @@ sealed interface Act {
     data class Tap(val label: String, val long: Boolean = false) : Act
     data class TapNumber(val n: Int) : Act
     /** Takes the entry that fits [what] from the list on the screen, or the one at [place]: 1 is the first, -1 the last. With both, the place is for when nothing fits. */
-    data class Pick(val what: String, val place: Int = 0) : Act
+    data class Pick(val what: String, val place: Int = 0, /** Open this first. */ val app: App? = null) : Act
+    /** A part of an app, or of the page that is open: the reels in Instagram, the cart at a shop. What no app has a button for is looked for in it. */
+    data class Part(val app: App?, val name: String) : Act
+    /** The chat with somebody. Nothing is written. */
+    data class Talk(val who: Person, val via: Via) : Act
     /** Presses play on the page of a film, unless it runs already. */
     data object Start : Act
     /** Skips an advertisement, or closes whatever else is in the way. */

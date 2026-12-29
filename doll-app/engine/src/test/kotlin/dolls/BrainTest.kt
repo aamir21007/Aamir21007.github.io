@@ -79,6 +79,19 @@ class BrainTest {
         val two = acts("open Flurble and then turn on the torch"); assertIs<Act.Cannot>(two!![0]); assertEquals(Act.Torch(true), two[1])
     }
 
+    @Test fun `parts of apps, chats and things inside of them`() {
+        val insta = App("Instagram", "insta"); val amazon = App("Amazon", "amazon"); val tube = App("YouTube", "tube"); val chats = App("WhatsApp", "chats"); val texts = App("Messages", "texts"); val rahul = Person("Rahul Sharma", "+913")
+        val b = Book(listOf(insta, amazon, tube, chats, texts, App("Files", "files"), App("Camera", "camera"), App("Phone", "phone"), App("Settings", "settings"), App("Google", "google"), App("Maps", "maps"), App("JioHotstar", "films")), listOf(rahul, Person("Mom", "+915")), emptyMap())
+        fun check(s: String, vararg want: Act) = assertEquals(want.toList(), Brain(b).understand(listOf(s), now)?.steps, s)
+        check("open Instagram reels", Act.Part(insta, "reels")); check("play reels on Instagram", Act.Part(insta, "reels")); check("show me reels", Act.Part(insta, "reels")); check("watch shorts", Act.Part(tube, "shorts")); check("open YouTube shorts", Act.Part(tube, "shorts")); check("check my Instagram DMs", Act.Part(insta, "dms"))
+        check("open my cart on Amazon", Act.Part(amazon, "cart")); check("show my orders on Amazon", Act.Part(amazon, "orders")); check("show me my cart", Act.Part(null, "cart")); check("open downloads on Hotstar", Act.Part(b.apps.last(), "downloads")); check("open WhatsApp status", Act.Part(chats, "status")); check("open WhatsApp settings", Act.Part(chats, "settings"))
+        check("open Instagram and go to my messages", Act.Part(insta, "messages")); check("open WhatsApp and go to settings", Act.Part(chats, "settings")); check("open YouTube and open Messages", Act.Open(tube), Act.Open(texts)); check("check messages on WhatsApp", Act.Part(chats, "messages")); check("show my messages", Act.Open(texts))
+        check("open Google Messages", Act.Open(texts)); check("open maps on my phone", Act.Open(App("Maps", "maps"))); check("show my downloads", Act.Open(App("Files", "files"))); check("open phone settings", Act.Panel(Sheet.SETTINGS))
+        check("open Rahul's chat", Act.Talk(rahul, Via.WHATSAPP)); check("open the chat with Mom", Act.Talk(b.people[1], Via.WHATSAPP)); check("show me Rahul's messages", Act.Talk(rahul, Via.WHATSAPP)); check("open the chat about dinner", Act.Pick("dinner"))
+        check("open mrbeast on YouTube", Act.Part(tube, "mrbeast")); check("open Sara's profile on Instagram", Act.Part(insta, "Sara profile")); check("open the second video on YouTube", Act.Pick("", 2, tube)); check("show me shoes on Amazon", Act.Search("shoes", Where.APP, amazon)); check("find me red shoes on Amazon", Act.Search("red shoes", Where.APP, amazon))
+        check("watch the match on Hotstar", Act.Watch("the match", b.apps.last())); check("show me funny videos", Act.Watch("funny videos")); check("close everything and open YouTube", Act.Hand(Press.CLEAR), Act.Open(tube)); check("scroll to the next reel", Act.Swipe(Dir.UP))
+    }
+
     @Test fun `one thing after the other, however it is put`() {
         val mom = book.people.first { it.name.startsWith("Mom") }
         assertEquals(listOf(Act.Torch(true), Act.Play("Paper Boats"), Act.Alarm(7, 0, emptySet(), "")), acts("First turn on the torch, and while you're at it play this song Paper Boats, then proceed with setting an alarm for 7 am"))
@@ -328,7 +341,7 @@ class BrainTest {
     @Test fun `talking to all of them at once`() = check(
         "everyone come out" to Act.AllDolls(true), "party time" to Act.AllDolls(true), "everyone go home" to Act.AllDolls(false),
         "change your clothes" to Act.Page("dress"), "dress up" to Act.Page("dress"), "dress up as a wizard" to Act.Wear("hat", "WIZARD"), "change the app icon" to Act.Page("name"), "open your settings" to Act.Page("settings"), "open settings" to Act.Panel(Sheet.SETTINGS), "open the app" to Act.Page("home"),
-        "make yourself bigger" to Act.Size(Level.UP), "you're too big" to Act.Size(Level.DOWN), "make the text bigger" to Act.Letters(Level.UP), "turn yourself off" to Act.Quit, "be quiet for a while" to Act.Silent(true), "close the app" to Act.Hand(Press.CLOSE), "close all apps" to Act.Hand(Press.RECENTS),
+        "make yourself bigger" to Act.Size(Level.UP), "you're too big" to Act.Size(Level.DOWN), "make the text bigger" to Act.Letters(Level.UP), "turn yourself off" to Act.Quit, "be quiet for a while" to Act.Silent(true), "close the app" to Act.Hand(Press.CLOSE), "close all apps" to Act.Hand(Press.CLEAR),
         "everybody go to sleep" to Act.Nap(true), "wake up everyone" to Act.Nap(false), "go to sleep" to Act.Nap(true),
     )
 
@@ -363,7 +376,7 @@ class BrainTest {
     )
 
     @Test fun `the phone itself`() = check(
-        "turn off the phone" to Act.Hand(Press.POWER), "turn off the screen" to Act.Hand(Press.LOCK), "lock my phone" to Act.Hand(Press.LOCK), "close all apps" to Act.Hand(Press.RECENTS), "close all my open apps" to Act.Hand(Press.RECENTS), "uninstall facebook" to Act.About(app("Facebook")),
+        "turn off the phone" to Act.Hand(Press.POWER), "turn off the screen" to Act.Hand(Press.LOCK), "lock my phone" to Act.Hand(Press.LOCK), "close all apps" to Act.Hand(Press.CLEAR), "close all my open apps" to Act.Hand(Press.CLEAR), "uninstall facebook" to Act.About(app("Facebook")),
         "turn the music up a bit" to Act.Volume(Level.UP), "make it a little louder" to null, "turn on auto rotate" to Act.Turn(true), "lock rotation" to Act.Turn(false), "make the letters bigger" to Act.Letters(Level.UP), "increase the font size" to Act.Letters(Level.UP), "make the text smaller" to Act.Letters(Level.DOWN), "find my phone" to Act.Ring, "where's my phone" to Act.Ring,
         "read this to me" to Act.Hand(Press.READ), "what does the screen say" to Act.Hand(Press.READ), "like this video" to Act.Tap("like"), "subscribe" to Act.Tap("subscribe"), "where am I" to Act.Go(""), "hide for a while" to Act.Hide(10), "hide for 5 minutes" to Act.Hide(5), "hide for an hour" to Act.Hide(60),
     )

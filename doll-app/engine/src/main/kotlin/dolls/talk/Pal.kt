@@ -26,7 +26,7 @@ class Pal(private val pick: (List<String>) -> String) {
     /** A new start: whatever was asked before has been forgotten. */
     fun reset() { offer = null; about = "" }
 
-    private fun plain(s: String) = Hindi.roman(s).lowercase().replace(Regex("[¦.,!?;:\"“”]"), " ").replace("’", "").replace("'", "").replace(Regex("^(?:(?:so|well|oh|hey|and|but|actually|you know|yaar|arre|are|um|uh|hmm) )+"), "").replace(Regex("\\s+"), " ").trim()
+    private fun plain(s: String) = Hindi.roman(s).lowercase().replace(Regex("[¦.,!?;:\"“”]"), " ").replace("’", "").replace("'", "").replace(Regex("^(?:(?:so|well|oh|hey|and|but|actually|you know|yaar|arre|are|um|uh|hmm) )+"), "").replace(Regex("\\s+"), " ").trim().let { l -> if (Hindi.devanagari(s)) l.split(' ').joinToString(" ") { SPELLING.word(it) } else l }
 
     /** Something to say to [said], or null if it sounds like an order that ought to be understood. [me]: the doll's name. */
     fun reply(said: String, me: String): Reply? {
@@ -98,6 +98,8 @@ class Pal(private val pick: (List<String>) -> String) {
         /** Somebody is telling something, instead of asking for it. */
         private val TELLING = Regex("^(?:i|im|ive|id|ill|my|we|were|its|it is|it was|hes|shes|he|she|they|theyre|this|thats|that|there|today|yesterday|tomorrow|everyone|everybody|nobody|somebody|people|youre|you are|main|mein|mera|meri|mere|mujhe|hum|humne|maine|aaj|kal|woh|wo|yeh|ye|tum) ")
         private val MIRROR = mapOf("i" to "you", "me" to "you", "my" to "your", "mine" to "yours", "im" to "you're", "ive" to "you've", "am" to "are", "we" to "you", "our" to "your", "us" to "you", "myself" to "yourself", "you" to "me", "your" to "my")
+
+        private val SPELLING by lazy { Hindi.Spelling((KINDS.map { it.like } + listOf(YES, NO, GOOD, BAD, NAME, WHO_AM_I, LIKE, DISLIKE, THINK, DO_YOU, BECAUSE, TELLING)).map { it.pattern }) }
 
         private fun k(like: String, about: String, vararg lines: Pair<String, String?>) = Kind(Regex(like), about, lines.toList())
         private val KINDS = listOf(

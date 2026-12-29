@@ -25,6 +25,22 @@ class HindiTest {
         "neeche scroll karo" to listOf(Act.Scroll(Dir.DOWN)), "wapas jao" to listOf(Act.Hand(Press.BACK)), "home par jao" to listOf(Act.Hand(Press.HOME)), "screenshot lo" to listOf(Act.Hand(Press.SHOT)), "number 5 dabao" to listOf(Act.TapNumber(5)), "subscribe par click karo" to listOf(Act.Tap("subscribe")), "selfie lo" to listOf(Act.Shoot("selfie")),
     ))
 
+    /** The way speech recognition writes Hindi: English words in Hindi letters as well. */
+    @Test fun `as it is written down in Hindi letters`() = check(mapOf(
+        "क्रोम में सर्च करो सबसे अच्छा मोबाइल बीस हजार के अंदर" to listOf(Act.Search("सबसे अच्छा मोबाइल 20000 के अंदर", Where.WEB)), "यूट्यूब में अरिजीत सिंह के गाने सर्च करो और पहला वाला चलाओ" to listOf(Act.Search("arijit singh ke gane", Where.YOUTUBE), Act.Pick("arijit singh ke gane", 1)),
+        "मौसम कैसा है और टाइम क्या हुआ है" to listOf(Act.Look("weather"), Act.Tell(Fact.TIME)), "दिल्ली का तापमान बताओ" to listOf(Act.Look("weather in Delhi")), "कल का मौसम कैसा रहेगा" to listOf(Act.Look("weather tomorrow")), "पेट्रोल का दाम क्या है" to listOf(Act.Look("what is the price of petrol")),
+        "प्रधानमंत्री कौन है" to listOf(Act.Look("who is the prime minister of India")), "राहुल को हैप्पी बर्थडे का मैसेज भेजो" to listOf(Act.Send(rahul, "हैप्पी बर्थडे", Via.SMS)), "राहुल को व्हाट्सएप करके बोलो कि मैं आ रहा हूं" to listOf(Act.Send(rahul, "मैं आ रहा हूं", Via.WHATSAPP)),
+        "दस मिनट में मुझे याद दिलाना कि दूध लाना है" to listOf(Act.Remind(at(10, 10), "दूध लाना है", emptySet())), "मेरी लिस्ट में दूध और अंडे डालो" to listOf(Act.ListAdd(listOf("Milk", "Eggs"))), "कोई अच्छा गाना चलाओ" to listOf(Act.Media(Key.PLAY)), "एक फनी वीडियो दिखाओ" to listOf(Act.Watch("funny video")),
+        "सेटिंग्स में जाओ और डार्क मोड ऑन करो" to listOf(Act.Panel(Sheet.DARK, true)), "सारे ऐप बंद कर दो" to listOf(Act.Hand(Press.CLEAR)), "सब बंद कर दो" to listOf(Act.Hand(Press.CLEAR)), "इंस्टाग्राम रील्स खोलो" to listOf(Act.Part(app("Instagram"), "reels")), "राहुल की चैट खोलो" to listOf(Act.Talk(rahul, Via.WHATSAPP)),
+    ))
+
+    @Test fun `in a shop`() {
+        val shop = App("Flipkart", "flipkart"); val b = Book(apps + shop, emptyList(), emptyMap())
+        fun check(s: String, want: Act) = kotlin.test.assertEquals(listOf(want), Brain(b).understand(listOf(s), now)?.steps, s)
+        check("फ्लिपकार्ट पर जूते सर्च करो", Act.Search("shoes", Where.APP, shop)); check("flipkart par bachchon ke liye lal joote dhundo", Act.Search("red shoes for kids", Where.APP, shop)); check("flipkart par bees hazar ke andar mobile search karo", Act.Search("mobile under 20000", Where.APP, shop))
+        check("flipkart par kurti dikhao", Act.Search("kurti", Where.APP, shop)); check("फ्लिपकार्ट पर मेरा कार्ट दिखाओ", Act.Part(shop, "cart"))
+    }
+
     @Test fun `the second one, and away with the ad`() = check(mapOf(
         "pehli video chalao" to listOf(Act.Pick("", 1)), "doosra wala kholo" to listOf(Act.Pick("", 2)), "teesra gaana bajao" to listOf(Act.Pick("", 3)), "पहली वीडियो चलाओ" to listOf(Act.Pick("", 1)), "दूसरा वाला खोलो" to listOf(Act.Pick("", 2)),
         "ad skip karo" to listOf(Act.Skip), "ad hatao" to listOf(Act.Skip), "YouTube par Kesariya chalao aur uske baad 10 minute ka timer lagao" to listOf(Act.Watch("Kesariya", app("YouTube")), Act.Timer(600, "")),

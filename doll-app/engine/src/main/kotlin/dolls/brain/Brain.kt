@@ -45,6 +45,8 @@ class Brain(var book: Book = Book()) {
         for (a in steps) { val o = (out.lastOrNull() as? Act.Open)?.app
             // "Open WhatsApp and tell Mom …" is written there.
             if (o != null && "whatsapp" in o.label.lowercase()) { val w = when (a) { is Act.Send -> a.copy(via = Via.WHATSAPP); is Act.Call -> a.copy(via = Via.WHATSAPP); is Act.Ask -> if (a.gap == Gap.PERSON || a.gap == Gap.BODY || a.gap == Gap.WHICH || a.gap == Gap.SURE) a.copy(via = Via.WHATSAPP) else null; is Act.Cannot -> a.ask?.takeIf { it.gap == Gap.PERSON }?.let { a.copy(ask = it.copy(via = Via.WHATSAPP)) }; else -> null }; if (w != null) { out[out.size - 1] = w; continue } }
+            // "Open Instagram and go to my messages" means the ones in there.
+            if (o != null) { val n = when (a) { is Act.Part -> a.name.takeIf { a.app?.id != o.id }; is Act.Open -> into(a.app.label, said); Act.Panel(Sheet.SETTINGS) -> into("settings", said); else -> null }; if (n != null) { out[out.size - 1] = Act.Part(o, n); continue } }
             // "Open the settings and turn on …" goes straight to the right page.
             if (a is Act.Panel && (out.lastOrNull() == Act.Panel(Sheet.SETTINGS) || o != null && o.label.equals("settings", true))) { out[out.size - 1] = a; continue }
             if (a is Act.Search && a.where == Where.WEB && out.lastOrNull() == Act.Panel(Sheet.SETTINGS)) { val s = book.apps.firstOrNull { it.label.equals("settings", true) }; if (s != null) { out[out.size - 1] = Act.Search(a.what, Where.APP, s); continue } }
@@ -58,6 +60,8 @@ class Brain(var book: Book = Book()) {
             out += a }
         return out
     }
+
+    private fun into(label: String, said: String): String? = label.lowercase().takeIf { Pick.known(it) && Regex("\\b(?:go to|check|show|show me|see|switch to|read) (?:the |my )*${Regex.escape(it)}\\b").containsMatchIn(said) }
 
     /** A comma, a full stop or a breath ("¦") may be the border between two commands, if both halves stand on their own. */
     private fun cut(raw: String, now: LocalDateTime, depth: Int): Plan? {
@@ -171,7 +175,7 @@ class Brain(var book: Book = Book()) {
     /** What can be done by itself later on. Alarms, reminders and questions have a time of their own. */
     private fun waits(a: Act) = when (a) {
         is Act.Send, is Act.Call, is Act.Open, is Act.Go, is Act.Play, is Act.Media, is Act.Torch, is Act.Volume, is Act.Bright, is Act.Ringer, is Act.Quiet, is Act.Panel, is Act.Turn, is Act.Shoot, is Act.Silent, is Act.Nap, is Act.Do, is Act.Doll, is Act.AllDolls, is Act.Theme, is Act.Physics, is Act.Wear -> true
-        is Act.Watch, is Act.Quit, is Act.Site -> true; is Act.Search -> a.where != Where.WEB; is Act.Hand -> a.press != Press.READ; is Act.Tell -> a.fact == Fact.JOKE || a.fact == Fact.FACT; else -> false
+        is Act.Watch, is Act.Quit, is Act.Site, is Act.Part, is Act.Talk -> true; is Act.Search -> a.where != Where.WEB; is Act.Hand -> a.press != Press.READ; is Act.Tell -> a.fact == Fact.JOKE || a.fact == Fact.FACT; else -> false
     }
 
     /** "Text Mom and Dad that I'm late" is a message to each of them. */
@@ -253,6 +257,8 @@ class Brain(var book: Book = Book()) {
     }
 
     companion object {
+        /** A search inside [app], by its own front door where that is known. */
+        fun inside(app: App, said: String): Act.Search = Grammar.inside(app, said)
         /** Below this it is only a guess. */
         const val WEAK = 0.68f
         /** A border between two sentences, as speech recognisers and people who type leave it. */
