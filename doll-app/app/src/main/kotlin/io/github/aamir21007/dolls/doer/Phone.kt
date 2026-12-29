@@ -63,6 +63,14 @@ object Phone {
         return Book(apps(c), if (contacts(c)) people(c) else emptyList(), names, store.recipes)
     }
 
+    /** Apps that play songs, as far as they are on this phone. YouTube comes last: it has everything. */
+    fun players(c: Context) = among(c, listOf("com.spotify.music", "com.google.android.apps.youtube.music", "com.jio.media.jiobeats", "com.gaana", "com.amazon.mp3", "com.apple.android.music", "com.soundcloud.android", "deezer.android.app", "com.aspiro.tidal", "com.hungama.myplay.activity", "com.sec.android.app.music", "com.miui.player", TUBE))
+    /** The same for films and series. */
+    fun cinemas(c: Context) = among(c, FILMS + TUBE)
+    val FILMS = listOf("in.startv.hotstar", "com.netflix.mediaclient", "com.amazon.avod.thirdpartyclient", "com.sonyliv", "com.graymatrix.did", "com.jio.media.ondemand", "com.disney.disneyplus", "com.mxtech.videoplayer.ad", "com.google.android.videos", "com.hulu.plus", "com.wbd.stream", "com.plexapp.android")
+    const val TUBE = "com.google.android.youtube"
+    private fun among(c: Context, packs: List<String>): List<App> { val all = launchers(c); return packs.mapNotNull { p -> all.firstOrNull { it.id.startsWith("$p/") } } }
+
     fun apps(c: Context): List<App> { val all = launchers(c); return all + roles(c, all) }
 
     /** "Open the calendar" works in every language of the phone: these are found by what they are for, if none of them has the English name. */

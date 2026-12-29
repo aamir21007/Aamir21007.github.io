@@ -25,6 +25,7 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import dolls.brain.Dir
 import dolls.brain.Like
+import dolls.brain.Pick
 import dolls.brain.Press
 import io.github.aamir21007.dolls.R
 import io.github.aamir21007.dolls.core.Guard
@@ -72,7 +73,7 @@ class HandsService : AccessibilityService(), Hands {
         Press.NOTIFICATIONS -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); Press.QUICK -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); Press.POWER -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG); Press.SPLIT -> performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
         Press.SHOT -> Build.VERSION.SDK_INT >= 28 && performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT); Press.LOCK -> Build.VERSION.SDK_INT >= 28 && performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         Press.CLOSE -> if (Build.VERSION.SDK_INT >= 31 && performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)) true else performGlobalAction(GLOBAL_ACTION_BACK)
-        Press.ENTER -> { val f = field(); f != null && Build.VERSION.SDK_INT >= 30 && f.performAction(AccessibilityAction.ACTION_IME_ENTER.id) }
+        Press.ENTER -> { val f = field(); f != null && (Build.VERSION.SDK_INT >= 30 && f.performAction(AccessibilityAction.ACTION_IME_ENTER.id) || enterKey()) }
         else -> false
     }
 
@@ -132,13 +133,16 @@ class HandsService : AccessibilityService(), Hands {
         val seen = ArrayList<Rect>(); val out = ArrayList<Hands.Target>()
         for (i in items()) { val a = i.act ?: continue; val r = Rect(); a.getBoundsInScreen(r); if (r.width() < 12 || r.height() < 12 || seen.any { it == r }) continue; seen += Rect(r); out += Hands.Target(i.label, r, a); if (out.size >= 99) break }
         targets = out.sortedWith(compareBy({ it.at.top / 48 }, { it.at.left })); since = SystemClock.uptimeMillis()
-        layer().numbers = targets.map { it.at }; layer().kick(); main.postDelayed(tidy, 45_000); return targets.size
+        layer().numbers = targets.map { it.at }; layer().kick(); main.postDelayed(tidy, 80_000); return targets.size
     }
     override fun number(n: Int) = targets.getOrNull(n - 1)
 
     // ---- Typing, scrolling ---------------------------------------------------------------------------
 
     private fun field(): AccessibilityNodeInfo? = page?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+    override val cursor get() = field() != null
+    /** Older phones have no other way to press "search" on the keyboard than with a finger. It is in the lower right corner. */
+    private fun enterKey(): Boolean { val r = Rect(); (runCatching { windows }.getOrNull()?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return false).getBoundsInScreen(r); if (r.height() < 200) return false; val x = r.right - r.width() * 0.07f; val y = r.bottom - r.height() * 0.11f; return stroke(x, y, x, y, 60) }
     override fun type(text: String): Boolean {
         val f = field() ?: items().filter { it.node.isEditable }.let { it.singleOrNull() ?: it.firstOrNull { e -> e.node.isFocused } }?.node?.also { it.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } ?: return false
         if (f.isPassword) return false
@@ -165,8 +169,9 @@ class HandsService : AccessibilityService(), Hands {
         return Hands.Target("Send", i.at, i.act)
     }
 
-    override fun flip(on: Boolean): Boolean? {
-        val s = items().filter { it.node.isCheckable }.minByOrNull { it.at.top } ?: return null
+    override fun flip(on: Boolean, near: String?): Boolean? {
+        val all = items(); val rows = near?.let { n -> all.filter { n in it.label.lowercase() } }
+        val s = all.filter { i -> i.node.isCheckable && (rows == null || rows.any { r -> r.act != null && r.act == i.act || Math.abs(r.at.centerY() - i.at.centerY()) < i.at.height() }) }.minByOrNull { it.at.top } ?: return null
         if (s.node.isChecked == on) return false
         layer().ring(s.at.exactCenterX(), s.at.exactCenterY()); return (s.act ?: s.node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
@@ -187,7 +192,7 @@ class HandsService : AccessibilityService(), Hands {
             if (long > 7000 || out.size >= 130) { lines += "(there is more on this page)"; break }
             val field = parts.firstOrNull { it.node.isEditable }?.node; val hidden = n.isPassword || parts.any { it.node.isPassword }; if (hidden) secret = true
             val at = Rect(); n.getBoundsInScreen(at); if (at.height() > h * 0.9f && n.isClickable && parts.all { it.label.isEmpty() }) continue
-            val name = parts.sortedWith(compareBy({ it.at.top / 24 }, { it.at.left })).map { it.label.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { n.viewIdResourceName?.substringAfter('/')?.replace('_', ' ').orEmpty() }.take(160)
+            val name = if (parts.any { ADDRESS.containsMatchIn(it.node.viewIdResourceName?.substringAfter('/').orEmpty()) }) Pick.ADDRESS else parts.sortedWith(compareBy({ it.at.top / 24 }, { it.at.left })).map { it.label.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { n.viewIdResourceName?.substringAfter('/')?.replace('_', ' ').orEmpty() }.take(160)
             val press = parts.any { it.act != null } || field != null
             if (!press) { if (name.length > 1 && told.add(name)) { lines += "   " + Guard.mask(name); long += name.length }; continue }
             val state = buildString { val c = parts.firstOrNull { it.node.isCheckable }?.node ?: n.takeIf { it.isCheckable }; if (c != null) append(if (c.isChecked) ", on" else ", off"); if (n.isSelected || parts.any { it.node.isSelected }) append(", selected"); if (field?.isFocused == true) append(", cursor is here"); if (!n.isEnabled) append(", greyed out") }
@@ -196,9 +201,10 @@ class HandsService : AccessibilityService(), Hands {
             lines += "${out.size}. $kind “${if (hidden) "" else Guard.mask(name)}”$state"; long += name.length + 16
         }
         if (more(p, 0)) lines += "(the page goes on further down: scroll)"
-        targets = emptyList()
         return Hands.Page(pack, lines.joinToString("\n"), out, secret)
     }
+    /** The names browsers give to the line with the address. */
+    private val ADDRESS = Regex("^(?:url_?bar|location_bar(?:_edit_text)?|url_field|address_?bar.*|mozac_browser_toolbar.*|omnibar.*|url_edit.*|enter_url|url)$", RegexOption.IGNORE_CASE)
     private fun more(n: AccessibilityNodeInfo?, d: Int): Boolean { if (n == null || d > 40 || !n.isVisibleToUser) return false; if (n.isScrollable && AccessibilityAction.ACTION_SCROLL_DOWN in n.actionList) return true; for (i in 0 until n.childCount) if (more(n.getChild(i), d + 1)) return true; return false }
 
     override fun fill(into: Hands.Target?, text: String): Boolean {

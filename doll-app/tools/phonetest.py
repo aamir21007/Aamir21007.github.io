@@ -262,6 +262,25 @@ if not BRIEF:
     # Several things in one breath, and a word to stop halfway.
     sh("input", "keyevent", "3"); time.sleep(2); order("open the clock and then go home"); time.sleep(9); shot("two-steps"); check("launcher" in front(), "“… and then go home” does both")
     order("count down from 20 and then open settings"); time.sleep(4); order("stop"); time.sleep(4); shot("stopped"); check("settings" not in front(), "“stop” ends everything that was still to come")
+    sh("setprop", "log.tag.dolls", "DEBUG")
+    # Finding the way through an app nobody has explained: open it, find the search, write, take the first of what comes up.
+    def labels(n=40): return [t for t in (x.get("text") or x.get("content-desc") for x in nodes()) if t][:n]
+    sh("input", "keyevent", "3"); time.sleep(1.5); order("search settings for dark theme and open the first result, then go home"); time.sleep(7); shot("searched"); check(until(lambda: "launcher" in front(), 40), "searches inside an app, takes the first result and goes on"); shot("searched-done")
+    did = [l.split("dolls   :")[-1].strip() for l in log("step ")[-12:]]; say("steps:", *did, sep="\n   "); check(any("picked in" in l for l in did[-4:]), "something was picked from the results")
+    # Nothing fits: numbers come up, and it asks. What it does is read from its log: looking at the page from outside would take its hands away for a moment.
+    order("open the one about purple elephants"); check(until(lambda: log("step asks about Pick"), 45), "nothing fits, so it asks which number"); time.sleep(1.5); shot("which-number"); order("skip it"); time.sleep(3)
+    # The dark theme of the phone itself, found on the page where it lives.
+    def dark(): return "yes" in sh("cmd", "uimode", "night").lower()
+    order("turn on dark mode"); time.sleep(4); shot("dark-page"); check(until(dark, 25), "the whole phone goes dark"); time.sleep(4); shot("dark"); order("switch to light mode"); check(until(lambda: not dark(), 30), "and light again"); time.sleep(3)
+    # A website, searched by hand in the browser. The first two lines keep Chrome from introducing itself.
+    sh("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"); sh("am", "set-debug-app", "--persistent", "com.android.chrome")
+    if "com.android.chrome" in sh("pm", "list", "packages"):
+        n = len(log("step did Search")); order("open wikipedia.org and search for red panda"); time.sleep(9); shot("website"); ok = until(lambda: len(log("step did Search")) > n, 60); time.sleep(6); shot("website-searched"); check(ok and any("red panda" in l.lower() for l in labels(80)) and "chrome" in front(), "searches a website"); say("on the page:", labels(24))
+    # What the real thing looks like, if it is on this phone. It changes all the time, so this is no test.
+    apps = sh("pm", "list", "packages"); say("players:", [p for p in ("com.google.android.youtube", "com.google.android.apps.youtube.music", "com.spotify.music") if p in apps])
+    if "com.google.android.youtube\n" in apps:
+        sh("input", "keyevent", "3"); time.sleep(1.5); order("play rain sounds on YouTube"); time.sleep(9); shot("youtube"); until(lambda: log("step did Start"), 30); shot("youtube-2"); say("on the page:", labels(30)); say("steps:", *[l.split("dolls   :")[-1].strip() for l in log("step ")[-6:]], sep="\n   "); order("stop"); time.sleep(2)
+    sh("input", "keyevent", "3"); time.sleep(1)
     # Dolls step out of the picture for a screenshot.
     order("take a screenshot"); time.sleep(4.5); f = sh("ls -t /sdcard/Pictures/Screenshots/* /sdcard/DCIM/Screenshots/* 2>/dev/null | head -1").strip()
     if check(f.startswith("/sdcard"), "a screenshot was taken"):

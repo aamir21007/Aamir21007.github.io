@@ -47,4 +47,5 @@ class Found(val whole: String, private val slots: Map<String, Phrase>) {
 /** Patterns that all lead to the same thing. The body may still decline by returning null. */
 class Rule(patterns: List<String>, val sure: Float, val free: Boolean, val body: Context.(Found) -> Act?) { val patterns = patterns.map(::Pattern) }
 
-class Context(val book: Book, val now: java.time.LocalDateTime) { /** How well names matched; multiplies into the score. */ var fit = 1f }
+/** [them]: who "him", "her" and "them" are at the moment, if anybody has been spoken of. */
+class Context(val book: Book, val now: java.time.LocalDateTime, val them: Person? = null) { /** How well names matched; multiplies into the score. */ var fit = 1f }

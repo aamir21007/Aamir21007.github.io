@@ -37,6 +37,57 @@ class BrainTest {
         assertTrue(wrong.isEmpty(), "${wrong.size} of ${cases.size} wrong:\n" + wrong.joinToString("\n"))
     }
 
+    @Test fun `picks from a list, skips what is in the way, and opens websites`() {
+        val tube = app("YouTube"); fun check(s: String, vararg want: Act) = assertEquals(want.toList(), acts(s), s)
+        check("open the second one", Act.Pick("", 2)); check("play the third video", Act.Pick("", 3)); check("tap the first result", Act.Pick("", 1)); check("the second one", Act.Pick("", 2)); check("get the first one", Act.Pick("", 1)); check("open the one about cooking", Act.Pick("cooking")); check("open the last link", Act.Pick("", -1))
+        check("play the last song", Act.Media(Key.PREVIOUS)); check("play the song called Paper Boats", Act.Play("Paper Boats")); check("play the video by Nova Lane", Act.Watch("Nova Lane")); check("tap 5", Act.TapNumber(5)); check("tap the menu", Act.Tap("menu"))
+        check("skip the ad", Act.Skip); check("skip ads", Act.Skip); check("close this popup", Act.Skip); check("skip this song", Act.Media(Key.NEXT))
+        check("open YouTube and play summer rain", Act.Watch("summer rain", tube)); check("search YouTube for cats and play it", Act.Search("cats", Where.YOUTUBE), Act.Pick("cats", 1), Act.Start); check("open YouTube, search for lofi beats and play the first one", Act.Search("lofi beats", Where.YOUTUBE), Act.Pick("", 1))
+        check("open wikipedia.org", Act.Site("wikipedia.org")); check("go to example dot com", Act.Site("example.com")); check("open wikipedia.org and search for cats", Act.Site("wikipedia.org"), Act.Search("cats", Where.APP)); check("search for shoes here", Act.Search("shoes", Where.APP))
+    }
+
+    @Test fun `him and her are whoever was named last`() {
+        fun who(a: Act?) = (a as? Act.Send)?.who?.name ?: (a as? Act.Call)?.who?.name
+        for ((s, want) in listOf("call Mom then text her that I'm late" to listOf("Mom", "Mom"), "text Mom happy birthday and call her after that" to listOf("Mom", "Mom"), "message Dad I'm on my way, then call him" to listOf("Papa", "Papa"), "Mom ko call karo phir unko message bhejo ki main pahunch gaya" to listOf("Mom", "Mom"), "call Dad and then call Mom and then text her good night" to listOf("Papa", "Mom", "Mom"))) {
+            val b = brain(); b.understand(listOf("call Dad"), now); assertEquals(want, b.understand(listOf(s), now)!!.steps.map(::who), s)
+        }
+        // Somebody else is spoken of: that "her" is part of the message.
+        assertEquals("Mom is sick and call her", (acts("text Dad that Mom is sick and call her")!!.single() as Act.Send).body)
+        val b = brain(); b.understand(listOf("text Mom I'm late"), now); assertEquals("Mom", who(b.understand(listOf("call her"), now.plusMinutes(3))!!.steps.single())); assertIs<Act.Cannot>(b.understand(listOf("call her"), now.plusMinutes(40))!!.steps.single()); assertIs<Act.Cannot>(brain().understand(listOf("call him"), now)!!.steps.single())
+        // Written where the person said, and nothing is done now that belongs to later.
+        assertEquals(Via.WHATSAPP, (acts("open WhatsApp and tell Mom I'm late")!!.single() as Act.Send).via)
+        val two = acts("call Mom and if she doesn't pick up text her")!!; assertEquals("Mom", who(two[0])); assertIs<Act.Cannot>(two[1])
+        assertEquals(listOf<Act>(Act.Panel(Sheet.DARK, true)), acts("open settings and turn on dark theme")); assertEquals(listOf<Act>(Act.Watch("Ramayan movie")), acts("find the movie Ramayan and play it")); assertEquals(listOf<Act>(Act.Play("Kesariya")), acts("find the song Kesariya and play it"))
+    }
+
+    @Test fun `buttons, switches and lists in a row`() {
+        fun check(s: String, vararg want: Act) = assertEquals(want.toList(), acts(s), s)
+        check("type hello and press enter", Act.Type("hello"), Act.Hand(Press.ENTER)); check("type bread and butter", Act.Type("bread and butter")); check("play something on YouTube", Act.Play("", app("YouTube"))); check("play something", Act.Media(Key.PLAY)); check("play the next episode", Act.Media(Key.NEXT))
+        check("turn on dark mode", Act.Panel(Sheet.DARK, true)); check("make my phone dark", Act.Panel(Sheet.DARK, true)); check("switch to light mode", Act.Panel(Sheet.DARK, false)); check("night mode", Act.Theme(true))
+        check("make it full screen", Act.Tap("full screen")); check("turn on subtitles", Act.Tap("captions")); check("mute the video", Act.Volume(Level.MUTE)); check("close the notifications", Act.Hand(Press.BACK)); check("sort by price", Act.Tap("sort"), Act.Wait(1), Act.Tap("price"))
+        check("search YouTube for headphones, open the first one and add it to the cart", Act.Search("headphones", Where.YOUTUBE), Act.Pick("", 1), Act.Tap("add to cart"))
+        check("what is the capital of France and who is the president", Act.Look("what is the capital of France"), Act.Look("who is the president"))
+    }
+
+    @Test fun `an app that is not here`() {
+        assertEquals("Door", (act("Pom, open the door") as Act.Cannot).ask?.body)
+        fun check(s: String, vararg want: Act) = assertEquals(want.toList(), acts(s), s)
+        check("open wikipedia", Act.Site("wikipedia.org")); check("go to the flipkart website", Act.Site("flipkart.com")); check("open YouTube", Act.Open(app("YouTube"))); check("open the YouTube website", Act.Site("youtube.com")); check("open imdb", Act.Site("imdb.com"))
+        check("search flipkart for running shoes", Act.Search("site:flipkart.com running shoes", Where.WEB)); check("open wikipedia and search for red pandas", Act.Search("red pandas", Where.WIKI)); check("open ndtv and search for cricket", Act.Search("site:ndtv.com cricket", Where.WEB))
+        fun reply(s: String): Act? { val b = brain(); val ask = (b.understand(listOf("open Flurble"), now)!!.steps.single() as Act.Cannot).ask!!; b.open = ask; return b.understand(listOf(s), now)?.steps?.single() }
+        assertEquals(Act.Search("Flurble", Where.STORE), reply("the Play Store")); assertEquals(Act.Search("Flurble", Where.STORE), reply("yes")); assertEquals(Act.Search("Flurble", Where.WEB), reply("on the web please")); assertEquals(Act.Open(app("YouTube")), reply("YouTube")); assertEquals(Act.Open(app("YouTube")), reply("I meant open YouTube")); assertEquals(Act.Torch(true), reply("turn on the torch"))
+        val two = acts("open Flurble and then turn on the torch"); assertIs<Act.Cannot>(two!![0]); assertEquals(Act.Torch(true), two[1])
+    }
+
+    @Test fun `one thing after the other, however it is put`() {
+        val mom = book.people.first { it.name.startsWith("Mom") }
+        assertEquals(listOf(Act.Torch(true), Act.Play("Paper Boats"), Act.Alarm(7, 0, emptySet(), "")), acts("First turn on the torch, and while you're at it play this song Paper Boats, then proceed with setting an alarm for 7 am"))
+        val all = acts("turn the brightness to 50 then play some jazz and remind me in 10 minutes to call Mom")!!; assertEquals(3, all.size); assertEquals(Act.Play("jazz"), all[1]); assertIs<Act.Remind>(all[2])
+        assertEquals(listOf(Act.Huh("do the torch thing"), Act.Open(app("YouTube"))), acts("first do the torch thing, then proceed with opening YouTube"))
+        assertEquals(listOf(Act.Play("summer rain"), Act.Send(mom, "I'm late", Via.SMS)), acts("play summer rain and then text mom I'm late"))
+        assertEquals(1, acts("in ten minutes turn off the torch and call Mom")!!.size)
+    }
+
     @Test fun `apps open however they are asked for`() = check(
         "Open YouTube" to Act.Open(app("YouTube")), "open you tube" to Act.Open(app("YouTube")), "hey pom can you please open whatsapp for me" to Act.Open(app("WhatsApp")), "launch insta" to Act.Open(app("Instagram")), "start the camera app" to Act.Open(app("Camera")),
         "open maps" to Act.Open(app("Google Maps")), "go to Netflix" to Act.Open(app("Netflix")), "open youtube music" to Act.Open(app("YouTube Music")), "spotify" to Act.Open(app("Spotify")), "open tick tock" to Act.Open(app("TikTok")), "open the calculator" to Act.Open(app("Calculator")),
@@ -97,13 +148,13 @@ class BrainTest {
     @Test fun `finding things`() = check(
         "search for red shoes" to Act.Search("red shoes", Where.WEB), "google how to tie a tie" to Act.Search("how to tie a tie", Where.WEB), "search for cat videos on youtube" to Act.Search("cat videos", Where.YOUTUBE), "open youtube and search for lofi beats" to Act.Search("lofi beats", Where.YOUTUBE), "search Amazon for a phone case" to Act.Search("a phone case", Where.APP, app("Amazon Shopping")), "navigate to the airport" to Act.Go("the airport"), "directions to 12 King Street" to Act.Go("12 King Street"),
         "find a pharmacy near me" to Act.Go("pharmacy", true), "where is the nearest petrol station" to Act.Go("petrol station", true), "show me pictures of pandas" to Act.Search("pandas", Where.IMAGES), "how tall is Mount Everest" to Act.Look("how tall is Mount Everest"), "who invented the telephone" to Act.Look("who invented the telephone"), "download duolingo" to Act.Search("duolingo", Where.STORE),
-        "play some jazz" to Act.Play("jazz"), "play summer rain on spotify" to Act.Play("summer rain", app("Spotify")), "play drone footage on YouTube" to Act.Search("drone footage", Where.YOUTUBE), "what's the weather" to Act.Look("weather"),
+        "play some jazz" to Act.Play("jazz"), "play summer rain on spotify" to Act.Play("summer rain", app("Spotify")), "play drone footage on YouTube" to Act.Watch("drone footage", app("YouTube")), "what's the weather" to Act.Look("weather"),
     )
 
     @Test fun `the dolls`() = check(
         "dance" to Act.Do(Trick.DANCE), "do a backflip" to Act.Do(Trick.FLIP), "sing me a song" to Act.Do(Trick.SING), "take a nap" to Act.Nap(true), "wake up" to Act.Nap(false), "silent mode" to Act.Silent(true), "turn off silent mode" to Act.Silent(false), "be quiet" to Act.Silent(true), "you can talk again" to Act.Silent(false), "night mode" to Act.Theme(true), "switch to day mode" to Act.Theme(false), "bring out Miso" to Act.Doll("miso", true), "get quip" to Act.Doll("quip", true), "send Boba home" to Act.Doll("boba", false), "coral go away" to Act.Doll("coral", false),
         "hide the dolls" to Act.AllDolls(false), "come here" to Act.Walk(0.5f), "go to the left" to Act.Walk(0f), "hide" to Act.Hide(), "tell me a joke" to Act.Tell(Fact.JOKE), "fun fact" to Act.Tell(Fact.FACT), "hello" to Act.Tell(Fact.HELLO), "Hey Pom" to Act.Tell(Fact.HELLO), "thank you" to Act.Tell(Fact.THANKS), "good boy" to Act.Tell(Fact.PRAISE), "i love you" to Act.Tell(Fact.LOVE), "who are you" to Act.Tell(Fact.WHO), "what can you do" to Act.Help, "again" to Act.Again, "stop" to Act.Cancel,
-        "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true), "Pom, open the door" to Act.Cannot("I can’t find an app called “Door”."),
+        "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true),
     )
 
     @Test fun `help, diaries and voice notes`() {

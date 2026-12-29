@@ -146,6 +146,7 @@ class Real(private val a: MainActivity) : Outside {
     override val sharesMic get() = Build.VERSION.SDK_INT >= 29
     override fun sample() { DollService.show?.let { it.sample(); return }; val d = store.doll(store.lead); val t = talker ?: Talker(a, store).also { talker = it }; scope.launch { t.say("Hi, I'm ${d.name}.| Is this how you *imagined* me?", d.id) } }
     override fun fetchEars() { Ear.fetch(a); ears = Ears.COMING; main.postDelayed({ Ear.support(a) { ears = it } }, 20_000) }
+    override fun players(films: Boolean) = if (films) Phone.cinemas(a) else Phone.players(a)
     override val guess get() = ZoneId.systemDefault().id.let { if ('/' !in it || it.startsWith("Etc")) "" else it.substringAfterLast('/').replace('_', ' ') }
     override fun forgetTrouble() { DollApp.trouble.edit().clear().apply(); trouble = null }
     override fun open(link: String) { Phone.open(a, Intent(Intent.ACTION_VIEW, Uri.parse(link))) }

@@ -26,12 +26,14 @@ interface Hands {
     val numbered: Boolean
     fun number(n: Int): Target?
     fun type(text: String): Boolean
+    /** The cursor is in a line that can be written in. */
+    val cursor: Boolean
     fun scroll(dir: Dir): Boolean
     fun swipe(dir: Dir)
     /** The send button of the messaging app in front. */
     fun sendButton(): Target?
-    /** Flips the main switch on a settings page. Null when there is none; false when it was already so. */
-    fun flip(on: Boolean): Boolean?
+    /** Flips the main switch on a settings page, or the one in the row that says [near]. Null when there is none; false when it was already so. */
+    fun flip(on: Boolean, near: String? = null): Boolean?
     /** Reads out what is on the screen, shortened. */
     fun read(): String
     /** Draws a spark from the doll to the thing it is about to press. */

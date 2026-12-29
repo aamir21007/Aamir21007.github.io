@@ -1,6 +1,7 @@
 package io.github.aamir21007.dolls.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import dolls.brain.App
 import dolls.mind.Critter
 import dolls.mind.Sound
 
@@ -61,6 +62,8 @@ interface Outside {
     fun sample()
     /** Has the phone fetch its English language pack. */
     fun fetchEars()
+    /** Apps on this phone that play songs or, with [films], films. */
+    fun players(films: Boolean): List<App>
     /** The town a clock like this one belongs to. */
     val guess: String
     fun cancel(later: Int)

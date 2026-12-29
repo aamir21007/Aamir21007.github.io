@@ -1,6 +1,7 @@
 name: Doll app download
 
-# Checks the finished files that people install: signature, and a first start on the newest and the oldest Android.
+# Checks the finished files that people install: signature, and a first start. They are made for the processors in phones;
+# from Android 11 on emulators can run those as well.
 on:
   push:
     branches: ["claude/**", main]
@@ -19,7 +20,7 @@ jobs:
       matrix:
         include:
           - { api: 35, arch: x86_64, file: Dolls }
-          - { api: 26, arch: x86, file: Dolls-lite }
+          - { api: 30, arch: x86_64, file: Dolls-lite }
     steps:
       - uses: actions/checkout@v5
       - name: Signature

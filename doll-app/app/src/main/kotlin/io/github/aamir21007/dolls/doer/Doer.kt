@@ -7,8 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -22,6 +26,7 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
+import android.util.Log
 import android.view.KeyEvent
 import dolls.brain.*
 import dolls.motion.Clip
@@ -31,7 +36,9 @@ import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.stage.Blink
 import io.github.aamir21007.dolls.sys
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -45,7 +52,11 @@ import java.util.Locale
  * instead. [shown]: it has already put something in the bubble itself. [stop]: whatever comes after it is off.
  */
 class Outcome(val ok: Boolean, val say: String? = null, val clip: Clip? = null, val quiet: Boolean = true, val stop: Boolean = false, val shown: Boolean = false, val chips: List<Chip> = emptyList(), val paper: Speech.Paper? = null,
-    /** What to ask when an answer could get it going again, and the likeliest answers. */ val stuck: String? = null, val options: List<String> = emptyList())
+    /** What to ask when an answer could get it going again, and the likeliest answers. */ val stuck: String? = null, val options: List<String> = emptyList(),
+    /** What comes next, now that this is done or that question has been answered. */ val then: List<Act> = emptyList(),
+    /** Something to keep an eye on while life goes on. */ val tend: (suspend () -> Unit)? = null) {
+    fun with(more: List<Act>) = Outcome(ok, say, clip, quiet, stop, shown, chips, paper, stuck, options, then + more, tend)
+}
 
 /** Carries out everything that happens outside the doll itself. */
 class Doer(private val c: Context, private val store: Store) {
@@ -58,7 +69,6 @@ class Doer(private val c: Context, private val store: Store) {
     private fun no(say: String) = Outcome(false, say, quiet = false)
     private fun go(vararg tries: Intent): Boolean = Phone.open(c, *tries)
     private val FILM = Regex("\\b(?:movies?|films?|series|season|episode|web ?series|show|serial|cinema)\\b", RegexOption.IGNORE_CASE)
-    private val CINEMAS = listOf("in.startv.hotstar", "com.netflix.mediaclient", "com.amazon.avod.thirdpartyclient", "com.sonyliv", "com.graymatrix.did", "com.jio.media.ondemand", "com.disney.disneyplus", "com.mxtech.videoplayer.ad", "com.google.android.videos", "com.hulu.plus", "com.wbd.stream", "com.plexapp.android")
     /** Numbers for calls for help. */
     private val HELP = setOf("112", "911", "999", "15", "1122", "115", "100", "101", "102", "108", "110", "118", "119", "000", "111")
     private fun view(u: String, app: String? = null) = Intent(Intent.ACTION_VIEW, Uri.parse(u)).apply { if (app != null) setPackage(app) }
@@ -67,19 +77,24 @@ class Doer(private val c: Context, private val store: Store) {
 
     /** A short description of what is about to happen, for the "busy" bubble. */
     fun title(a: Act): String = when (a) {
-        is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> "Looking for “${a.what}”"; is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Watch -> "Finding “${a.what}”"; is Act.Media -> "On it"
-        is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
+        is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> if (a.what.startsWith("site:")) "Looking for “${a.what.substringAfter(' ')}” on ${a.what.substring(5).substringBefore(' ')}" else "Looking for “${a.what}”" + (a.app?.let { " in ${it.label}" } ?: ""); is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Watch -> "Finding “${a.what}”"; is Act.Media -> "On it"
+        is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Pick -> if (a.what.isBlank()) "Picking that one" else "Picking the right one"; is Act.Start -> "Pressing play"; is Act.Skip -> "Getting that out of the way"; is Act.Site -> "Opening ${a.address}"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
         is Act.Wait -> "Waiting ${Times.show(a.seconds)}"
         else -> "On it"
     }
 
-    suspend fun act(a: Act, spark: (Hands.Target) -> Unit): Outcome = when (a) {
+    suspend fun act(a: Act, spark: (Hands.Target) -> Unit): Outcome = carry(a, spark).also { note("${if (it.ok) "did" else if (it.stuck != null) "asks about" else "gave up on"} ${a.javaClass.simpleName}") }
+    private suspend fun carry(a: Act, spark: (Hands.Target) -> Unit): Outcome = when (a) {
         is Act.Open -> open(a.app)
-        is Act.Search -> search(a)
+        is Act.Search -> search(a, spark)
+        is Act.Site -> site(a)
+        is Act.Pick -> pick(a, spark)
+        is Act.Start -> start(spark)
+        is Act.Skip -> skip(spark)
         is Act.Go -> if (go(*(if (a.near) arrayOf(view("geo:0,0?q=${enc(a.place)}")) else if (a.place.isBlank()) arrayOf(view("geo:0,0")) else arrayOf(view("google.navigation:q=${enc(a.place)}"), view("geo:0,0?q=${enc(a.place)}"))), view("https://www.google.com/maps/search/?api=1&query=${enc(a.place)}"))) done else no("I couldn't find a map app.")
-        is Act.Play -> play(a)
-        is Act.Watch -> watch(a)
-        is Act.Media -> { key(when (a.key) { Key.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY; Key.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE; Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT; Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; Key.STOP -> KeyEvent.KEYCODE_MEDIA_STOP }); done }
+        is Act.Play -> play(a, spark)
+        is Act.Watch -> watch(a, spark)
+        is Act.Media -> { key(when (a.key) { Key.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY; Key.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE; Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT; Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; Key.STOP -> KeyEvent.KEYCODE_MEDIA_STOP }); if (a.key == Key.PLAY && !waitFor(2600) { playing }) play(Act.Play(""), spark) else done }
         is Act.Call -> call(a, spark)
         is Act.Send -> send(a, spark)
         is Act.Mail -> if (go(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${a.who?.email.orEmpty()}")).putExtra(Intent.EXTRA_SUBJECT, a.subject).putExtra(Intent.EXTRA_TEXT, a.body))) done else no("I couldn't find an email app.")
@@ -154,7 +169,7 @@ class Doer(private val c: Context, private val store: Store) {
         return if (go(*tries.toTypedArray())) done else no("${a.label} won't open.")
     }
 
-    private suspend fun search(a: Act.Search): Outcome {
+    private suspend fun search(a: Act.Search, spark: (Hands.Target) -> Unit): Outcome {
         val q = enc(a.what); val ok = when (a.where) {
             Where.WEB -> go(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, a.what), view("https://www.google.com/search?q=$q"))
             Where.IMAGES -> go(view("https://www.google.com/search?tbm=isch&q=$q"))
@@ -163,45 +178,131 @@ class Doer(private val c: Context, private val store: Store) {
             Where.STORE -> go(view("market://search?q=$q"), view("https://play.google.com/store/search?q=$q"))
             Where.SPOTIFY -> go(view("spotify:search:$q"), view("https://open.spotify.com/search/$q"))
             Where.WIKI -> go(view("https://en.wikipedia.org/w/index.php?search=$q"))
-            Where.APP -> return inside(a)
+            Where.APP -> return inside(a, spark)
         }
+        if (ok) sought(a.what.substringAfter(' ').takeIf { a.what.startsWith("site:") } ?: a.what)
         return if (ok) done else no("I couldn't find anything to search with.")
     }
 
-    /** Searches inside an app: by the front door if it has one, by hand if not. */
-    private suspend fun inside(a: Act.Search): Outcome {
-        val app = a.app ?: return search(a.copy(where = Where.WEB)); val pack = app.id.substringBefore('/')
-        val i = Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(SearchManager.QUERY, a.what)
-        if (pm.queryIntentActivities(i, 0).isNotEmpty() && go(i)) return done
-        val opened = open(app); val h = hands ?: return if (opened.ok) ok("Here's ${app.label}.| The searching is up to you!", quiet = false) else opened
-        if (!opened.ok) return opened
-        if (!waitFor(6000) { h.front == pack }) return done
-        delay(900)
-        val t = h.find("search") ?: return ok("I couldn't spot a search box here.", quiet = false)
-        h.tap(t); delay(800); if (!h.type(a.what)) { h.find("search")?.let { h.tap(it) }; delay(600); if (!h.type(a.what)) return no("The search box is shy.") }
-        delay(250); h.press(Press.ENTER); return done
+    // ---- Finding the way through an app that nobody has explained --------------------------------------
+
+    /** Reading a page takes a moment. The doll goes on moving meanwhile. */
+    private suspend fun see(h: Hands) = withContext(Dispatchers.Default) { h.look() }
+    private fun Hands.Page.things(): List<Pick.Thing> { val m = c.resources.displayMetrics; val w = m.widthPixels.toFloat(); val h = m.heightPixels.toFloat(); return items.map { Pick.Thing(it.label, it.at.left / w, it.at.top / h, it.at.width() / w, it.at.height() / h, it.field) } }
+    /** Something about [what] is there, and not only in the line it was typed into. */
+    private fun Hands.Page.shows(what: String) = what.lowercase().split(' ').filter { it.length > 2 }.ifEmpty { listOf(what.lowercase()) }.let { w -> items.any { !it.field && it.label.lowercase().let { l -> w.any { x -> x in l } } } }
+    /** Looks for something until it is there and has come to rest: lists jump about while they load. */
+    private suspend fun spot(h: Hands, ms: Long, what: (List<Pick.Thing>) -> Int?): Hands.Target? {
+        var last: Hands.Target? = null; val end = System.currentTimeMillis() + ms
+        while (true) {
+            val p = see(h); val now = what(p.things())?.let { p.items[it] }; val was = last
+            if (now != null && was != null && now.label == was.label && Math.abs(now.at.top - was.at.top) < 8) return now
+            last = now; if (System.currentTimeMillis() > end) return now; delay(260)
+        }
+    }
+    private suspend fun press(h: Hands, t: Hands.Target, spark: (Hands.Target) -> Unit): Boolean { spark(t); delay(400); return h.tap(t).also { note("pressed “${t.label.take(80)}”: $it") } }
+    /** What is on somebody's screen has no place in a log. Only the test robot asks for it. */
+    private fun note(what: String) { if (Log.isLoggable("dolls", Log.DEBUG)) Log.d("dolls", "step $what") }
+    /** Some app is playing a song or a film. The dolls' own noises do not count. */
+    private val playing get() = audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }
+
+    /** What was looked for last. Nothing is picked before the page shows it: until then the old one is still there. */
+    private var sought = ""; private var since = 0L
+    private fun sought(what: String) { sought = what; since = System.currentTimeMillis() }
+    /** The website that was opened last. */
+    private var place = ""
+
+    private suspend fun site(a: Act.Site): Outcome {
+        val i = view("https://${a.address}"); val web = pm.resolveActivity(i, 0)?.activityInfo?.packageName; if (!go(i)) return no("I couldn't open a browser.")
+        place = a.address.substringBefore('/'); val h = hands; if (h != null) { waitFor(6000) { h.front == web }; delay(1400) }; return done
     }
 
-    private fun play(a: Act.Play): Outcome {
-        if (a.what.isBlank()) { if (a.app != null) open(a.app!!); key(KeyEvent.KEYCODE_MEDIA_PLAY); return Outcome(true, clip = Clip.DANCE_BOUNCE) }
-        val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, a.what)
-        val pack = a.app?.id?.substringBefore('/')
-        val ok = if (pack != null) go(Intent(i).setPackage(pack), Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(SearchManager.QUERY, a.what).putExtra("query", a.what))
-            else (pm.resolveActivity(i, 0) != null && go(i)) || go(view("https://www.youtube.com/results?search_query=${enc(a.what)}"))
-        return if (ok) Outcome(true, clip = Clip.DANCE_BOUNCE) else if (a.app != null) open(a.app!!) else no("I couldn't find a music app.")
+    /** Searches inside an app: by the front door if it has one, by hand if not. Without an app, on the page that is open. */
+    private suspend fun inside(a: Act.Search, spark: (Hands.Target) -> Unit): Outcome {
+        val app = a.app
+        if (app != null) {
+            val pack = app.id.substringBefore('/'); val i = Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(SearchManager.QUERY, a.what).putExtra("query", a.what)
+            if (pm.queryIntentActivities(i, 0).isNotEmpty() && go(i)) { sought(a.what); return done }
+            val opened = open(app); if (!opened.ok) return opened; val h = hands ?: return ok("Here's ${app.label}.| The searching is up to you!", quiet = false)
+            waitFor(7000) { h.front == pack }; delay(700)
+        }
+        // The browser can search a single website just as well.
+        suspend fun web() = search(Act.Search((if (place.isEmpty()) "" else "site:$place ") + a.what, Where.WEB), spark)
+        val h = hands ?: return web(); var tries = 0
+        for (round in 0..7) {
+            val p = see(h); val all = p.things()
+            Pick.family(p.text, all).takeIf { it.isNotEmpty() }?.let { return Outcome(false, "Who's watching?", stuck = "*Who's watching?*", options = it, then = listOf(Act.Wait(2), a.copy(app = null))) }
+            val t = Pick.search(all)?.let { p.items[it] }
+            // The cursor is waiting already, or here is a line to write in.
+            if (t?.field == true || tries > 0 && h.cursor) { if (t?.field == true) press(h, t, spark); delay(250); if (h.fill(t?.takeIf { it.field }, a.what)) { note("wrote ${a.what}"); delay(450); enter(h, a.what, spark); sought(a.what); return done } }
+            if (t != null && !t.field && tries < 3) { tries++; press(h, t, spark); waitFor(2200) { h.cursor } }
+            else { Pick.away(all)?.let { press(h, p.items[it], spark) }; if (app == null && round >= 2 && Pick.web(all)) return web(); delay(700) }
+            delay(300)
+        }
+        h.numbers(true); return Outcome(false, "I can't find the *search* here.", stuck = "I can't find the *search* here.| Which *number* is it?", options = listOf("Skip it"), then = listOf(Act.Wait(1), Act.Type(a.what), Act.Hand(Press.ENTER)))
     }
+    /** Sends off what has been written: with the key on the keyboard, or with whatever the page has for it. */
+    private suspend fun enter(h: Hands, what: String, spark: (Hands.Target) -> Unit) {
+        if (h.press(Press.ENTER)) return; val p = see(h); val i = p.items.indexOfFirst { !it.field && it.label.lowercase() in SENDS }.takeIf { it >= 0 } ?: p.items.indexOfFirst { !it.field && it.label.equals(what, true) }
+        if (i >= 0) press(h, p.items[i], spark)
+    }
+
+    private suspend fun pick(a: Act.Pick, spark: (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return noHands; val named = a.what.isNotBlank(); val choose = { all: List<Pick.Thing> -> if (named) Pick.best(all, a.what) else Pick.nth(all, a.place) }
+        if (System.currentTimeMillis() - since > 60_000) sought = ""
+        if (sought.isNotEmpty() && System.currentTimeMillis() - since < 15_000) { val end = System.currentTimeMillis() + 4500; while (!see(h).shows(sought) && System.currentTimeMillis() < end) delay(250); delay(700) }
+        var t = spot(h, if (named && a.place != 0) 5000 else 8000, choose)
+        // Something may be in the way, or it is further down.
+        if (t == null) { val p = see(h); if (sought.isEmpty() || !p.shows(sought)) Pick.away(p.things())?.let { press(h, p.items[it], spark); delay(900); t = spot(h, 2500, choose) } }
+        if (t == null && named && a.place != 0) t = spot(h, 1500) { Pick.nth(it, a.place) }
+        if (t == null && named && h.scroll(Dir.DOWN)) { delay(700); t = spot(h, 2500, choose) }
+        val x = t; if (x == null) { h.numbers(true); return Outcome(false, "I can't tell which one that is.", stuck = (if (named) "I can't see “${a.what}” here." else "I can't tell which one that is.") + "| Which *number* is it?", options = listOf("Skip it")) }
+        press(h, x, spark)
+        // That was only a suggestion for the search if the line still stands there, with the same words in it.
+        if (named && x.label.equals(sought, true)) { delay(1500); val p = see(h); if (p.items.any { it.field && it.label.equals(sought, true) }) spot(h, 4000) { all -> Pick.best(all, a.what)?.takeIf { !all[it].label.equals(sought, true) } }?.let { press(h, it, spark) } }
+        sought = ""; val app = h.front; note("picked in $app"); return Outcome(true, tend = if (app == Phone.TUBE || app in Phone.FILMS) ({ ads(h, app) }) else null)
+    }
+    /** Presses play on the page of a film. Some start all by themselves. */
+    private suspend fun start(spark: (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return done; delay(1200); val end = System.currentTimeMillis() + 6000
+        while (!playing && System.currentTimeMillis() < end) { val p = see(h); val i = Pick.start(p.things()); if (i != null && !playing) { press(h, p.items[i], spark); break }; delay(300) }
+        return done
+    }
+    private suspend fun skip(spark: (Hands.Target) -> Unit): Outcome {
+        val h = hands ?: return noHands
+        // The button for it often takes a few seconds to appear.
+        val t = spot(h, 12_000) { Pick.skip(it) ?: Pick.away(it) } ?: return no("I can't see anything to *skip* here.")
+        return if (press(h, t, spark)) done else no("That won't budge.")
+    }
+    /** Advertisements in front of a film are skipped as soon as the app allows it. */
+    private suspend fun ads(h: Hands, app: String?) {
+        val end = System.currentTimeMillis() + 75_000; delay(3000)
+        while (System.currentTimeMillis() < end && h.front == app) { val p = see(h); Pick.skip(p.things())?.let { p.items[it] }?.takeIf { app == Phone.TUBE || AD.containsMatchIn(it.label) }?.let { h.tap(it); delay(1500) }; delay(1100) }
+    }
+    private val AD = Regex("\\bad(?:s|vertisement)?\\b", RegexOption.IGNORE_CASE); private val SENDS = setOf("search", "go", "submit", "done", "enter", "submit search", "search button")
+
+    private suspend fun play(a: Act.Play, spark: (Hands.Target) -> Unit): Outcome {
+        val app = a.app ?: Phone.players(c).let { l -> l.firstOrNull { it.id == store.player } ?: l.firstOrNull() }; val fits = Outcome(true, clip = Clip.DANCE_BOUNCE)
+        if (app == null) return if (go(view("https://www.youtube.com/results?search_query=${enc(a.what.ifBlank { MIX })}"))) done else no("I couldn't find a music app.")
+        val pack = app.id.substringBefore('/'); if (pack == Phone.TUBE) return watch(Act.Watch(a.what.ifBlank { MIX }, app), spark)
+        fun ask(what: String) = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pack).putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, what)
+        if (a.what.isBlank()) { if (!go(ask("")) && !open(app).ok) return no("${app.label} won't open."); if (!waitFor(5000) { playing }) key(KeyEvent.KEYCODE_MEDIA_PLAY); return fits }
+        if (playing) { key(KeyEvent.KEYCODE_MEDIA_PAUSE); waitFor(1500) { !playing } }
+        if (!go(ask(a.what))) return inside(Act.Search(a.what, Where.APP, app), spark).let { if (hands == null) it else it.with(listOf(Act.Pick(a.what, 1), Act.Start)) }
+        // Most of them start by themselves. The others show what they have found.
+        return if (waitFor(8000) { playing } || hands == null) fits else fits.with(listOf(Act.Pick(a.what, 1), Act.Start))
+    }
+    /** For "play some music", when there is only YouTube to play it. */
+    private val MIX = "music mix"
 
     private fun key(code: Int) { audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
 
-    /** Apps that show films, as far as they are on this phone; YouTube has everything else. */
-    fun cinemas(what: String): List<App> {
-        val all = Phone.apps(c); fun of(pack: String) = all.firstOrNull { it.id.startsWith("$pack/") }
-        val tube = of("com.google.android.youtube"); if (!FILM.containsMatchIn(what)) return listOfNotNull(tube)
-        return CINEMAS.mapNotNull(::of) + listOfNotNull(tube)
-    }
-    private suspend fun watch(a: Act.Watch): Outcome {
-        val app = a.app ?: return search(Act.Search(a.what, Where.YOUTUBE)); val what = a.what.replace(Regex(" (?:movie|film|full movie)$", RegexOption.IGNORE_CASE), "")
-        return if (app.id.startsWith("com.google.android.youtube/")) search(Act.Search(a.what, Where.YOUTUBE)) else inside(Act.Search(what, Where.APP, app))
+    /** Where to look for [what]: films have apps of their own, YouTube has everything else. */
+    fun cinemas(what: String): List<App> = Phone.cinemas(c).let { l -> if (FILM.containsMatchIn(what)) l else l.filter { it.id.startsWith("${Phone.TUBE}/") } }
+    private suspend fun watch(a: Act.Watch, spark: (Hands.Target) -> Unit): Outcome {
+        val app = a.app; val what = a.what.replace(Regex(" (?:full )?(?:movie|film)$", RegexOption.IGNORE_CASE), "")
+        val r = if (app == null || app.id.startsWith("${Phone.TUBE}/")) search(Act.Search(a.what, Where.YOUTUBE), spark) else inside(Act.Search(what, Where.APP, app), spark)
+        return if (hands != null) r.with(listOf(Act.Pick(what, 1), Act.Start)) else if (r.ok && r.say == null) ok("Here's what I've *found.*| Tap the one you like!", quiet = false) else r
     }
 
     /** Whether there is a WhatsApp to send with. */
@@ -278,16 +379,32 @@ class Doer(private val c: Context, private val store: Store) {
             Sheet.NFC -> if (q) arrayOf(s(Settings.Panel.ACTION_NFC), s(Settings.ACTION_NFC_SETTINGS)) else arrayOf(s(Settings.ACTION_NFC_SETTINGS))
             Sheet.SOUND -> arrayOf(s(Settings.ACTION_SOUND_SETTINGS)); Sheet.BLUETOOTH -> arrayOf(s(Settings.ACTION_BLUETOOTH_SETTINGS)); Sheet.PLANE -> arrayOf(s(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
             Sheet.HOTSPOT -> arrayOf(Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"), s(Settings.ACTION_WIRELESS_SETTINGS))
-            Sheet.LOCATION -> arrayOf(s(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); Sheet.BATTERY -> arrayOf(s(Intent.ACTION_POWER_USAGE_SUMMARY), s(Settings.ACTION_BATTERY_SAVER_SETTINGS)); Sheet.DISPLAY -> arrayOf(s(Settings.ACTION_DISPLAY_SETTINGS)); Sheet.APPS -> arrayOf(s(Settings.ACTION_APPLICATION_SETTINGS))
+            Sheet.LOCATION -> arrayOf(s(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); Sheet.BATTERY -> arrayOf(s(Intent.ACTION_POWER_USAGE_SUMMARY), s(Settings.ACTION_BATTERY_SAVER_SETTINGS)); Sheet.DISPLAY, Sheet.DARK -> arrayOf(s(Settings.ACTION_DISPLAY_SETTINGS)); Sheet.APPS -> arrayOf(s(Settings.ACTION_APPLICATION_SETTINGS))
             Sheet.STORAGE -> arrayOf(s(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)); Sheet.LANGUAGE -> arrayOf(s(Settings.ACTION_LOCALE_SETTINGS)); Sheet.ACCESSIBILITY -> arrayOf(s(Settings.ACTION_ACCESSIBILITY_SETTINGS)); Sheet.PRIVACY -> arrayOf(s("android.settings.PRIVACY_SETTINGS"), s(Settings.ACTION_SECURITY_SETTINGS))
             Sheet.DATE -> arrayOf(s(Settings.ACTION_DATE_SETTINGS)); Sheet.UPDATE -> arrayOf(s("android.settings.SYSTEM_UPDATE_SETTINGS")); Sheet.WALLPAPER -> arrayOf(s(Intent.ACTION_SET_WALLPAPER)); Sheet.SETTINGS -> arrayOf()
         }
+        if (a.sheet == Sheet.DARK && a.on == night) return ok("It's already *${if (night) "dark" else "light"}!*")
         if (!go(*i, s(Settings.ACTION_SETTINGS))) return no("I couldn't open that page.")
         val on = a.on ?: return done; val h = hands ?: return ok("Here's the switch.| It's yours to flip!", quiet = false)
+        if (a.sheet == Sheet.DARK) return dark(h, on)
         delay(1100); val r = h.flip(on) ?: return ok("Here's the page.| The switch is yours!", quiet = false)
         delay(700); h.press(Press.BACK)
         return ok(if (r) "${a.sheet.label.replaceFirstChar { it.uppercase() }} is *${if (on) "on" else "off"}*." else "It was already ${if (on) "on" else "off"}!")
     }
+
+    private val night get() = Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    /** Every maker has another place for it: a switch in the row, a page of its own, or two pictures to choose from. */
+    private suspend fun dark(h: Hands, on: Boolean): Outcome {
+        delay(1100); val end = Outcome(true, if (on) "*Dark* it is." else "*Light* again!"); suspend fun there(ms: Long = 2200) = waitFor(ms) { night == on }
+        repeat(3) { round ->
+            if (h.flip(on, "dark") == true && there()) { delay(400); h.press(Press.BACK); return end }
+            val p = see(h); val name = if (on) DARK else LIGHT
+            p.items.firstOrNull { name.containsMatchIn(it.label) }?.let { h.tap(it); if (there(1300)) { delay(400); h.press(Press.BACK); return end }; delay(500); if (h.flip(on) == true && there()) { delay(400); h.press(Press.BACK); h.press(Press.BACK); return end }; if (see(h).text != p.text) h.press(Press.BACK) }
+            if (round < 2) { h.scroll(Dir.DOWN); delay(700) }
+        }
+        return ok("Here's the page.| The switch is yours!", quiet = false)
+    }
+    private val DARK = Regex("^(?:dark|night)(?: (?:mode|theme))?\\b", RegexOption.IGNORE_CASE); private val LIGHT = Regex("^(?:light|day)(?: (?:mode|theme))?(?:,|$)|^dark (?:mode|theme)\\b", RegexOption.IGNORE_CASE)
 
     private fun shoot(kind: String): Outcome {
         if (kind == "voice") return if (go(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION))) done else no("I couldn't find a *recorder* app.")
@@ -310,6 +427,7 @@ class Doer(private val c: Context, private val store: Store) {
 
     private suspend fun tap(a: Act.Tap, spark: (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands
+        CONTROLS[a.label]?.let { return control(h, a.label, it, spark) }
         // Not in sight? It may be just outside of the screen or further down the page. Come back if it is not there either.
         suspend fun look() = h.find(a.label) ?: h.reveal(a.label)?.let { r -> delay(650); h.find(a.label) ?: r }
         var t = look(); var pages = 0
@@ -318,6 +436,17 @@ class Doer(private val c: Context, private val store: Store) {
         spark(t); delay(420)
         return if (h.tap(t, a.long)) done else no("“${t.label}” won't budge.")
     }
+
+    /** The buttons on a film hide until somebody touches the picture. */
+    private suspend fun control(h: Hands, name: String, what: Regex, spark: (Hands.Target) -> Unit): Outcome {
+        for (round in 0..2) {
+            spot(h, if (round == 0) 300 else 1100) { all -> all.indices.firstOrNull { !all[it].field && what.containsMatchIn(all[it].label) } }?.let { return if (press(h, it, spark)) done else no("That won't budge.") }
+            val m = c.resources.displayMetrics; val screen = see(h).items.firstOrNull { it.label.contains("video player", true) || it.label.contains("player view", true) }
+            h.tap(screen ?: Hands.Target("", Rect(0, m.heightPixels / 12, m.widthPixels, if (m.widthPixels > m.heightPixels) m.heightPixels * 11 / 12 else m.heightPixels / 12 + m.widthPixels * 9 / 16), null)); delay(250)
+        }
+        return no("I can't see the button for *$name.*")
+    }
+    private val CONTROLS = mapOf("full screen" to Regex("\\b(?:full ?screen|maximi[sz]e)\\b", RegexOption.IGNORE_CASE), "captions" to Regex("\\b(?:captions?|subtitles?|cc)\\b", RegexOption.IGNORE_CASE))
 
     private fun tell(f: Fact): Outcome {
         val now = LocalDateTime.now()

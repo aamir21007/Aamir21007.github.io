@@ -629,7 +629,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** "Stop!": what is being done ends here, and what was waiting is forgotten. */
     private fun halt(only: Errand? = null) {
         refuse(); val e = errand; if (e == null || only != null && only !== e) { if (only != null) { queue.remove(only); waiting(); leave(only.c, only.thought) }; return }
-        queue.clear(); errand = null; asking?.cancel(); brain.open = null; job?.cancel(); job = null; Hands.now?.numbers(false)
+        queue.clear(); errand = null; asking?.cancel(); tending?.cancel(); brain.open = null; job?.cancel(); job = null; Hands.now?.numbers(false)
         if (taken(e.c)) return
         e.c.succeed(Clip.NOD); talker.hush(); aside = null; if (store.silent) hush(e.c) else speak(e.c, chatter.pick(Lines.cancel))
     }
@@ -667,7 +667,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         var plan = e.plan; if (plan == null || plan.steps.none { it is Act.Again }) before = e.said
         delay(240)
         // Nobody can be found in an address book that is closed: ask Android for it, then go on.
-        if (plan != null && plan.steps.any { (it as? Act.Cannot)?.ask != null } && !Phone.contacts(context)) { step(e, "Opening the address book"); if (Blink.allow(context, android.Manifest.permission.READ_CONTACTS)) { refreshBook(); plan = think(e.said) ?: plan } }
+        if (plan != null && plan.steps.any { (it as? Act.Cannot)?.ask?.gap == Gap.PERSON } && !Phone.contacts(context)) { step(e, "Opening the address book"); if (Blink.allow(context, android.Manifest.permission.READ_CONTACTS)) { refreshBook(); plan = think(e.said) ?: plan } }
         val question = (plan?.steps?.singleOrNull() as? Act.Look)?.what
         if (question != null && store.looksUp && !mind.online) {
             wishes += Wish(e.said, System.currentTimeMillis()); if (wishes.size > 3) wishes.removeAt(0); val w = wishes.last()
@@ -712,15 +712,22 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                 if (more != null) todo.addAll(0, more) else { e.ends = true; if (todo.isEmpty() && !any) { hush(e.c); e.c.succeed(Clip.NOD); return } }
                 continue
             }
-            val r = carry(e, a); any = true; val lastOne = todo.isEmpty(); val trick = a is Act.Do || a is Act.Walk
+            val r = carry(e, a); any = true; if (r.ok) todo.addAll(0, r.then); r.tend?.let { t -> tending?.cancel(); tending = scope.launch { runCatching { t() } } }; val lastOne = todo.isEmpty(); val trick = a is Act.Do || a is Act.Walk
             if (r.stop) return
-            if (!r.ok && r.stuck != null && asks++ < 5) { val more = unstick(e, a, r.stuck, r.options); if (more != null) { todo.addAll(0, more); continue }; if (lastOne) { hush(e.c); return }; continue }
-            if (!r.ok) { bad = r; if (!lastOne && todo.none { it is Act.Tap || it is Act.TapNumber || it is Act.Type || it is Act.Scroll || it is Act.Swipe || it is Act.Hand }) { present(e, r); delay(1900); continue }; present(e, r); return }
+            if (!r.ok && r.stuck != null && asks++ < 5) { val more = unstick(e, a, r.stuck, r.options); if (!more.isNullOrEmpty()) { todo.addAll(0, more + r.then); continue }; if (a !is Act.Tap && a !is Act.TapNumber) while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); if (todo.isEmpty()) { hush(e.c); return }; continue }
+            // What builds on it makes no sense any more. Everything else does.
+            if (!r.ok) { bad = r; while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); present(e, r); if (todo.isEmpty()) return; delay(1900); continue }
             if (lastOne) { val done = if (bad != null && r.say == null) Outcome(true, "The rest is *done!*") else if (e.learned && r.say == null && !r.shown) Outcome(true, chatter.pick(Lines.learned)) else if (chatting && r.say == null && r.paper == null && !r.shown && !trick) pal.done(a)?.let { Outcome(true, it, r.clip, quiet = false) } ?: r else r; if (!r.shown) present(e, done, trick); return }
             // Something worth reading in the middle stays for a moment.
             if (r.shown) delay(2200) else if (trick) delay(1300) else if (r.paper != null || r.say != null && !r.quiet) { present(e, r); delay(((Speech.reading(r.say ?: "") * 700).toLong()).coerceAtMost(5000)) } else delay(500)
         }
     }
+
+    /** Whether a step builds on the one before it: there is nothing to pick from when the search did not work. */
+    private fun leans(a: Act) = a is Act.Tap || a is Act.TapNumber || a is Act.Type || a is Act.Scroll || a is Act.Swipe || a is Act.Pick || a is Act.Start || a is Act.Skip || a is Act.Search && a.where == Where.APP && a.app == null || a is Act.Hand && (a.press == Press.ENTER || a.press == Press.BACK || a.press == Press.READ || a.press == Press.NUMBERS)
+
+    /** Keeps an eye on something in the background, such as an advertisement that can be skipped soon. */
+    private var tending: Job? = null
 
     /** Something is in the way in the middle of a job. The person sees what, says what to do, and it goes on from there. */
     private suspend fun unstick(e: Errand, a: Act, text: String, options: List<String>): List<Act>? {
@@ -743,16 +750,17 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         own(e.c, a)?.let { return it }
         // "Tell Mom …" goes the way that is set, "text Mom …" is always a text.
         if (a is Act.Send && a.via == Via.SMS && store.chats && !e.texted && doer.chats && e.said.none { TEXTED.containsMatchIn(it) }) return carry(e, a.copy(via = Via.WHATSAPP), strict)
-        // Where are films watched? Asked once, then it knows.
+        // Where does music play, and where are films watched? Asked once, then it knows.
+        if (a is Act.Play && a.app == null && a.what.isNotBlank()) { val all = Phone.players(context); val app = all.firstOrNull { it.id == store.player } ?: if (all.size < 2) all.firstOrNull() else question(e, "*Music!*| Where do I play it?", all.map { it.label }.take(4))?.let { x -> Like.best(plain(x[0]).lowercase(), all) { it.label }?.takeIf { it.second > 0.6f }?.first } ?: return Outcome(true, stop = true); if (app != null && all.size > 1) store.player = app.id; if (app != null) return carry(e, a.copy(app = app), strict) }
         if (a is Act.Watch && a.app == null) { val all = doer.cinemas(a.what); val app = all.firstOrNull { it.id == store.cinema } ?: if (all.size < 2) all.firstOrNull() else question(e, "Ooh, a *film!*| Where do I look?", all.map { it.label }.take(4))?.let { x -> Like.best(plain(x[0]).lowercase(), all) { it.label }?.takeIf { it.second > 0.6f }?.first } ?: return Outcome(true, stop = true); if (app != null && all.size > 1) store.cinema = app.id; if (app != null) return carry(e, a.copy(app = app), strict) }
-        if (a is Act.Play || a is Act.Watch || a is Act.Call || a is Act.Go || a is Act.Shoot || a is Act.Media && a.key != Key.PAUSE && a.key != Key.STOP) e.ends = true
+        if (a is Act.Play || a is Act.Watch || a is Act.Start || a is Act.Call || a is Act.Go || a is Act.Shoot || a is Act.Media && a.key != Key.PAUSE && a.key != Key.STOP) e.ends = true
         val title = doer.title(a); step(e, title)
         if (chatting && title != "On it") remark(e.c, pal.going(title, e.told++ == 0)); delay(200)
         return try { doer.act(a) { t -> if (strict && Guard.last(t.label)) throw Final(t.label); aim(e.c, t) } } catch (x: CancellationException) { throw x } catch (x: Final) { Outcome(false, "“${x.label}” is the last step, and that one is *yours.*", quiet = false) } catch (x: Exception) { android.util.Log.w("dolls", "$a", x); Outcome(false, chatter.pick(Lines.oops), quiet = false) }
     }
     /** Whether this happens on the screen, or is nobody else's business while the phone is locked. */
     private fun sight(a: Act) = when (a) {
-        is Act.Open, is Act.Search, is Act.Go, is Act.Watch, is Act.Mail, is Act.Alarm, is Act.Event, is Act.Calls, is Act.Agenda, is Act.Panel, is Act.Shoot, is Act.About, is Act.Tap, is Act.TapNumber, is Act.Type, is Act.Scroll, is Act.Swipe, is Act.Hand, is Act.Snooze, is Act.Page, is Act.Help -> true
+        is Act.Open, is Act.Search, is Act.Site, is Act.Pick, is Act.Start, is Act.Skip, is Act.Go, is Act.Watch, is Act.Mail, is Act.Alarm, is Act.Event, is Act.Calls, is Act.Agenda, is Act.Panel, is Act.Shoot, is Act.About, is Act.Tap, is Act.TapNumber, is Act.Type, is Act.Scroll, is Act.Swipe, is Act.Hand, is Act.Snooze, is Act.Page, is Act.Help -> true
         is Act.Play -> a.what.isNotBlank(); is Act.Call -> !phones.on || a.via == Via.WHATSAPP; is Act.Send -> !phones.on || a.via == Via.WHATSAPP; else -> false
     }
     /** Wakes the screen. If it needs a finger or a code, it says so and waits a while. */

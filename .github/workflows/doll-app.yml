@@ -50,13 +50,20 @@ jobs:
         run: python3 doll-app/tools/parts.py doll-app/app ~/.cache/dolls all
       - name: Build both editions
         run: gradle -p doll-app :app:assembleFullRelease :app:assembleLiteRelease --console=plain --stacktrace
+      # Taken apart and put together again, as it happens to the ones that are given away, so that the test below notices if that goes wrong.
+      - name: Take them apart and put them together
+        run: |
+          for f in full lite; do
+            p=doll-app/app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk
+            python3 doll-app/tools/pack.py thin $p $f.apk && python3 doll-app/tools/pack.py whole $f.apk doll-app/app $p
+          done
       - name: Sizes
         run: find doll-app/app/build/outputs/apk -name '*.apk' -exec ls -l {} +
       # A commit with [release] in its message prints both files, without ears and voice,
       # so that they can be put together and signed elsewhere (tools/pack.py, tools/sign.py).
       - name: Hand over for signing
         if: contains(github.event.head_commit.message, '[release]')
-        run: for f in full lite; do python3 doll-app/tools/pack.py thin doll-app/app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk $f.apk; echo "===APK $f"; base64 -w 8000 $f.apk; echo "===END"; done
+        run: for f in full lite; do echo "===APK $f"; base64 -w 8000 $f.apk; echo "===END"; done
       - uses: actions/upload-artifact@v6
         with:
           name: apks

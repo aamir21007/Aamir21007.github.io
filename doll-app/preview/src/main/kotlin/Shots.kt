@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.*
+import dolls.brain.App
 import dolls.brain.Examples
 import dolls.brain.Recipe
 import dolls.mind.*
@@ -25,7 +26,7 @@ class Pretend(private val store: Store) : Outside {
     override fun mumble(c: Critter, s: Sound, words: Int, question: Boolean, pitch: Float) {}; override fun mumble(id: String, s: Sound, words: Int, question: Boolean) {}; override fun muffled(): String? = null; override fun ledge(px: Int?) {}; override fun shade(dark: Boolean) {}
     override fun mouth(id: String) = 0f
     override fun wear(name: String, icon: String) {}; override fun pin(label: String, art: IntArray) {}; override suspend fun understands(text: String) = true; override fun clock(at: Long) = "Tomorrow at 9:00"; override fun copy(text: String) {}; override fun forgetTrouble() {}; override fun cancel(later: Int) {}; override fun open(link: String) {}
-    override val guess = "Karachi"; override var ears = Ears.MISSING; override fun fetchEars() {}; override fun sample() {}
+    override fun players(films: Boolean) = if (films) listOf(App("JioHotstar", "a/a"), App("Netflix", "b/b"), App("YouTube", "c/c")) else listOf(App("Spotify", "d/d"), App("YT Music", "e/e"), App("YouTube", "c/c")); override val guess = "Karachi"; override var ears = Ears.MISSING; override fun fetchEars() {}; override fun sample() {}
 }
 
 /** Runs every coroutine on this one thread, on a clock that only moves when a frame is drawn. */
@@ -119,6 +120,7 @@ fun main(args: Array<String>) {
     val taught = Recipe("Bedtime", listOf("Bedtime"), listOf("Set the brightness to 10 percent", "Do not disturb", "Go to sleep"))
     app("sheet-says", false, old(), 90) { w, _ -> w.to(2); w.sheet = { Says(Examples.subjects[0]) } }
     app("sheet-recipe", true, old(), 90) { w, _ -> w.to(2); w.sheet = { Recipes(taught) } }
+    app("sheet-songs", false, old(), 90) { w, _ -> w.to(3); w.sheet = { Where(false) } }
     app("sheet-hands", false, old(), 90) { w, _ -> w.to(3); w.sheet = { HandsTalk {} } }
     app("sheet-lines", true, old().also { it.ownLines = listOf("You’ve got *this*!", "Water. Now.") }, 90) { w, _ -> w.to(2); w.sheet = { Lines() } }
     app("own-day", false, old(), 90, tap = Offset(760f, 585f)) { w, _ -> w.to(3); w.star = "miso"; w.naming = true }

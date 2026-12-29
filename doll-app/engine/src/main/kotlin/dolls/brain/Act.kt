@@ -29,7 +29,7 @@ class Book(
 enum class Where { WEB, YOUTUBE, MAPS, STORE, IMAGES, SPOTIFY, WIKI, APP }
 enum class Via { SMS, WHATSAPP }
 enum class Dir { UP, DOWN, LEFT, RIGHT }
-enum class Sheet(val label: String) { WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DATA("mobile data"), PLANE("airplane mode"), HOTSPOT("hotspot"), LOCATION("location"), NFC("NFC"), BATTERY("battery"), DISPLAY("display"), SOUND("sound"), APPS("apps"), STORAGE("storage"), LANGUAGE("language"), ACCESSIBILITY("accessibility"), PRIVACY("privacy"), DATE("date and time"), UPDATE("system update"), WALLPAPER("wallpaper"), SETTINGS("settings") }
+enum class Sheet(val label: String) { WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DATA("mobile data"), PLANE("airplane mode"), HOTSPOT("hotspot"), LOCATION("location"), NFC("NFC"), BATTERY("battery"), DISPLAY("display"), SOUND("sound"), APPS("apps"), STORAGE("storage"), LANGUAGE("language"), ACCESSIBILITY("accessibility"), PRIVACY("privacy"), DATE("date and time"), UPDATE("system update"), WALLPAPER("wallpaper"), DARK("dark theme"), SETTINGS("settings") }
 enum class Key { PLAY, PAUSE, NEXT, PREVIOUS, STOP }
 enum class Press { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK, SHOT, LOCK, POWER, SPLIT, ENTER, CLOSE, NUMBERS, NUMBERS_OFF, READ }
 enum class Fact { TIME, DATE, BATTERY, STORAGE, JOKE, FACT, THOUGHT, HELLO, THANKS, WHO, HOW, LOVE, BYE, MORNING, NIGHT, PRAISE, SORRY }
@@ -45,7 +45,10 @@ sealed interface Act {
     data class Open(val app: App) : Act
     /** The list of calls: who rang, and who was missed. */
     data object Calls : Act
+    /** [Where.APP] without an app: right here, on the page that is open. */
     data class Search(val what: String, val where: Where, val app: App? = null) : Act
+    /** A website. */
+    data class Site(val address: String) : Act
     /** A question for the internet: the doll finds out and says the answer itself. */
     data class Look(val what: String) : Act
     data class Go(val place: String, val near: Boolean = false) : Act
@@ -88,6 +91,12 @@ sealed interface Act {
     data class Hand(val press: Press) : Act
     data class Tap(val label: String, val long: Boolean = false) : Act
     data class TapNumber(val n: Int) : Act
+    /** Takes the entry that fits [what] from the list on the screen, or the one at [place]: 1 is the first, -1 the last. With both, the place is for when nothing fits. */
+    data class Pick(val what: String, val place: Int = 0) : Act
+    /** Presses play on the page of a film, unless it runs already. */
+    data object Start : Act
+    /** Skips an advertisement, or closes whatever else is in the way. */
+    data object Skip : Act
     data class Type(val text: String) : Act
     data class Scroll(val dir: Dir, val toEnd: Boolean = false) : Act
     data class Swipe(val dir: Dir) : Act
@@ -140,7 +149,7 @@ sealed interface Act {
 }
 
 /** What a question is waiting for. */
-enum class Gap { PERSON, BODY, WHICH, SURE, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST }
+enum class Gap { PERSON, BODY, WHICH, SURE, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST, /** An app that is not here. */ SHOP }
 
 /** What a phrase came to mean. */
 class Plan(val steps: List<Act>, val score: Float, val heard: String)

@@ -17,10 +17,18 @@ class HindiTest {
     private fun at(h: Int, m: Int = 0, d: Int = 29) = LocalDateTime.of(2026, 12, d, h, m)
 
     @Test fun `apps, switches and the screen`() = check(mapOf(
+        "phone dark mode karo" to listOf(Act.Panel(Sheet.DARK, true)), "dark mode band karo" to listOf(Act.Panel(Sheet.DARK, false)), "night mode on karo" to listOf(Act.Theme(true)), "video ko full screen karo" to listOf(Act.Tap("full screen")), "kuch bhi chala do" to listOf(Act.Media(Key.PLAY)), "koi accha gaana chala do YouTube par" to listOf(Act.Play("", app("YouTube"))),
+        "Ramayan movie dhundho aur chala do" to listOf(Act.Watch("Ramayan movie")), "Kesariya gaana dhundo aur bajao" to listOf(Act.Play("Kesariya")),
         "YouTube kholo" to listOf(Act.Open(app("YouTube"))), "youtube khol do" to listOf(Act.Open(app("YouTube"))), "यूट्यूब खोलो" to listOf(Act.Open(app("YouTube"))), "व्हाट्सएप खोल दो" to listOf(Act.Open(app("WhatsApp"))), "open karo YouTube" to listOf(Act.Open(app("YouTube"))),
         "torch jala do" to listOf(Act.Torch(true)), "torch on karo" to listOf(Act.Torch(true)), "टॉर्च बंद कर दो" to listOf(Act.Torch(false)), "zara torch jala dena yaar" to listOf(Act.Torch(true)), "wifi on karo" to listOf(Act.Panel(Sheet.WIFI, true)), "bluetooth band kar dijiye" to listOf(Act.Panel(Sheet.BLUETOOTH, false)),
         "awaaz badhao" to listOf(Act.Volume(Level.UP)), "awaaz thodi kam karo" to listOf(Act.Volume(Level.DOWN)), "volume 50 percent karo" to listOf(Act.Volume(Level.SET, 50)), "brightness kam karo" to listOf(Act.Bright(Level.DOWN)), "phone silent karo" to listOf(Act.Ringer(0)),
         "neeche scroll karo" to listOf(Act.Scroll(Dir.DOWN)), "wapas jao" to listOf(Act.Hand(Press.BACK)), "home par jao" to listOf(Act.Hand(Press.HOME)), "screenshot lo" to listOf(Act.Hand(Press.SHOT)), "number 5 dabao" to listOf(Act.TapNumber(5)), "subscribe par click karo" to listOf(Act.Tap("subscribe")), "selfie lo" to listOf(Act.Shoot("selfie")),
+    ))
+
+    @Test fun `the second one, and away with the ad`() = check(mapOf(
+        "pehli video chalao" to listOf(Act.Pick("", 1)), "doosra wala kholo" to listOf(Act.Pick("", 2)), "teesra gaana bajao" to listOf(Act.Pick("", 3)), "पहली वीडियो चलाओ" to listOf(Act.Pick("", 1)), "दूसरा वाला खोलो" to listOf(Act.Pick("", 2)),
+        "ad skip karo" to listOf(Act.Skip), "ad hatao" to listOf(Act.Skip), "YouTube par Kesariya chalao aur uske baad 10 minute ka timer lagao" to listOf(Act.Watch("Kesariya", app("YouTube")), Act.Timer(600, "")),
+        "pehle torch jalao phir gaana chalao" to listOf(Act.Torch(true), Act.Media(Key.PLAY)),
     ))
 
     @Test fun `people`() = check(mapOf(

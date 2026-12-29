@@ -16,7 +16,7 @@ class HeardTest {
         // "And then …": somebody is thinking about the rest.
         assertFalse(h.over(5000)); h.partial("play despacito", 5200); h.segment(listOf("play despacito", "play the spacito"), 6000)
         assertEquals("open YouTube and then play despacito", h.text); assertEquals("open YouTube ¦ and then ¦ play despacito", h.guesses[0]); assertEquals(3, h.guesses.size)
-        assertFalse(h.over(6800)); assertTrue(h.over(9000)); assertEquals(listOf<Act>(Act.Play("despacito", app)), brain.understand(h.guesses, now)!!.steps)
+        assertFalse(h.over(6800)); assertTrue(h.over(9000)); assertEquals(listOf<Act>(Act.Watch("despacito", app)), brain.understand(h.guesses, now)!!.steps)
     }
 
     @Test fun `what has been said decides how long it waits`() {

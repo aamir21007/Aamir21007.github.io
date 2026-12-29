@@ -1,7 +1,8 @@
 # Dolls
 
 An Android app with eleven little pixel dolls that live on the phone's screen. They wander, climb, nap, chat in
-mumbles, and carry out what you say or type. Everything is set up on the phone itself: no computer and no account.
+mumbles, answer to their names, and carry out what you say or type. Everything is set up on the phone itself: no
+computer and no account.
 
 ## Install
 
@@ -11,12 +12,16 @@ Open one of these on the phone and tap the finished download:
 * **[Dolls-lite.apk](download/Dolls-lite.apk)**: the same without the part that presses buttons. Some phones
   refuse to install apps that ask for that.
 
-Either one can be installed over the other later; nothing is lost.
+Either one can be installed over the other later; nothing is lost. Both are about 50 MB, most of it the ears and the
+voice, so that neither needs the internet.
 
 ## How a command is carried out
 
 No AI service is involved. What the dolls understand, they understand on the phone, with rules that are part of the app.
 
+0. **Being called** (`stage/Mic.kt`, `brain/Names.kt`). "Hey, Pom!" is noticed by a small listener that runs on the
+   phone and knows nothing but the names of the dolls that are out. It hears through the phone, or through earphones
+   when the phone is out of reach (`stage/Phones.kt`). Nothing is recorded or sent. A new name works at once.
 1. **Listening** (`stage/Ear.kt`, `brain/Heard.kt`). The phone's own speech service turns speech into text, in English
    and Hindi. `Heard` decides when somebody has finished: a complete command needs a short pause, a sentence that
    ends in "and" or "aur" a long one, a message that is being dictated something in between. "That's all" ends it at
@@ -26,11 +31,16 @@ No AI service is involved. What the dolls understand, they understand on the pho
    always answer in English. Messages are put into the right words on the way (`brain/Relay.kt`): "ask Ali if he is
    coming" is sent as "Are you coming?". What cannot be put safely is not sent.
 3. **Doing** (`doer/Doer.kt`, `stage/Show.kt`). One step after the other, without asking back. The full edition also
-   presses buttons, types and scrolls in other apps (`app/src/full/`).
+   presses buttons, types and scrolls in other apps (`app/src/full/`). It has not been told how those apps work: it
+   looks for the search, writes, picks the entry that fits and presses play, going by what a person would see
+   (`brain/Pick.kt`). A step that fails takes only those with it that build on it.
 4. **Looking things up** (`core/Finder.kt`). Weather, news, exchange rates, translations and facts come from free
    services that need no account. Anything else opens as a web search.
 5. **Asking.** What makes no sense, lacks something or gets stuck halfway is asked about, and the job goes on with the
    answer. If the answer explains a new way of saying something, the dolls remember it; it is listed on the Tricks page.
+6. **Speaking** (`stage/Talker.kt`). Mumbles for everything that is fun, real words where they matter: a question, or
+   an answer that nobody can see. The voice is made on the phone. With earphones in the dolls chat like a friend
+   (`talk/Pal.kt`) and can be answered without another "hey".
 
 A command with a time waits for it: "call Mom at 5 pm", "text Mom good morning every day at 8", "silence my phone
 until 7". The phone's alarm clock wakes the dolls (`doer/Laters.kt`). If the phone is locked or nobody is out just
@@ -42,7 +52,8 @@ Commands wait for each other. "Stop", the cross in the cloud, or "Stop it" in th
 switched on in the settings.
 
 **What leaves the phone.** A lookup sends the question itself to the service that answers it. Speech goes wherever the
-phone's speech service sends it; many phones can do it offline. Nothing else leaves. What the dolls read on the screen
+phone's speech service sends it; many phones can do it offline. Listening for names never leaves the phone. Nothing
+else leaves. What the dolls read on the screen
 stays in the app, password fields are never read, and the last tap on "Pay", "Delete" and the like is left to a human
 finger (`core/Guard.kt`).
 
@@ -59,7 +70,7 @@ too often walks off, and somebody else stands in for five minutes (`mind/Critter
 | `app/` | The Android app. `ui` screens, `stage` dolls on the real screen, `doer` carrying out commands, `core` settings and lookups. |
 | `app/src/full/` | The accessibility service, only in the full edition. |
 | `preview/` | Draws the app's screens to pictures on a computer without any Android tools, and tests `core`. |
-| `tools/` | Launcher entries, icons, signing, and the robot that tests the app on emulators. |
+| `tools/` | Launcher entries, icons, the parts for ears and voice, signing, and the robot that tests the app on emulators. |
 
 ## Common changes
 
@@ -73,11 +84,17 @@ too often walks off, and somebody else stands in for five minutes (`mind/Critter
   address. There is none in it; add yours to `AGENT` in `app/.../core/Net.kt` if you want to.
 * **More Hindi**: `brain/Hindi.kt`, with new sentences in `HindiTest.kt`.
 * **How long the dolls wait for the next word**: `patience()` in `brain/Heard.kt`.
+* **How easily they answer to their names**: the numbers after `#` in `calls()` in `voice/Sounds.kt`. Lower ones notice
+  more, and get it wrong more often.
+* **Who speaks with which voice**: `OWN` and `PACE` in `stage/Talker.kt`. **What they say in a chat**: `talk/Pal.kt`.
+* **What to press in an app**: the words for search, play, skip and close are in `brain/Pick.kt`, with pages to try them
+  on in `PickTest.kt`.
 * **Colours of the app**: `app/.../ui/Theme.kt`. The glass itself: `ui/Lens.kt` (Android 13 and newer), `ui/Glass.kt`.
 
 ## Build and test
 
 ```
+python3 tools/parts.py app                           # fetches the parts for ears and voice, once, and checks them
 gradle -p engine test                                # behaviour, commands, animation, sounds
 gradle -p preview test                               # lookups, against pretend servers
 gradle -p preview live                               # the same questions to the real services
@@ -95,8 +112,19 @@ Android only installs an update over the old app if both are signed with the sam
 was signed with `tools/key.enc` and has to be uninstalled before a newer one goes on.
 Raise `versionCode` in `app/build.gradle.kts` for every release.
 
+A commit message with `[release]` in it prints both editions into the build log, without the big parts for ears and voice.
+`tools/pack.py whole` puts those back in, from the same files that `tools/parts.py` fetched, and leaves out processors
+that no phone has. Then the file is signed.
+
 ## Third-party parts
 
 Fonts: Onest and Jersey 10, both under the SIL Open Font License. Answers come from Open-Meteo, ExchangeRate-API,
-Google News, the BBC, Wikipedia, Wiktionary, Wikidata and MyMemory; the app names the source. Everything else,
-including all dolls, sounds, animations and texts, was made for this app.
+Google News, the BBC, Wikipedia, Wiktionary, Wikidata and MyMemory; the app names the source.
+
+Ears and voice run on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with
+[ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT License). The names are spotted by a model that the
+sherpa-onnx project publishes, with its English word list; the voices are
+[KittenTTS](https://github.com/KittenML/KittenTTS) nano (Apache License 2.0). `tools/parts.py` lists every file with the
+place it comes from and its fingerprint.
+
+Everything else, including all dolls, their mumbles, animations and texts, was made for this app.

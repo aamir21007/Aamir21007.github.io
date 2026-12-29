@@ -65,6 +65,10 @@ fun Settings() {
             Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Txt("“Message Mom” goes out as", Type.BODY); Choice(listOf(false, true), store.chats, { if (it) "WhatsApp" else "Text message" }) { store.chats = it }; Txt(if (store.chats) "They press Send in WhatsApp for you, so they need their hands. Say “text” for a text message." else "Straight from here, without opening anything. Say “on WhatsApp” for WhatsApp.", Type.NOTE, t.soft) }; Rule()
             Switch("Wait before calls and messages", if (store.pause) "A few seconds to change your mind" else "Off: they do it right away. Say “stop” to call it off", "clock", t.sun, store.pause) { store.pause = it }
         }
+        Section("Music and films") {
+            Line("Songs play in", o.players(false).firstOrNull { it.id == store.player }?.label ?: "They ask the first time", "note", t.berry, onTap = { way.sheet = { Where(false) } }) { Glyph("next", 18.dp, t.faint) }; Rule()
+            Line("Films play in", o.players(true).firstOrNull { it.id == store.cinema }?.label ?: "They ask the first time", "film", clay, onTap = { way.sheet = { Where(true) } }) { Glyph("next", 18.dp, t.faint) }
+        }
         Section("When to hide") {
             Switch("While the phone is sideways", null, "next", clay, store.hideSideways) { store.hideSideways = it }; Rule()
             Switch("In full-screen games and films", null, "star", t.berry, store.hideFull) { store.hideFull = it }; Rule()
@@ -87,6 +91,19 @@ private fun Who(name: String, on: Boolean, face: @Composable () -> Unit, go: () 
     Column(Modifier.press(name, give = 0.9f, onTap = go).width(64.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Box(Modifier.size(60.dp).then(if (on) Modifier.filled(t.moss, 20.dp) else Modifier.card(20.dp)), Alignment.BottomCenter) { Box(Modifier.graphicsLayer { clip = true; shape = Smooth(18.dp); alpha = if (on) 1f else 0.62f }) { face() } }
         Txt(name, Type.TINY, if (on) t.ink else t.soft, lines = 1)
+    }
+}
+
+/** Which app plays songs, or films. */
+@Composable
+fun Where(films: Boolean) {
+    val store = LocalStore.current; val o = LocalOutside.current; val t = LocalTones.current; val way = LocalWay.current; val all = remember { o.players(films) }; val now = if (films) store.cinema else store.player
+    fun set(id: String) { if (films) store.cinema = id else store.player = id; way.sheet = null }
+    Column(Modifier.fillMaxWidth().scrolls(520.dp), Arrangement.spacedBy(4.dp)) {
+        Txt(if (films) "Where do films play?" else "Where do songs play?", Type.TITLE, modifier = Modifier.padding(bottom = 6.dp))
+        for (a in all) { Line(a.label, null, null, t.moss, onTap = { set(a.id) }) { if (a.id == now) Glyph("check", 22.dp, t.moss) }; Rule() }
+        Line("Ask me again", if (all.isEmpty()) "There is no app for it on this phone yet" else "The next time I want " + (if (films) "a film" else "a song"), null, t.moss, onTap = { set("") }) { if (all.none { it.id == now }) Glyph("check", 22.dp, t.moss) }
+        Txt(if (films) "“Watch … on Netflix” always goes to Netflix, whatever stands here." else "“Play … on Spotify” always goes to Spotify, whatever stands here.", Type.NOTE, t.soft, Modifier.padding(top = 9.dp))
     }
 }
 
