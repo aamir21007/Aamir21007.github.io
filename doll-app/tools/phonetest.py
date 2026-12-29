@@ -6,7 +6,7 @@
 Pictures come out as blocks between "===SHOT <name>" and "===END"; tools/shots.py turns a log back into files.
 Exits with an error if the app crashed or a step that must work did not.
 """
-import base64, io, re, subprocess, sys, time
+import base64, io, re, subprocess, sys, time, shlex
 import xml.etree.ElementTree as ET
 from PIL import Image
 
@@ -41,7 +41,8 @@ def shot(name, wait=0.0): time.sleep(wait); emit(name, cap())
 
 def nodes():
     for _ in range(5):
-        sh("uiautomator", "dump", "/sdcard/u.xml", t=40); x = sh("cat", "/sdcard/u.xml")
+        # Without the old one gone first, a screen that never comes to rest would be answered with yesterday's news.
+        sh("rm", "-f", "/sdcard/u.xml"); sh("uiautomator", "dump", "/sdcard/u.xml", t=40); x = sh("cat", "/sdcard/u.xml")
         try: out = [n.attrib for n in ET.fromstring(x[x.index("<?xml"):]).iter("node")]
         except Exception: time.sleep(0.7); continue
         stuck = next((n["text"] for n in out if re.search(r"(isn.t responding|keeps stopping|has stopped)", n.get("text", ""))), None)
@@ -95,6 +96,15 @@ def doll():
         time.sleep(0.4)
     return None
 def feet(b): return (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
+def still():
+    """A doll that has come to rest, so that a finger can hit it."""
+    a = doll()
+    for _ in range(8):
+        time.sleep(0.4); b = doll()
+        if a and b and abs(a[0] - b[0]) < 6 and abs(a[1] - b[1]) < 6: return b
+        a = b
+    return a
+def out(): return (re.search(r"([\w, ]+?) (?:is|are) out\b", sh("dumpsys", "notification", "--noredact")) or [None, ""])[1].strip()
 def carry(b, x, y, ms=600):
     """Picks a doll up and lets go of it somewhere else."""
     sh("input", "swipe", *(str(int(v)) for v in (*feet(b), x, y, ms)))
@@ -106,7 +116,7 @@ def until(ok, seconds=12, step=0.7):
         if time.time() > end: return False
         time.sleep(step)
 def running(): return "DollService" in sh("dumpsys", "activity", "services", PKG)
-def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollService -a say --ez seen true --es text '{text}'"
+def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollService -a say --ez seen true --es text {shlex.quote(text)}"
 def order(text): return sh(ordering(text))
 def front(): return sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower()
 def crashes(): return adb("logcat", "-d", "-b", "crash", t=30)
@@ -160,7 +170,7 @@ shot("welcome-4", 1)
 press("Not now", must=False, wait=1.5) or press("Next", must=False, exact=True, wait=1.5); shot("welcome-5")
 press("Not now", must=False, wait=1.5) or press("Next", must=False, exact=True, wait=1.5); shot("welcome-6")
 press("All done", wait=2.5); shot("home-1"); time.sleep(2); check(find("Allow", exact=True) is not None or find("Dolls on screen") is not None, "the welcome ends at home")
-if find("Allow", exact=True): press("Allow", exact=True, wait=1.5); shot("home-2")
+if find("Allow", exact=True): press("Allow", exact=True, wait=1.5); shot("home-2"); sh("input", "keyevent", "4"); time.sleep(1.2)
 check(running(), "dolls are out after the welcome")
 
 # ---- On the home screen ----------------------------------------------------------------------------------
@@ -175,11 +185,15 @@ if check(b is not None, "a doll is standing on the home screen"):
     # With doll physics it falls, gets hurt and cries; bothered too often, somebody else takes over.
     order("doll physics on"); time.sleep(3.5); b = doll() or b; x, y = feet(b)
     strip("fall", 7, 0.45, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.25)} 500", lead=0.75); time.sleep(1.5); a = doll(); check(a is not None and a[3] > H * 0.75, "with physics it falls to the ground"); shot("after-fall")
-    for k in range(7):
-        b = doll()
-        if b is None: break
-        carry(b, W * (0.35 + 0.3 * (k % 2)), H * 0.3, 400); time.sleep(1.6)
-    shot("fed-up"); time.sleep(5); shot("stand-in"); order("doll physics off"); time.sleep(3)
+    first = out(); say("out:", first)
+    for k in range(12):
+        b = still()
+        if b is None or out() != first: break
+        carry(b, W * (0.35 + 0.3 * (k % 2)), H * 0.3, 400); time.sleep(1.4)
+        if k == 2: shot("fed-up")
+    shot("stand-in"); check(until(lambda: out() not in ("", first)), "after too much of that somebody else takes over"); say("out:", out()); time.sleep(4.5); shot("stand-in-clock")
+    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "dolls"); time.sleep(3); shot("on-break"); check(find("Back in 4:") is not None, "the break is five minutes long"); sh("input", "keyevent", "3"); time.sleep(1.5)
+    order("doll physics off"); time.sleep(3); order("call " + first + " back"); time.sleep(4); say("out:", out())
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(2.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3

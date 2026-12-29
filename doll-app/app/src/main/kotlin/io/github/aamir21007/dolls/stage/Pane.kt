@@ -10,6 +10,7 @@ import android.graphics.Region
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -149,11 +150,20 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     var touching = false; private set
     private var downX = 0f; private var downY = 0f; private var dragging = false; private var held = false; private var lastTap = 0L
-    private val long = Runnable { if (touching && !dragging) { held = true; hands.hold(this) } }
+    private var due = 0L
+    private val long: Runnable = object : Runnable {
+        override fun run() {
+            if (!touching || dragging) return
+            // A phone out of breath reads the clock before the finger: give a finger that is on its way the chance to say so.
+            if (SystemClock.uptimeMillis() - due > 60) { arm(110); return }
+            held = true; hands.hold(this@Pane)
+        }
+    }
+    private fun arm(ms: Long) { due = SystemClock.uptimeMillis() + ms; main.postDelayed(long, ms) }
 
     private fun finger(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { touching = true; dragging = false; held = false; downX = e.rawX; downY = e.rawY; main.postDelayed(long, 380) }
+            MotionEvent.ACTION_DOWN -> { touching = true; dragging = false; held = false; downX = e.rawX; downY = e.rawY; arm(380) }
             MotionEvent.ACTION_MOVE -> {
                 // Somebody who holds still first and then moves on wants to carry the doll after all.
                 if (!dragging && hypot(e.rawX - downX, e.rawY - downY) > slop * (if (held) 5f else 1.2f)) { dragging = true; held = false; main.removeCallbacks(long); hands.grab(this, downX, downY) }

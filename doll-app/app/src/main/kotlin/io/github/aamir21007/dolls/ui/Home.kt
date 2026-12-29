@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -107,7 +108,7 @@ private fun CommandBar(writing: (Boolean) -> Unit) {
         BasicTextField(way.draft, { way.draft = it }, Modifier.weight(1f).focusRequester(focus).onFocusChanged { here = it.isFocused }.semantics { contentDescription = "Type a command" }.padding(vertical = 15.dp), textStyle = TextStyle(color = t.ink, fontFamily = f.app, fontSize = Type.BODY.size, fontWeight = FontWeight.Medium, lineHeight = Type.BODY.high), maxLines = 3, cursorBrush = SolidColor(t.persimmon),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() })) { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (way.draft.text.isEmpty()) { if (here) Txt("Type anything…", Type.BODY, t.faint, lines = 1) else Row(verticalAlignment = Alignment.CenterVertically) { Txt("“" + idea.take(n.value.toInt()), Type.BODY, t.soft, Modifier.weight(1f, fill = false), lines = 1); Box(Modifier.padding(start = 2.dp).size(2.dp, 19.dp).drawBehind { drawRect(t.persimmon) }) } }
+                if (way.draft.text.isEmpty()) { if (here) Txt("Type anything…", Type.BODY, t.faint, lines = 1) else Hint(idea, n) }
                 inner()
             }
         }
@@ -117,6 +118,13 @@ private fun CommandBar(writing: (Boolean) -> Unit) {
             Glyph("mic", 22.dp, Color.White, modifier = Modifier.graphicsLayer { alpha = (1f - full * 1.4f).coerceIn(0f, 1f); scaleX = 1f - 0.5f * full; scaleY = scaleX }); Glyph("send", 20.dp, if (t.dark) t.mossInk else Color.White, modifier = Modifier.graphicsLayer { alpha = (full * 1.4f - 0.4f).coerceIn(0f, 1f); scaleX = 0.5f + 0.5f * full; scaleY = scaleX; translationY = (1f - full) * 14.dp.toPx() })
         }
     }
+}
+
+/** An idea on its way onto the line, letter by letter. Screen readers get to know nothing of it: they have the name of the field. */
+@Composable
+private fun Hint(idea: String, n: Animatable<Float, *>) {
+    val t = LocalTones.current; val shown by remember(n) { derivedStateOf { n.value.toInt() } }
+    Row(Modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) { Txt("“" + idea.take(shown), Type.BODY, t.soft, Modifier.weight(1f, fill = false), lines = 1); Box(Modifier.padding(start = 2.dp).size(2.dp, 19.dp).drawBehind { drawRect(t.persimmon) }) }
 }
 
 /** A handful of things to try, one tap each. */

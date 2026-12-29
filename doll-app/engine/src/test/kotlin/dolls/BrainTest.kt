@@ -105,6 +105,11 @@ class BrainTest {
         "what time is it" to Act.Tell(Fact.TIME), "how much battery do I have left" to Act.Tell(Fact.BATTERY), "what's the date" to Act.Tell(Fact.DATE), "take off your hat" to Act.Wear("hat", "NONE"), "pom dance" to Act.Do(Trick.DANCE), "Miso" to Act.Doll("miso", true), "call miso" to Act.Doll("miso", true), "Pom, open the door" to Act.Cannot("I can’t find an app called “Door”."),
     )
 
+    @Test fun `calling dolls by name`() {
+        for (s in listOf("Rumpus come out", "come out Rumpus", "let Rumpus out", "call Rumpus", "bring Rumpus back")) assertEquals<List<Act>?>(listOf(Act.Doll("rumpus", true)), acts(s), s)
+        assertEquals<List<Act>?>(listOf(Act.Doll("pom", false), Act.Doll("rumpus", true)), acts("swap Pom for Rumpus")); assertEquals<List<Act>?>(listOf(Act.Doll("miso", false), Act.Doll("quip", true)), acts("please replace Miso with Quip"))
+    }
+
     @Test fun `sums and conversions`() {
         fun say(s: String) = (act(s) as? Act.Say)?.text ?: "${acts(s)}"
         val cases = mapOf(

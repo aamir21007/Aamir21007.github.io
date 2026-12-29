@@ -345,6 +345,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private fun toWorld(rawX: Float, rawY: Float) = rawX / scale to (floor - rawY) / scale
     private var listener: Critter? = null
     private var sinceTap = 0L
+    /** Whoever is being held down right now. Getting hold of the microphone can take longer than that. */
+    private var finger: Critter? = null
 
     override fun tap(p: Pane) {
         menu?.close()
@@ -357,14 +359,14 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         val e = errand; if (e != null && e.c === p.doll) { haptic(p.doll, 0.2f); show(e.c, e.thought) } else p.doll.poke()
     }
     override fun doubleTap(p: Pane) { learned(2, 12); refuse(); hush(p.doll); voice.hush(); openMenu(p) }
-    override fun hold(p: Pane) { menu?.close(); if (ringing != null) { stopRinging(); return }; if (store.tapListens && refuse()) return; haptic(p.doll, 0.6f); sinceTap = System.currentTimeMillis(); if (store.tapListens) { learned(0, 7); p.doll.poke() } else listen(p.doll, true) }
+    override fun hold(p: Pane) { menu?.close(); if (ringing != null) { stopRinging(); return }; if (store.tapListens && refuse()) return; haptic(p.doll, 0.6f); sinceTap = System.currentTimeMillis(); finger = p.doll; if (store.tapListens) { learned(0, 7); p.doll.poke() } else listen(p.doll, true) }
     override fun letGo(p: Pane) {
-        if (listener !== p.doll || !ear.open) return
+        finger = null; if (listener !== p.doll) return
         // A short hold means "listen", a long one works like a walkie-talkie.
-        hearing?.held = false
+        hearing?.held = false; if (!ear.open) return
         if (System.currentTimeMillis() - sinceTap > 1400) ear.finish()
     }
-    override fun grab(p: Pane, rawX: Float, rawY: Float) { learned(3, 0); refuse(); menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
+    override fun grab(p: Pane, rawX: Float, rawY: Float) { finger = null; learned(3, 0); refuse(); menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
     override fun drag(p: Pane, rawX: Float, rawY: Float) { val (x, y) = toWorld(rawX, rawY); p.doll.dragTo(x, y) }
     override fun drop(p: Pane) { p.doll.drop(); remember(p.doll); val d = mine(p.doll); if (d.home != p.doll.home) d.home = p.doll.home; errand?.let { e -> if (e.c === p.doll && !taken(e.c)) main.postDelayed({ if (errand === e) show(e.c, e.thought) }, 900) } }
 
@@ -407,7 +409,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (!ear.possible) { c.fail(); speak(c, "This phone has no *speech service.*| The Google app brings one!", hold = 8f); return }
         if (!service.canHear()) { service.needEars { listen(c, held) }; return }
         // Whoever is at work goes on with it, quietly, behind these words.
-        fresh(20_000); learned(1, 14); voice.hush(); lend(c); hearing?.held = held; hearing?.let { show(c, it) }; ear.start()
+        fresh(20_000); learned(1, 14); voice.hush(); lend(c); hearing?.held = held && finger === c; hearing?.let { show(c, it) }; ear.start()
     }
     /** All ears for whatever comes next. */
     private fun lend(c: Critter) { asking?.cancel(); listener = c; loop = false; c.listen(); hum(c, Sound.LISTEN); hearing = Speech.Thought().also { it.stop = { stopListening() } } }

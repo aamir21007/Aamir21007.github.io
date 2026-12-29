@@ -33,6 +33,8 @@ class Brain(var book: Book = Book()) {
     private fun read(raw: String, now: LocalDateTime, depth: Int): Plan? {
         val p = Phrase(raw); if (p.size == 0) return null
         recipe(p, now, depth)?.let { return it }
+        // "Swap Pom for Quip" is one going home and another one coming out.
+        SWAP.matchEntire(p.line)?.let { m -> read("send ${m.groupValues[1]} home and call ${m.groupValues[2]}", now, 3)?.takeIf { it.steps.size == 2 && it.steps.all { s -> s is Act.Doll } }?.let { return Plan(it.steps, it.score, raw) } }
         val whole = one(p, now)
         // Several commands in one breath. Only split where both halves stand on their own.
         if (p.size > 3 && depth < 4) for (g in JOINS) {
@@ -108,6 +110,7 @@ class Brain(var book: Book = Book()) {
     companion object {
         /** Below this it is only a guess. */
         const val SURE = 0.72f
+        private val SWAP = Regex("(?:please )?(?:swap|switch|exchange|replace|trade) (.+?) (?:for|with|by|against) (.+?)(?: please)?")
         /** "… and put on …": a second wish hiding in the text of the first. */
         private val MORE = Regex(" (?:and|then|also|after that|but) (?:then |also |please |after that )?(?:put|play|turn|switch|set|open|remind|add|call|text|send|start|find|look|order|book|take|show|tell|check|make|write|close|stop|search|message|schedule|save|delete|read|let|give|pick|buy|email|ring) ")
         private val JOINS = listOf("and then", "after that", "then", "and also", "and")
