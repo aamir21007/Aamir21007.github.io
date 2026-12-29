@@ -54,7 +54,9 @@ until 7". The phone's alarm clock wakes the dolls (`doer/Laters.kt`). If the pho
 then, a note waits on the screen, and it is done as soon as the phone is opened. Everything that is planned is listed
 on the Tricks page under "Coming up".
 
-Commands wait for each other. "Stop", the cross in the cloud, or "Stop it" in the doll's menu ends everything.
+Commands wait for each other, but never behind a question: if the next one has been said already, the doll says what is
+the matter and goes on (`question` in `stage/Show.kt`). "Stop", the cross in the cloud, or "Stop it" in the doll's menu
+ends everything.
 "Close yourself" shuts the whole app down. A few seconds to change one's mind before calls and messages can be
 switched on in the settings.
 
@@ -81,6 +83,8 @@ described above. On, with the full edition and its hands:
   which is remembered on the phone only while suggestions are on.
 * **The flight bar** (`ui/Bar.kt`) shows what is heard and done, with buttons to close the ears, to write, to stop, and to
   end the mode.
+* **In the phone's settings too.** Android hides everything that floats there. While they are open, dolls and bar move to
+  the layer that belongs to the hands (`Loft` in `stage/Pane.kt`), and back again afterwards.
 
 ## Doll physics
 

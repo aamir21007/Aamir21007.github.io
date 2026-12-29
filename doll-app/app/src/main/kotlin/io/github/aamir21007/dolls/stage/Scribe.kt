@@ -30,10 +30,10 @@ class Scribe(private val context: Context, private val mic: Mic) {
     interface Reader {
         /** A voice was there until then. */
         fun voice(until: Long)
-        /** What is being said right now, as far as it goes. */
-        fun draft(text: String)
-        /** What was said from one pause to the next, for good. [from] and [to] say where it is in the sound. */
-        fun line(text: String, from: Long, to: Long)
+        /** What is being said right now, as far as it goes. It begins at [from] in the sound. */
+        fun draft(line: Script.Line, from: Long)
+        /** What was said from one pause to the next, for good. Null: that sound is gone, and nobody will ever know. [from] and [to] say where it is in the sound. */
+        fun line(line: Script.Line?, from: Long, to: Long)
     }
 
     private val main = Handler(context.mainLooper)
@@ -45,7 +45,7 @@ class Scribe(private val context: Context, private val mic: Mic) {
     /** Words that are likely right now, see [Script.hints]. */
     @Volatile var hints = ""
 
-    private class Round(val from: Long, val reader: Reader) {
+    private class Round(val from: Long, val reader: Reader, /** How many times as long as it takes to write a long draft it rests before the next one. */ val rest: Int) {
         val ready = ConcurrentLinkedQueue<Breaths.Stretch>()
         @Volatile var speaking = false; @Volatile var start = 0L; @Volatile var at = from; @Volatile var last = -1L
         /** Pieces that are being written down, or whose words are still on their way to the reader. */
@@ -55,8 +55,8 @@ class Scribe(private val context: Context, private val mic: Mic) {
     private val lock = Object(); private var busy = false
     private fun nudge() = synchronized(lock) { lock.notifyAll() }
 
-    /** Writes down everything from sample [from] on, until [stop]. */
-    fun start(from: Long, reader: Reader) { round = Round(from, reader); work() }
+    /** Writes down everything from sample [from] on, until [stop]. [always]: this goes on for hours, so nothing is wasted on a talk that never ends. */
+    fun start(from: Long, reader: Reader, always: Boolean = false) { round = Round(from, reader, if (always) 4 else 1); work() }
     fun stop() { round = null }
     /** Gets everything ready, so that the first words come quickly. */
     fun warm() { wanted = true; work() }
@@ -115,14 +115,14 @@ class Scribe(private val context: Context, private val mic: Mic) {
                 }
                 val piece = r.ready.peek()
                 if (piece != null) {
-                    r.under.incrementAndGet(); r.ready.poll(); val text = read(piece.from, piece.to); used = SystemClock.elapsedRealtime()
-                    main.post { if (round === r) r.reader.line(text, piece.from, piece.to); r.under.decrementAndGet() }; continue
+                    r.under.incrementAndGet(); r.ready.poll(); val line = read(piece.from, piece.to); used = SystemClock.elapsedRealtime()
+                    main.post { if (round === r) r.reader.line(line, piece.from, piece.to); r.under.decrementAndGet() }; continue
                 }
                 // The words so far, again and again. Not in a pause: then the real thing is about to come.
                 val from = r.start; val to = r.at
                 if (r.speaking && to - from > Mic.RATE / 2 && to - maxOf(from, drafted) > maxOf(Mic.RATE * 3 / 10L, pace) && to - r.last < Breaths.STEP * 4) {
-                    val t = SystemClock.elapsedRealtime(); val text = read(from, to); drafted = to; used = SystemClock.elapsedRealtime(); pace = (used - t) * Mic.RATE / 1000 * 5 / 4
-                    if (text.isNotEmpty()) main.post { if (round === r && r.start == from && r.ready.isEmpty() && r.speaking) r.reader.draft(text) }; continue
+                    val t = SystemClock.elapsedRealtime(); val line = read(from, to); drafted = to; used = SystemClock.elapsedRealtime(); pace = (used - t) * Mic.RATE / 1000 * 5 / 4 * (if (to - from > Mic.RATE * 7L) r.rest else 1)
+                    if (line != null && line.text.isNotEmpty()) main.post { if (round === r && r.start == from && r.ready.isEmpty() && r.speaking) r.reader.draft(line, from) }; continue
                 }
                 if (drafted > to) drafted = 0
                 synchronized(lock) { if (r.ready.isEmpty() && !over && round === r) lock.wait(if (r.speaking) 50 else 1000) }
@@ -131,14 +131,14 @@ class Scribe(private val context: Context, private val mic: Mic) {
         runCatching { own?.release() }; own = null
     }
 
-    private fun read(from: Long, to: Long): String {
-        val a = FloatArray((to - from).toInt().coerceAtLeast(0)); if (a.size < Mic.RATE / 5 || !mic.copy(from, a)) return ""
+    private fun read(from: Long, to: Long): Script.Line? {
+        val a = FloatArray((to - from).toInt().coerceAtLeast(0)); if (a.size < Mic.RATE / 5) return Script.Line(""); if (!mic.copy(from, a)) return null
         // Quiet voices are lifted, loud ones left alone. A click does not count as loud.
         val top = FloatArray(a.size / 160 + 1); for (i in a.indices) top[i / 160] = maxOf(top[i / 160], abs(a[i])); top.sort(); val g = (0.5f / maxOf(top[top.size * 97 / 100], 1e-4f)).coerceIn(1f, 50f); if (g > 1.05f) for (i in a.indices) a[i] = (a[i] * g).coerceIn(-1f, 1f)
         val w = writer(); val t = SystemClock.elapsedRealtime(); val s = hints.let { if (it.isEmpty()) w.createStream() else w.createStream(it) }
         try {
             s.acceptWaveform(a, Mic.RATE); if (tried) w.decode(s) else { canary.careful { w.decode(s) }; tried = true }
-            return Script.tidy(w.getResult(s).text).also { Log.d("dolls", "scribe: ${a.size * 10 / Mic.RATE / 10f} s of sound in ${SystemClock.elapsedRealtime() - t} ms") }
+            val x = w.getResult(s); return (if (x.tokens.isEmpty()) Script.Line(Script.tidy(x.text)) else Script.line(x.tokens, x.timestamps)).also { Log.d("dolls", "scribe: ${a.size * 10 / Mic.RATE / 10f} s of sound in ${SystemClock.elapsedRealtime() - t} ms") }
         } finally { s.release() }
     }
 

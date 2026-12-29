@@ -11,11 +11,14 @@ object Find {
     /** The digits in "the 395-626 number", if a number is what was said. */
     fun digits(what: String): String? { val d = what.filter(Char::isDigit); return d.takeIf { it.length >= 3 && it.length * 2 >= what.count { c -> !c.isWhitespace() } - 6 } }
 
+    /** Enough to press something without asking. "Search" and "Security" are not alike, even though they begin alike. */
+    const val SURE = 0.78f
+
     /** The one that fits best, or null if none fits at least as well as [least]. */
     fun best(all: List<Name>, label: String, least: Float): Int? {
         val number = digits(label); val twins = twins(label); var best: Int? = null; var top = 0f
         for ((n, i) in all.withIndex()) {
-            var s = fit(i, label); if (twins.isNotEmpty() && s < 0.95f) for (t in twins) { val v = fit(i, t); if (v >= 0.9f) s = maxOf(s, v * 0.965f) }
+            var s = fit(i, label); if (twins.isNotEmpty() && s < 0.95f) for (t in twins) s = maxOf(s, twin(i, t))
             if (number != null && i.label.length < 120) { val d = i.label.filter(Char::isDigit); if (d.isNotEmpty() && number in d) s = maxOf(s, if (d == number) 1f else if (d.endsWith(number) || d.startsWith(number)) 0.96f else 0.92f) }
             if (s <= 0f) continue
             if (!i.press) s -= 0.06f; if (i.field) s += 0.01f
@@ -23,13 +26,17 @@ object Find {
         }
         return best?.takeIf { top > least }
     }
+    /** Another name for it has to be there word for word: a page called "Privacy" is not the "settings and privacy". */
+    private fun twin(i: Name, t: String): Float { val l = flat(i.label.ifEmpty { i.id }).removeSuffix(" button").removeSuffix(" icon"); return if (l == t) 0.965f else if (l.startsWith("$t ") && l.length < t.length + 20) 0.9f else 0f }
+    private fun flat(s: String) = Like.plain(s).replace(" and ", " ")
     private fun fit(i: Name, label: String): Float {
-        if (i.label.isEmpty()) return if (i.id.isEmpty()) 0f else Like.score(i.id, label) * 0.72f
-        if (i.label.length > 90) return 0f
-        var s = Like.score(i.label, label); val a = i.label.lowercase(); val b = label.lowercase()
-        if (a != b && a.startsWith(b)) s = maxOf(s, 0.88f) else if (a.contains(" $b")) s = maxOf(s, 0.80f)
-        // Two words that merely share a few letters: better to ask than to press the wrong thing.
-        else if (s < 0.86f && minOf(a.length, b.length) < 0.62f * maxOf(a.length, b.length)) s *= 0.8f
+        val bare = i.label.isEmpty(); val a = flat(i.label.ifEmpty { i.id }); val b = flat(label); if (a.isEmpty() || b.isEmpty() || a.length > 90) return 0f
+        // The inner name is all there is to go by for a picture without words: "btn send". Then the word has to be in it.
+        if (bare) return if (a == b) 0.9f else if (" $b " in " $a ") 0.82f + 0.03f * b.length / a.length else 0f
+        var s = Like.score(a, b)
+        if (a != b && a.startsWith(if (b.length < 3) "$b " else b)) s = maxOf(s, 0.88f) else if ((if (b.length < 3) " $b " else " $b") in "$a ") s = maxOf(s, 0.80f)
+        // Two words that merely share a few letters or a sound, like "send" and "sound": better to ask than to press the wrong thing.
+        else if (" $a " !in " $b " && Like.spelled(a, b) < 0.74f) s = minOf(s * 0.8f, 0.7f)
         // Of two that fit, the one with less around it is more likely meant.
         return s + 0.03f * minOf(1f, b.length / a.length.toFloat())
     }

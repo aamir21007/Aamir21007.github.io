@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -37,6 +39,12 @@ public class Chat extends Activity {
         send.setOnClickListener(v -> {
             Log.i("standin", "sent to " + who + ": " + entry.getText());
             TextView one = new TextView(this); one.setText(entry.getText()); one.setPadding(20, 20, 20, 20); said.addView(one); entry.setText(""); send.setVisibility(View.GONE);
+        });
+        // As in the real thing, the button is only there while there is something to send.
+        entry.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) { send.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE); }
         });
         setContentView(page);
     }

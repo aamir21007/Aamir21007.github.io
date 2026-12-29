@@ -207,13 +207,13 @@ class Doer(private val c: Context, private val store: Store) {
     private fun Hands.Page.things(): List<Pick.Thing> { val m = c.resources.displayMetrics; val w = m.widthPixels.toFloat(); val h = m.heightPixels.toFloat(); return items.map { Pick.Thing(it.label, it.at.left / w, it.at.top / h, it.at.width() / w, it.at.height() / h, it.field) } }
     /** Something about [what] is there, and not only in the line it was typed into. */
     private fun Hands.Page.shows(what: String) = what.lowercase().split(' ').filter { it.length > 2 }.ifEmpty { listOf(what.lowercase()) }.let { w -> items.any { !it.field && it.label.lowercase().let { l -> w.any { x -> x in l } } } }
-    /** Looks for something until it is there and has come to rest: lists jump about while they load. */
-    private suspend fun spot(h: Hands, ms: Long, what: (List<Pick.Thing>) -> Int?): Hands.Target? {
+    /** Looks for something until it is there and has come to rest: lists jump about while they load. [over]: the page itself says that nothing will come. */
+    private suspend fun spot(h: Hands, ms: Long, over: (Hands.Page) -> Boolean = { false }, what: (List<Pick.Thing>) -> Int?): Hands.Target? {
         var last: Hands.Target? = null; val end = System.currentTimeMillis() + ms
         while (true) {
             val p = see(h); val now = what(p.things())?.let { p.items[it] }; val was = last
             if (now != null && was != null && now.label == was.label && Math.abs(now.at.top - was.at.top) < 8) return now
-            last = now; if (System.currentTimeMillis() > end) return now; delay(if (swift) 110 else 260)
+            last = now; if (System.currentTimeMillis() > end || now == null && over(p)) return now; delay(if (swift) 110 else 260)
         }
     }
     private suspend fun press(h: Hands, t: Hands.Target, spark: suspend (Hands.Target) -> Unit): Boolean { spark(t); return h.tap(t).also { note("pressed “${t.label.take(80)}”: $it") } }
@@ -273,12 +273,15 @@ class Doer(private val c: Context, private val store: Store) {
     private suspend fun pick(a: Act.Pick, spark: suspend (Hands.Target) -> Unit): Outcome {
         val h = hands ?: return noHands; val named = a.what.isNotBlank(); val choose = { all: List<Pick.Thing> -> if (named) Pick.best(all, a.what) else Pick.nth(all, a.place) }
         if (System.currentTimeMillis() - since > 60_000) sought = ""
-        if (sought.isNotEmpty() && System.currentTimeMillis() - since < 15_000) { val end = System.currentTimeMillis() + 4500; while (!see(h).shows(sought) && System.currentTimeMillis() < end) delay(120); rest(700) }
-        var t = spot(h, if (named && a.place != 0) 5000 else 8000, choose)
+        // "No results": some pages say that for a moment while they are still looking, so it has to stay that way.
+        var empty = 0L; val barren = { p: Hands.Page -> val now = System.currentTimeMillis(); if (sought.isEmpty() || !Pick.nothing(p.text)) empty = 0 else if (empty == 0L) empty = now; empty > 0 && now - empty > 2200 }
+        if (sought.isNotEmpty() && System.currentTimeMillis() - since < 15_000) { val end = System.currentTimeMillis() + if (swift) 3500 else 4500; while (System.currentTimeMillis() < end) { val p = see(h); if (p.shows(sought) || barren(p)) break; delay(120) }; if (empty == 0L) rest(700) }
+        var t = spot(h, if (named && a.place != 0) 5000 else if (swift) 6000 else 8000, barren, choose)
+        if (t == null && barren(see(h))) { val x = sought; sought = ""; return Outcome(false, "*Nothing* came up for “$x”.", quiet = false) }
         // Something may be in the way, or it is further down.
-        if (t == null) { val p = see(h); if (sought.isEmpty() || !p.shows(sought)) Pick.away(p.things())?.let { press(h, p.items[it], spark); rest(900); t = spot(h, 2500, choose) } }
+        if (t == null) { val p = see(h); if (sought.isEmpty() || !p.shows(sought)) Pick.away(p.things())?.let { press(h, p.items[it], spark); rest(900); t = spot(h, 2500, what = choose) } }
         if (t == null && named && a.place != 0) t = spot(h, 1500) { Pick.nth(it, a.place) }
-        if (t == null && named && h.scroll(Dir.DOWN)) { rest(900); t = spot(h, 2500, choose) }
+        if (t == null && named && h.scroll(Dir.DOWN)) { rest(900); t = spot(h, 2500, what = choose) }
         val x = t; if (x == null) { h.numbers(true); return Outcome(false, "I can't tell which one that is.", stuck = (if (named) "I can't see “${a.what}” here." else "I can't tell which one that is.") + "| Which *number* is it?", options = listOf("Skip it")) }
         press(h, x, spark)
         // That was only a suggestion for the search if the line still stands there, with the same words in it.

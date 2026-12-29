@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
 /** Directs everything that happens on the real screen: the dolls, their bubbles, and what they are asked to do. */
 class Show(private val service: DollService, private val store: Store) : Stage, Pane.Fingers, Ear.Listener, Choreographer.FrameCallback {
     private val context: Context = service
-    private val wm = context.sys<WindowManager>()
+    private val wm = context.sys<WindowManager>(); private val loft = Loft(wm)
     private val audio = context.sys<AudioManager>()
     private val power = context.sys<PowerManager>()
     private val main = Handler(context.mainLooper)
@@ -111,7 +111,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             val p = panes[d.id]
             if (p == null) {
                 val c = Critter(d.model, d.look, world, habits, senses, this, System.nanoTime() + i * 7919L)
-                troupe.dolls += c; panes[d.id] = Pane(context, wm, c, this, painter).also { it.scale = scale }
+                troupe.dolls += c; panes[d.id] = Pane(context, loft, c, this, painter).also { it.scale = scale }
                 if (d.edge != 0) c.tuck(d.edge, d.high) else if (d.pinned) c.appear(d.home, d.high) else c.enter(d.home.coerceIn(0.1f, 0.9f))
                 greeting.remove(d.id)?.let { hello -> main.postDelayed({ if (panes[d.id]?.doll === c) hello(c) }, 1500) }
             } else {
@@ -151,7 +151,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         val w = screenW / scale.toFloat(); val k = w / world.w
         world.w = w; world.h = (floor - roof) / scale.toFloat(); for (c in troupe.dolls) c.x *= k
         panes.values.forEach { it.scale = scale }
-        survey(); decide(); if (bar.open) bar.show(screenW, screenH, roof)
+        survey(); decide(); if (bar.open) bar.show(screenW, screenH, roof, area)
     }
     fun turned() { measure(); menu?.close() }
 
@@ -202,7 +202,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     /** Out of sight for a moment, so that a screenshot shows the screen and nobody on it. */
     private var ducked = false
-    fun screen(on: Boolean) { asleep = !on; if (!on) { if (!summoned) ear.close(); voice.hush(); ear.follow(false) } else { borrowed = false; pulse.run(); main.removeCallbacks(catchUp); main.postDelayed(catchUp, 900) }; decide(); attend() }
+    fun screen(on: Boolean) { asleep = !on; if (!on) { if (!summoned) ear.close(); voice.hush(); ear.follow(false); hoist(null) } else { borrowed = false; pulse.run(); main.removeCallbacks(catchUp); main.postDelayed(catchUp, 900) }; decide(); attend() }
     fun hideFor(minutes: Int) { away = System.currentTimeMillis() + minutes * 60_000L; decide(); main.removeCallbacks(back); main.postDelayed(back, minutes * 60_000L) }
     private val back = Runnable { comeBack(); leader()?.react(Clip.WAVE, Sound.YES) }
     fun comeBack() { main.removeCallbacks(back); away = 0; decide() }
@@ -318,7 +318,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
 
     private val ALOUD = setOf(Topic.THOUGHT, Topic.MEET, Topic.REPLY, Topic.SLEEPY, Topic.HIDING)
-    private fun balloon(c: Critter) = balloons.getOrPut(c.model.id) { Balloon(context, wm, owner, store, { service.dark() }) { tapBubble(c) } }
+    private fun balloon(c: Critter) = balloons.getOrPut(c.model.id) { Balloon(context, loft, owner, store, { service.dark() }) { tapBubble(c) } }
     private val closers = HashMap<String, Runnable>()
     /** Hearing somebody out or ringing a bell: what it is working on has to wait with its news. */
     private fun taken(c: Critter) = listener === c && hearing != null || ringing === c
@@ -452,8 +452,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private var hearing: Speech.Thought? = null
     private fun names() = store.out.associate { it.id to listOf(it.name, it.model.name).distinct() }
 
-    /** [since]: the doll was called by name, in a sentence that began there. [brief]: a talk goes on, but nobody has to say anything. */
-    fun listen(c: Critter, held: Boolean, since: Long = -1L, brief: Boolean = false) {
+    /** [since]: the doll was called by name, in a sentence that began there, and [until] is about where the name ended. [brief]: a talk goes on, but nobody has to say anything. */
+    fun listen(c: Critter, held: Boolean, since: Long = -1L, brief: Boolean = false, until: Long = since) {
         stopRinging(); menu?.close(); stopListening()
         balloons.values.forEach { if (it !== balloons[c.model.id] && it.state.speech !== errand?.thought) it.hide() }
         if (!ear.allowed) { c.succeed(Clip.SHRUG); speak(c, "I need to *borrow the microphone* first.", chips = listOf(Chip("Allow", true) { hush(c); openApp("allow/mic") }), hold = 9f); return }
@@ -462,7 +462,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         // Whoever is at work goes on with it, quietly, behind these words.
         fresh(20_000); learned(1, 14); voice.hush(); talker.hush(); lend(c, since < 0 && !brief); easy = since >= 0 || brief; scribe.warm(); look()
         val by = names()[c.model.id].orEmpty(); hearing?.held = held && finger === c; if (!brief) hearing?.let { show(c, it) }
-        ear.start(since = since, brief = brief, cut = if (since >= 0) ({ Names.after(it, c.model.id, by) }) else null); ear.held = held && finger === c
+        ear.start(since = since, brief = brief, cut = if (since >= 0) Ear.Call(until) { Names.after(it, c.model.id, by) } else null); ear.held = held && finger === c
         if (worded(true)) talker.warm()
         // In the middle of a sentence nobody wants to hear a "hm?".
         if (since >= 0) main.postDelayed({ if (listener === c && hearing?.words.isNullOrEmpty() && mic.level < 0.4f) hum(c, Sound.LISTEN) }, 450)
@@ -484,15 +484,15 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         phones.hold(who.isNotEmpty() && store.afar); if (who == awaiting) return
         awaiting = who; tuning?.cancel(); tuning = scope.launch { mic.listen(if (who.isEmpty()) emptyList() else withContext(Dispatchers.Default) { Talker.sounds(context).calls(who) }) }
     }
-    /** "Hey Miso!" The sentence it was part of began at [since]. */
-    private fun called(id: String, since: Long) {
+    /** "Hey Miso!" The sentence it was part of began at [since], and [at] is where that was noticed: between a seventh and two thirds of a second after the name. */
+    private fun called(id: String, since: Long, at: Long) {
         val c = panes[id]?.doll ?: return
         // The phone's loudspeaker has just said that name itself, or somebody is being listened to already.
         if (ear.open || c.state == Critter.State.LEAVING || c.state == Critter.State.HELD || !phones.on && talker.said(names()[id].orEmpty())) return
         android.util.Log.i("dolls", "called $id"); stopRinging(); summon(); if (away > System.currentTimeMillis()) comeBack()
         // Ears that never close have heard it as well, and are writing the rest of the sentence down already.
-        if (ear.follows) { callee = id; addressed = SystemClock.elapsedRealtime() + 9000; prick(c); return }
-        listen(c, false, since)
+        if (ear.follows) { callee = id; firm = false; calledTo = at - NOTICED; addressed = SystemClock.elapsedRealtime() + 9000; prick(c); return }
+        listen(c, false, since, until = at - NOTICED)
     }
     /** Earphones were put in or taken out, or music has begun or stopped in them. */
     private fun plugged() {
@@ -557,9 +557,22 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private var posed: Speech.Line? = null
     /** Asks and waits. Null means "never mind", or no answer for a long time. */
     private suspend fun question(e: Errand, text: String, options: List<String> = emptyList(), other: Boolean = false): List<String>? {
-        while (taken(e.c) || !reachable) delay(150); val c = e.c; val answer = CompletableDeferred<List<String>?>(); awaited = answer
+        while (taken(e.c) || !reachable) delay(150); val c = e.c
+        // Somebody has gone on talking meanwhile. Either that is the answer already, or it is the next wish, and wishes do not wait behind a question.
+        queue.firstOrNull()?.let { n ->
+            if (replies(n, options)) { queue.removeFirst(); waiting(); if (balloons[n.c.model.id]?.state?.speech === n.thought) hush(n.c); if (n.c !== c) leave(n.c, n.thought); return n.said }
+            val short = text.split('|').firstOrNull { !it.trim().trimEnd('*', '~', '^', '_').endsWith("?") } ?: text
+            c.fail(); speak(c, short.trim(), hold = 2.2f); delay(if (diving) 1300 else 2200); return null
+        }
+        val answer = CompletableDeferred<List<String>?>(); awaited = answer
         inquire(c, text, options.take(4).map { o -> Chip(o, o == options[0]) { answer.complete(listOf(o)) } } + Chip("Never mind") { answer.complete(null) }, other) { awaited === answer }
-        try { return withTimeoutOrNull(75_000) { answer.await() } } finally { if (awaited === answer) { awaited = null; posed = null; asking?.cancel(); if (listener === c && ear.open) stopListening() }; if (errand === e && !taken(c)) { hush(c); show(c, e.thought) } }
+        try { return withTimeoutOrNull(if (diving) 40_000 else 75_000) { answer.await() } } finally { if (awaited === answer) { awaited = null; posed = null; asking?.cancel(); if (listener === c && ear.open) stopListening() }; if (errand === e && !taken(c)) { hush(c); show(c, e.thought) } }
+    }
+
+    /** Whether [n] was said as an answer rather than as something new: it makes no sense alone, or is one of the [options]. */
+    private fun replies(n: Errand, options: List<String>): Boolean {
+        val t = plain(n.said[0]); val p = n.plan; if (SKIP.matches(t) || p == null || brain.unsure(p) || p.steps.any { it is Act.Huh } || p.steps.all { it is Act.Say || it is Act.TapNumber }) return true
+        return options.any { Like.score(t.lowercase(), it) > 0.86f } || Hands.now?.numbered == true && Numbers.all(t.lowercase().removePrefix("number ")) != null
     }
 
     private suspend fun think(said: List<String>, open: Act.Ask? = null): Plan? = gate.withLock { brain.open = open; withContext(Dispatchers.Default) { runCatching { brain.understand(said) }.getOrNull() } }
@@ -628,7 +641,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                 // "Stop", while nothing is going on but a song: then the song is meant.
                 if (idle && !offered && songOnly(e.plan)) e.plan = Plan(listOf(Act.Media(Key.PAUSE)), 1f, e.said[0])
                 val plan = e.plan
-                if (doubt && brain.unsure(plan)) { leave(c, thought); return@withLock }
+                if (doubt && (brain.unsure(plan) || plan?.steps?.any { it is Act.Huh } == true)) { leave(c, thought); return@withLock }
                 // "Stop!" is the one thing that never waits for its turn.
                 if (plan != null && plan.steps.all { it is Act.Cancel } && errand != null) { halt(); return@withLock }
                 val now = errand; if (now == null) { begin(e); return@withLock }
@@ -932,7 +945,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     /** The dolls wear their rockets: they listen all the time, follow the screen, and fly to whatever they press. */
     private var diving = false; private var eyes: Hands? = null; private var grand = false
-    private val bar = BarWindow(context, wm, owner, store, { service.dark() }, ::earsOff, { order(it) }, { halt(); bars() }, { order("turn off skydive mode") })
+    private val bar = BarWindow(context, loft, owner, store, { service.dark() }, ::earsOff, { order(it) }, { halt(); bars() }, { order("turn off skydive mode") })
     /** The ears have been closed with the button on the bar. */
     private var plugs = false
     private fun earsOff() { plugs = !plugs; bar.state.ears = !plugs; follow() }
@@ -949,23 +962,27 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** Puts the rockets on or takes them off, whenever something about that has changed. */
     private fun dive() {
         val h = Hands.now; val on = store.skydive && h != null && panes.isNotEmpty(); val fresh = on != diving; val lead = leader()
-        if (fresh) { diving = on; android.util.Log.i("dolls", if (on) "rockets on" else "rockets off"); doer.swift = on; plugs = false; bar.state.ears = true; bar.state.thought = null; habits.thinksAloud = store.thinksAloud && !store.silent && !on; idea = null; ignored = 0; nextIdea = SystemClock.elapsedRealtime() + 7500; greeted = false; grand = on && (panes[lead?.model?.id]?.age ?: 0f) > 2f }
+        if (fresh) { diving = on; android.util.Log.i("dolls", if (on) "rockets on" else "rockets off"); doer.swift = on; plugs = false; bar.state.ears = true; bar.state.thought = null; habits.thinksAloud = store.thinksAloud && !store.silent && !on; idea = null; ignored = 0; divedAt = SystemClock.elapsedRealtime(); nextIdea = divedAt + 7500; greeted = false; grand = on && (panes[lead?.model?.id]?.age ?: 0f) > 2f }
         if (h !== eyes || fresh) { if (eyes !== h) runCatching { eyes?.watch(false) }; eyes = h; Hands.seen = if (on) ::seen else null; runCatching { h?.watch(on) }; if (!on) brain.scene = null }
         for (p in panes.values) { val c = p.doll; if (c.rocket == on || c.state == Critter.State.LEAVING || c.state == Critter.State.HELD) continue
             if (!on) c.suitDown(fresh && visible) else if (c !== lead || !grand) c.suitUp(false) else if (visible && !p.shy && errand?.said?.size != 0) { grand = false; c.suitUp(true) } }
-        if (fresh) { attend(); service.refresh() }; follow(); bars()
+        // From now on thoughts belong on the bar: a cloud that is still open would stay for good.
+        if (fresh && on) balloons.values.forEach { if (it.state.speech is Speech.Thought) it.hide() }
+        if (!on) hoist(null); if (fresh) { attend(); service.refresh() }; follow(); bars()
     }
+    /** The phone's own settings hide everything that floats. The layer of the hands stays, so that is where dolls and bar go while [app] is one of them. */
+    private fun hoist(app: String?) { if (loft.lift(if (diving && app != null && SETTINGS.containsMatchIn(app) && !locked) Hands.now?.glass else null)) { balloons.values.forEach { it.move() }; bars() } }
     /** Opens the ears for good, or closes them. */
     private fun follow() {
         val want = diving && !plugs && !asleep && System.currentTimeMillis() > away && ear.allowed && service.canHear() && ear.follower && !locked
         bar.state.always = ear.follower; if (want != ear.follows) { ear.follow(want); if (want) scribe.warm() }
     }
-    private fun bars() { if (diving && visible && !asleep) bar.show(screenW, screenH, roof) else if (bar.open) bar.hide() }
+    private fun bars() { if (diving && visible && !asleep) bar.show(screenW, screenH, roof, area) else if (bar.open) bar.hide() }
     override val deaf get() = talker.busy && !phones.on
 
     /** A new page has been read: what stands on it can be asked for by name, and an app that was opened is remembered for later. */
     private fun seen(p: Hands.Page) {
-        val s = doer.scene(p); val old = brain.scene; brain.scene = s
+        val s = doer.scene(p); val old = brain.scene; brain.scene = s; hoist(p.app)
         if (old?.app != s.app) { val now = LocalDateTime.now(); if (!s.home && store.ideas) brain.book.apps.firstOrNull { it.id.substringBefore('/') == s.app }?.let { a -> hunch().let { it.opened(a.id, now); learnt = it.saved(); store.uses = learnt } }; homeAt = if (s.home) SystemClock.elapsedRealtime() else 0L }
         if (old?.labels != s.labels) hint()
     }
@@ -984,8 +1001,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     // What is said while the ears are always open.
 
-    /** Somebody has been called by name, and until when that counts. */
-    private var callee: String? = null; private var addressed = 0L
+    /** Somebody has been called by name, and until when that counts. [calledTo]: about there the call ended in the sound. [firm]: the name was written down as well, so it was no mistake. */
+    private var callee: String? = null; private var addressed = 0L; private var calledTo = 0L; private var firm = false
     /** When something was done for somebody last. Right after that even half a sentence is meant for the dolls. */
     private var served = 0L
     /** Sentences in a row that made no sense. After a few of them it is a talk among people, and nobody's ears are bothered with it any more. */
@@ -998,9 +1015,9 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     override fun overheard(guesses: List<String>, sound: Ear.Sound) {
         val who = pricked; pricked = null; flow = null; val now = SystemClock.elapsedRealtime(); val id = callee.takeIf { now < addressed }; callee = null
-        val said = guesses.map { g -> if (id == null) g else Names.after(g, id, names()[id].orEmpty()).rest }.filter { it.isNotBlank() }
-        // Only the name so far: the wish is still to come.
-        if (id != null && said.isEmpty()) { callee = id; addressed = now + 8000; bar.state.thought = errand?.thought; pricked = who; return }
+        val said = if (id == null || sound.from > calledTo + Mic.RATE / 2) guesses else guesses.map { g -> val c = Names.after(g, id, names()[id].orEmpty()); if (c.sure && g.isNotBlank()) { firm = true; c.rest } else sound.since(calledTo)?.takeIf { it.length < c.rest.length } ?: c.rest }.filter { it.isNotBlank() }.distinct()
+        // Only the name so far: the wish is still to come, and nothing has to be taken off that one.
+        if (id != null && said.isEmpty()) { callee = id; calledTo = -1; addressed = now + 8000; bar.state.thought = errand?.thought; pricked = who; return }
         scope.launch { val mine = runCatching { judge(said, sound, id) }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("dolls", "overheard", it) }.getOrDefault(false)
             android.util.Log.i("dolls", "overheard: ${if (mine) "an order" else "not for us"}, judged in ${SystemClock.elapsedRealtime() - now} ms"); if (android.util.Log.isLoggable("dolls", android.util.Log.DEBUG)) android.util.Log.d("dolls", "overheard “${said.firstOrNull().orEmpty()}”"); if (!mine) { if (listener == null && flow == null) bar.state.thought = errand?.thought; if (who != null && listener !== who && errand?.c !== who && who.state == Critter.State.SERVING) who.release() } }
     }
@@ -1008,7 +1025,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private suspend fun judge(said: List<String>, sound: Ear.Sound, id: String?): Boolean {
         val c = id?.let { panes[it]?.doll } ?: leader() ?: return false
         if (awaited != null && said.isNotEmpty()) { hear(c, said, Speech.Thought(), spoken = true); return true }
-        val now = SystemClock.elapsedRealtime(); val named = id != null || now < addressed || said.take(3).any { Names.called(it, names()) != null }; val near = named || now - served < 12_000 || errand != null || idea != null || brain.open != null
+        val now = SystemClock.elapsedRealtime(); val named = (id != null || now < addressed) && firm || said.take(3).any { Names.called(it, names()) != null }; val near = named || id != null || now - served < 12_000 || errand != null || idea != null || brain.open != null
         suspend fun ponder(x: List<String>): Plan? = gate.withLock { withContext(Dispatchers.Default) { runCatching { if (named) brain.understand(x)?.takeIf { p -> !brain.unsure(p) && p.steps.none { it is Act.Huh } } else brain.overhear(x, near) }.getOrNull() } }
         withTimeoutOrNull(3000) { loaded.await() }
         var words = said; var plan = if (said.isEmpty()) null else ponder(said)
@@ -1035,13 +1052,15 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** What it knows about who opens what when. Forgotten as soon as somebody switches the suggestions off. */
     private fun hunch(): Hunch { if (store.uses != learnt) { learnt = store.uses; hunch = Hunch(learnt) }; return hunch }
     /** The app it has just suggested, and when. */
-    private var idea: App? = null; private var ideaAt = 0L; private var nextIdea = 0L; private var ignored = 0; private var greeted = false; private var homeAt = 0L
+    private var idea: App? = null; private var ideaAt = 0L; private var nextIdea = 0L; private var ignored = 0; private var greeted = false; private var homeAt = 0L; private var divedAt = 0L
     private val offeredApps = ArrayDeque<String>()
     /** "Shall we fly to YouTube?" Once right after the start, later only on the home screen, when nothing else is going on. */
     private fun suggest() {
         val now = SystemClock.elapsedRealtime()
         idea?.let { if (now - ideaAt > 14_000 && !ear.busy) { idea = null; brain.open = null; ignored++; nextIdea = now + 180_000L * (1 shl minOf(ignored, 4)); leader()?.let { c -> hush(c); if (c.state == Critter.State.SERVING && errand == null) c.release() } }; return }
         if (!diving || store.silent || !store.ideas || now < nextIdea || !visible || asleep || errand != null || listener != null || awaited != null || ringing != null || menu != null || pricked != null || ear.busy || talker.busy || brain.open != null || balloons.values.any { it.open } || audio.isMusicActive) return
+        // The first one belongs to putting the rocket on. If something came in between, it waits for the home screen like all the others.
+        if (now - divedAt > 25_000) greeted = true
         if (greeted && (homeAt == 0L || now - homeAt < 5000)) return
         val c = leader() ?: return; if (c.state != Critter.State.FREE || c.flying) return
         val app = hunch().guess(brain.book.apps, LocalDateTime.now(), offeredApps.toSet() + setOfNotNull(brain.book.apps.firstOrNull { it.id.substringBefore('/') == brain.scene?.app }?.id)) ?: return
@@ -1094,6 +1113,10 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     private fun stopRinging() { val c = ringing ?: return; ringing = null; voice.hush(); hush(c); c.succeed(Clip.NOD); resume(c) }
     private companion object {
+        /** A name is noticed only when it is over. Whatever was said longer ago than that is still part of the call. */
+        const val NOTICED = Mic.RATE * 65L / 100
+        /** The phone's settings, and the app that searches in them. */
+        val SETTINGS = Regex("(?:^|\\.)settings(?:$|\\.)")
         /** Answers to "what should I do?" that hand it over to a web search. */
         val WEB = Regex("(?:yes,? )?(?:please )?(?:search|google|look)(?: (?:the web|the internet|online|it up|it|for it|up|google|that|karo))*(?: for (?:it|that))?[.! ]*", RegexOption.IGNORE_CASE)
         /** Ways of saying which way a message goes, and that it should be tried once more. */

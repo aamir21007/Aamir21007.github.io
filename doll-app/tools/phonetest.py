@@ -219,6 +219,8 @@ if check(b is not None, "a doll is standing on the home screen"):
     sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(y)), "700"); time.sleep(0.7); shot("listening"); time.sleep(6); shot("listening-after")
 
 # ---- Commands --------------------------------------------------------------------------------------------
+# The settings make a list of everything in them when their search is opened for the first time. That takes a while here, and until then nothing is found.
+if not BRIEF: sh("am", "start", "-a", "android.settings.APP_SEARCH_SETTINGS"); time.sleep(4); shot("settings-search"); sh("input", "keyevent", "3"); time.sleep(1.5)
 gaps = []
 for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4), ("how old are you", 1.4), ("start a stopwatch", 2.2), ("rock paper scissors", 1.6), ("rock", 2.8), ("take milk off my list", 1.4), ("find my phone", 1.5), ("stop", 1.0), ("count down from 20", 3.0), ("stop", 1.0),
         ("what's the weather in Paris", 5.0), ("how much is 20 dollars in euros", 4.0), ("who was Ada Lovelace", 5.0), ("what's in the news", 5.0), ("please help me plan a small birthday party", 5.0), ("tell me a joke instead", 2.0), ("torch jalao aur gaana bajao", 3.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("what's the weather in Paris", 5.0)]):
@@ -284,6 +286,9 @@ if not BRIEF:
     did = [l.split("dolls   :")[-1].strip() for l in log("step ")[-12:]]; say("steps:", *did, sep="\n   "); check(any("picked in" in l for l in did[-4:]), "something was picked from the results")
     # Nothing fits: numbers come up, and it asks. What it does is read from its log: looking at the page from outside would take its hands away for a moment.
     order("open the one about purple elephants"); check(until(lambda: log("step asks about Pick"), 45), "nothing fits, so it asks which number"); time.sleep(1.5); shot("which-number"); order("skip it"); time.sleep(3)
+    # Whoever goes on talking is not kept waiting by a question, and a search that finds nothing is no reason for one.
+    asked = len(log("step asks")); order("open the one about purple elephants"); time.sleep(0.6); order("go home"); check(until(lambda: "launcher" in front(), 30), "a question does not hold up the next command"); shot("question-passed"); free()
+    order("search settings for qqzzxx and open the first result, then go home"); time.sleep(6); shot("nothing-found"); check(until(lambda: "launcher" in front(), 40), "a search without results does not hold anything up"); say("questions meanwhile:", len(log("step asks")) - asked); free()
     # The dark theme of the phone itself, found on the page where it lives.
     def dark(): return "yes" in sh("cmd", "uimode", "night").lower()
     order("turn on dark mode"); time.sleep(4); shot("dark-page"); check(until(dark, 25), "the whole phone goes dark"); time.sleep(4); shot("dark"); order("switch to light mode"); check(until(lambda: not dark(), 30), "and light again"); time.sleep(3)
@@ -303,7 +308,7 @@ if not BRIEF:
         done = until(lambda: any(l.startswith("playing ") for l in pressed()), 75); shot("film-playing"); check(done and any(l.startswith("playing The lantern keepers · Film") for l in pressed()), "gets past the offer, searches, picks the film itself and presses play")
         check(until(lambda: "skipped the ad" in pressed(), 25), "skips the advertisement"); shot("film-skipped"); say("pressed:", *pressed(), sep="\n   "); check(not any(l.startswith("wrong") for l in pressed()), "nothing else was pressed"); order("stop"); time.sleep(1)
         sh("am", "force-stop", "in.startv.hotstar"); logged = len(pressed()); order("open downloads on Hotstar"); check(until(lambda: log("step asks about Part"), 40), "asks again who is watching"); order("Ben"); check(until(lambda: "tab Downloads" in pressed()[logged:], 40), "finds the downloads in an app"); shot("film-downloads")
-        many = len(re.findall(r"\* Recent #", sh("dumpsys", "activity", "recents", t=30))); hands = len(log("step did Hand")); order("close all apps"); done = until(lambda: len(log("step did Hand")) > hands, 40); time.sleep(1.5); left = len(re.findall(r"\* Recent #", sh("dumpsys", "activity", "recents", t=30))); shot("all-closed"); say("apps in the list before and after:", many, left); check(done and left < many, "“close all apps” clears the list")
+        many = len(re.findall(r"\* Recent #", sh("dumpsys", "activity", "recents", t=30))); before = len(log("step did Hand")); order("close all apps"); done = until(lambda: len(log("step did Hand")) > before, 40); time.sleep(1.5); left = len(re.findall(r"\* Recent #", sh("dumpsys", "activity", "recents", t=30))); shot("all-closed"); say("apps in the list before and after:", many, left); check(done and left < many, "“close all apps” clears the list")
         for a in ("com.whatsapp", "in.startv.hotstar"): adb("uninstall", a, t=60)
     # What the real thing looks like, if it is on this phone. It changes all the time, so this is no test.
     apps = sh("pm", "list", "packages"); say("players:", [p for p in ("com.google.android.youtube", "com.google.android.apps.youtube.music", "com.spotify.music") if p in apps])

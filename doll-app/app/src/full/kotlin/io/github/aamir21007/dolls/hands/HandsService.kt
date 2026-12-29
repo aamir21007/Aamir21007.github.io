@@ -52,22 +52,26 @@ class HandsService : AccessibilityService(), Hands {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         // Numbers belong to the page they were made for.
         if (e?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.packageName != packageName && layer?.numbers?.isNotEmpty() == true && SystemClock.uptimeMillis() - since > 1200) numbers(false)
-        if (watching && e != null && e.packageName != packageName) glance()
+        if (watching && e != null && e.packageName != packageName) {
+            if (e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) slid = SystemClock.uptimeMillis()
+            glance(e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        }
     }
     override fun onInterrupt() {}
 
     // ---- Following the screen ------------------------------------------------------------------------
 
+    override val glass get() = sys<WindowManager>()
     private var watching = false; private var eyes: Handler? = null
     /** Counts the changes on the screen, and which of them has been read. */
-    @Volatile private var changes = 0; @Volatile private var known = -1; @Volatile private var last: Hands.Page? = null; private var glanced = 0L; private var planned = false
+    @Volatile private var changes = 0; @Volatile private var known = -1; @Volatile private var last: Hands.Page? = null; @Volatile private var glanced = 0L; @Volatile private var planned = false
     override val sight: Hands.Page? get() = last.takeIf { watching && known == changes && SystemClock.uptimeMillis() - acted > 240 }
     /** After something has been pressed the page needs a moment to show it. */
     @Volatile private var acted = 0L
-    private fun stir() { acted = SystemClock.uptimeMillis(); if (watching) main.post { glance() } }
+    private fun stir() { acted = SystemClock.uptimeMillis(); if (watching) main.post { glance(true) } }
 
     override fun watch(on: Boolean) {
-        watching = on; last = null; planned = false; eyes?.removeCallbacksAndMessages(null)
+        watching = on; last = null; planned = false; calm = QUICK; eyes?.removeCallbacksAndMessages(null)
         val i = runCatching { serviceInfo }.getOrNull()
         if (i != null) {
             i.eventTypes = if (on) AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or AccessibilityEvent.TYPE_VIEW_FOCUSED else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -75,15 +79,26 @@ class HandsService : AccessibilityService(), Hands {
         }
         if (on) { if (eyes == null) eyes = Handler(HandlerThread("eyes", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() }.looper); glance() }
     }
-    /** Something has changed: reads the page again soon, but never more than four times a second. */
-    private fun glance() {
-        changes++; if (!watching || planned) return; planned = true
-        eyes?.postDelayed({
-            planned = false; glanced = SystemClock.uptimeMillis(); val at = changes; val p = runCatching { look() }.getOrNull()
-            if (p != null && watching) { last = p; known = at; main.post { if (watching) Hands.seen?.invoke(p) } }
-            // It went on changing meanwhile.
-            if (at != changes) main.post { if (watching && !planned) { changes--; glance() } }
-        }, (glanced + 260 - SystemClock.uptimeMillis()).coerceIn(50, 260))
+    /** When a page was last sliding by, and how long it waits between two looks. */
+    @Volatile private var slid = 0L; @Volatile private var calm = QUICK
+    private val reading = Runnable { regard() }
+    /** Something has changed: reads the page again, but never more than four times a second. [soon]: it is another page. */
+    private fun glance(soon: Boolean = false) {
+        changes++; if (soon) calm = QUICK; if (!watching || planned && !soon) return
+        if (planned) eyes?.removeCallbacks(reading); planned = true; val c = calm
+        eyes?.postDelayed(reading, (glanced + c - SystemClock.uptimeMillis()).coerceIn(50, c))
+    }
+    private fun regard() {
+        // Being read takes an app some of its own time. While a page slides by under a finger that would make it stutter.
+        val now = SystemClock.uptimeMillis(); if (watching && now - slid < 180 && now - glanced < 1500) { eyes?.postDelayed(reading, 90); return }
+        planned = false; glanced = now; val at = changes; val p = runCatching { look() }.getOrNull()
+        if (p != null && watching) {
+            // Only a clock is ticking, or a film is running? Then every now and then is enough. Whoever has to press something looks for itself.
+            calm = if (p.app == last?.app && p.items.size == last?.items?.size) minOf(calm * 3 / 2, SLOW) else QUICK
+            last = p; known = at; main.post { if (watching) Hands.seen?.invoke(p) }
+        }
+        // It went on changing meanwhile.
+        if (at != changes) main.post { if (watching && !planned) { changes--; glance() } }
     }
 
     /** The page of the app in front, ignoring the dolls' own windows. */
@@ -121,14 +136,15 @@ class HandsService : AccessibilityService(), Hands {
         if (n == null || depth > 60 || budget[0]-- <= 0) return
         val seen = n.isVisibleToUser; if (!seen && !beyond) return
         val r = Rect(); n.getBoundsInScreen(r)
-        val own = listOf(n.text, n.contentDescription, if (Build.VERSION.SDK_INT >= 26) n.hintText else null).firstOrNull { !it.isNullOrBlank() }?.toString()?.trim().orEmpty()
+        // A calculator writes "×" on a key and calls it "multiply", which is what people say.
+        val all = listOf(n.text, n.contentDescription, if (Build.VERSION.SDK_INT >= 26) n.hintText else null).filter { !it.isNullOrBlank() }; val own = (all.firstOrNull { x -> x!!.any(Char::isLetterOrDigit) } ?: all.firstOrNull())?.toString()?.trim().orEmpty()
         var hit: AccessibilityNodeInfo? = n; var up = 0; while (hit != null && !hit.isClickable && up < 6) { hit = hit.parent; up++ }
         if ((if (beyond) !seen else r.width() > 4 && r.height() > 4) && (own.isNotEmpty() || n.isClickable)) out += Item(n, own, r, if (hit?.isClickable == true) hit else null)
         for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1, out, budget, beyond)
     }
     private fun items(beyond: Boolean = false): List<Item> { val out = ArrayList<Item>(); val b = intArrayOf(2600); walk(page, 0, out, b, beyond); return out }
 
-    override fun find(label: String) = best(items(), label, 0.66f)
+    override fun find(label: String) = best(items(), label, Find.SURE)
     override fun reveal(label: String) = best(items(beyond = true), label, 0.80f)?.also { (it.node as AccessibilityNodeInfo).performAction(AccessibilityAction.ACTION_SHOW_ON_SCREEN.id) }
 
     private fun best(all: List<Item>, label: String, least: Float): Hands.Target? =
@@ -318,5 +334,5 @@ class HandsService : AccessibilityService(), Hands {
             if (busy) postInvalidateOnAnimation() else if (numbers.isEmpty() && flyers.isEmpty()) { main.removeCallbacks(tidied); main.postDelayed(tidied, if (watching) 20_000 else 650) }
         }
     }
-    private companion object { const val PUFFS = 24 }
+    private companion object { const val PUFFS = 24; const val QUICK = 260L; const val SLOW = 1300L }
 }

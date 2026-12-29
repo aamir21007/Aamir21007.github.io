@@ -31,7 +31,7 @@ import kotlin.math.sqrt
  * leaves it. The last half minute is kept in memory and overwritten all the time, so that whoever writes down what is
  * said ([Scribe], or the phone's speech service) gets it from its very first word.
  */
-class Mic(private val context: Context, private val called: (id: String, since: Long) -> Unit) {
+class Mic(private val context: Context, /** Somebody has called [id]: the sentence began about there, and here it was noticed. */ private val called: (id: String, since: Long, at: Long) -> Unit) {
     private val main = Handler(context.mainLooper)
     private val audio = context.sys<AudioManager>()
 
@@ -173,7 +173,7 @@ class Mic(private val context: Context, private val called: (id: String, since: 
         s.acceptWaveform(FloatArray(b.size) { (b[it] / 32768f * gain).coerceIn(-1f, 1f) }, RATE)
         while (k.isReady(s)) {
             if (tried) k.decode(s) else { canary.careful { k.decode(s) }; tried = true }; val id = k.getResult(s).keyword; if (id.isEmpty()) continue
-            k.reset(s); val since = (now - RATE * 19 / 10).coerceAtLeast(0); Log.i("dolls", "called: $id"); main.post { if (!over) called(id, since) }
+            k.reset(s); val since = (now - RATE * 19 / 10).coerceAtLeast(0); Log.i("dolls", "called: $id"); val at = now; main.post { if (!over) called(id, since, at) }
         }
     }
 

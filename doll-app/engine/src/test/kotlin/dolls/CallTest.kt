@@ -8,6 +8,15 @@ import kotlin.test.*
 class CallTest {
     private fun after(said: String, id: String = "miso", vararg names: String = arrayOf("Miso")) = Names.after(said, id, names.toList())
 
+    @Test fun `a name that was written down differently takes no word of the wish with it`() {
+        for ((said, name, want) in listOf(Triple("Hey duch scroll down a little", "Dot", "scroll down a little"), Triple("Hey da what's the weather like to-day", "Dot", "what's the weather like to-day"), Triple("Hey do send a message to sarah", "Dune", "send a message to sarah"),
+            Triple("Hey pud dle call mom", "Puddle", "call mom"), Triple("Hey rump us open maps", "Rumpus", "open maps"), Triple("Hey do", "Dune", ""), Triple("Hay coral", "Coral", ""))) assertEquals(want, after(said, name.lowercase(), name).rest, said)
+    }
+    @Test fun `a call that nobody recognised is found by what comes after it`() {
+        for ((said, wish, want) in listOf(Triple("Cape home turn on the light", "Turn on the light", "turn on the light"), Triple("Cape home ¦ turn on the light", "Turn on the light", "turn on the light"), Triple("hey bomb play some jazz", "Play some jazz", "play some jazz"), Triple("turn on the light", "Turn on the light", "turn on the light"),
+            Triple("K-pop open youtube", "Open YouTube", "open youtube"), Triple("a palm stop", "Stop", "stop"), Triple("Cape home", "Turn on the light", "Cape home"), Triple("something else entirely", "", "something else entirely"), Triple("Cape home play despacito", "Turn on the light", "Cape home play despacito"))) assertEquals(want, Names.without(said, wish), said)
+    }
+
     @Test fun `the call goes, the wish stays`() {
         assertEquals("open the camera", after("hey miso open the camera").rest)
         assertEquals("open the camera", after("Hey me so open the camera").rest)

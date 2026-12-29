@@ -22,6 +22,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import dolls.brain.Heard
 import dolls.brain.Names
+import dolls.voice.Script
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.core.Tongue
 import io.github.aamir21007.dolls.doer.Phone
@@ -55,8 +56,13 @@ class Ear(private val context: Context, private val store: Store, private val mi
         val deaf: Boolean
     }
     enum class Trouble { NOTHING, MIC, NONE, NETWORK, BUSY, OFFLINE }
-    /** A place in the sound of the last half minute. */
-    class Sound(val from: Long, val to: Long)
+    /** A place in the sound of the last half minute, and what our own scribe has written down there: where each line begins, and its words. */
+    class Sound(val from: Long, val to: Long, private val lines: List<Pair<Long, Script.Line>> = emptyList()) {
+        /** What was said from [at] on, or null if nobody has written along. */
+        fun since(at: Long): String? = if (lines.isEmpty()) null else lines.map { (from, l) -> l.since((at - from) / Mic.RATE.toFloat()) }.filter { it.isNotBlank() }.joinToString(" ¦ ")
+    }
+    /** Somebody was called, and that is no part of the wish. [name] takes it off, and it ended about [until] in the sound. */
+    class Call(val until: Long, val name: (String) -> Names.Call)
 
     private val main = Handler(context.mainLooper)
     private val audio = context.sys<AudioManager>()
@@ -80,8 +86,8 @@ class Ear(private val context: Context, private val store: Store, private val mi
 
     /** The sound comes from [mic], and the request starts there, at sample [from]. Below zero the phone's service has a microphone of its own. */
     private var from = -1L; private var start = -1L; private var pour: Mic.Pour? = null; private var poured = 0L
-    /** Takes "Hey Miso" off the first words, for each of the two. [named]: something like the name was really among them. */
-    private var cut: ((String) -> Names.Call)? = null; private var ownCut: ((String) -> Names.Call)? = null
+    /** Takes "Hey Miso" off the first words, for each of the two. [named]: something like the name was really among them. [vouched]: the phone's service has understood it, too. */
+    private var cut: Call? = null; private var ownCut: Call? = null; private var hailed = false; private var vouched = true
     var named = true; private set
     /** Nobody has to say anything. */
     private var brief = false
@@ -99,10 +105,10 @@ class Ear(private val context: Context, private val store: Store, private val mi
      * [other]: try the other language this time. [since]: the request began there, in the same breath as a name; [cut]
      * takes that name off. [brief]: it is fine if nobody says anything.
      */
-    fun start(other: Boolean = false, since: Long = -1L, brief: Boolean = false, cut: ((String) -> Names.Call)? = null) {
+    fun start(other: Boolean = false, since: Long = -1L, brief: Boolean = false, cut: Call? = null) {
         val both = store.tongue == Tongue.BOTH; val hindi = store.tongue == Tongue.HINDI || both && (store.lately == HINDI) != other
         talk = Heard(sense = sense); own = null; told = true; ending = 0; silences = 0; stumbles = 0; voiced = 0; began = now(); held = false; tongue = if (both) (if (hindi) HINDI else null) else null
-        this.cut = cut; ownCut = cut; this.brief = brief; from = -1; start = -1; named = cut == null; val service = usual || offline
+        this.cut = cut; ownCut = cut; hailed = cut != null; vouched = cut == null; this.brief = brief; from = -1; start = -1; named = cut == null; val service = usual || offline
         // Our own scribe knows no Hindi. If that is what is spoken and the service does not take our sound, the service gets the microphone.
         val mine = scribe.fit && (takes || !hindi); val home = store.onPhone || !usual || offline && !noPack && (System.currentTimeMillis() < adrift || !Phone.online(context))
         when {
@@ -125,12 +131,23 @@ class Ear(private val context: Context, private val store: Store, private val mi
     private inner class Writes(val id: Int) : Scribe.Reader {
         private fun mine() = id == turn && open && own != null
         override fun voice(until: Long) { if (mine()) { voiced = until; own?.voice(until); talk.voice(until) } }
-        override fun draft(text: String) { if (mine()) { own?.partial(strip(text), now()); show() } }
-        override fun line(text: String, from: Long, to: Long) { if (!mine()) return; own?.segment(listOf(strip(text)), now()); if (own?.empty == false) ownCut = ownCut?.let { { x -> Names.Call(x, named) } }; show() }
-        private fun strip(text: String): String { val c = ownCut?.invoke(text) ?: return text; if (c.sure) named = true; return c.rest }
+        override fun draft(line: Script.Line, from: Long) { if (mine()) { own?.partial(strip(line, from), now()); show() } }
+        override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; own?.segment(if (line == null) emptyList() else listOf(strip(line, from)), now()); if (own?.empty == false) ownCut = null; show() }
+        /** Names are spelled in many ways. If this one is not to be found, the clock knows which words belong to the call. */
+        private fun strip(l: Script.Line, from: Long): String {
+            // What begins after the call has nothing to do with it any more, not even if it sounds like a name.
+            val k = ownCut ?: return l.text; if (l.text.isBlank()) return ""; if (from > k.until + Mic.RATE / 4) return l.text; val c = k.name(l.text); if (c.sure) { named = true; return c.rest }
+            val late = l.since((k.until - from) / Mic.RATE.toFloat()); return if (late.length < c.rest.length) late else c.rest
+        }
     }
     /** The words so far, from whoever has got further. */
-    private fun show() { val a = talk.text; val b = own?.text.orEmpty(); (if (a.length >= b.length * 3 / 4) a else b).ifBlank { b.ifBlank { a } }.takeIf { it.isNotBlank() }?.let(heard::partial) }
+    private fun show() { val a = if (stray) "" else talk.text; val b = own?.text.orEmpty(); (if (a.length >= b.length * 3 / 4) a else b).ifBlank { b.ifBlank { a } }.takeIf { it.isNotBlank() }?.let(heard::partial) }
+
+    /**
+     * The phone's service has written down a few words and no name, while our scribe, who knows where the call ended, has
+     * nothing yet: then those words are the call, whatever they look like. "Hey Pom" can become "Cape home".
+     */
+    private val stray get() = hailed && !vouched && own?.empty == true && !talk.empty && talk.text.count { it == ' ' } < 3
 
     /** Looks at the clock a few times a second: has everything been said? */
     private val clock = object : Runnable { override fun run() {
@@ -139,7 +156,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
         when {
             ending > 0 -> if (known(t)) { deliver(); return }
             held -> Unit
-            talk.empty && o?.empty != false -> if (t - began > 40_000 || t - maxOf(began, voiced) > if (brief) 7000 else if (cut != null) 9000 else 14_000) { fail(Trouble.NOTHING); return }
+            (talk.empty || stray) && o?.empty != false -> if (t - began > 40_000 || t - maxOf(began, voiced) > if (brief) 7000 else if (hailed) 9000 else 14_000) { fail(Trouble.NOTHING); return }
             !talk.empty && talk.over(t) || o != null && !o.empty && o.over(t) || t - began > 120_000 -> wrap()
         }
         if (open) main.postDelayed(this, if (from >= 0) 50 else 120)
@@ -174,7 +191,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
     private fun deliver() { val g = guesses(); val s = if (start >= 0) Sound(start, mic.now) else null; shut(); if (g.isEmpty()) heard.trouble(Trouble.NOTHING) else heard.done(g, s) }
     /** What both have understood, the likelier one first: that is the service if it has finished, or whoever has more words. */
     private fun guesses(): List<String> {
-        val a = talk.guesses; val b = own?.guesses.orEmpty(); if (a.isEmpty()) return b; if (b.isEmpty()) return a
+        val b = own?.guesses.orEmpty(); val a = (if (stray) emptyList() else talk.guesses).let { l -> if (hailed && !vouched && b.isNotEmpty()) l.map { Names.without(it, b[0]) }.distinct() else l }; if (a.isEmpty()) return b; if (b.isEmpty()) return a
         val long = { t: String -> t.count { it == ' ' } }; val (x, y) = if (long(a[0]) + (if (talk.open) 0 else 2) >= long(b[0])) a to b else b to a
         return (listOf(x[0], y[0]) + x.drop(1) + y.drop(1)).distinct().take(7)
     }
@@ -208,7 +225,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
         if (!whole) q.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE); return q
     }
     /** The call itself is no part of the wish. */
-    private fun wish(text: String): String { val c = cut?.invoke(text) ?: return text; if (c.sure) named = true; return c.rest }
+    private fun wish(text: String): String { val c = cut?.name?.invoke(text) ?: return text; if (c.sure && text.isNotBlank()) { named = true; vouched = true }; return c.rest }
 
     private inner class Listens(val r: SpeechRecognizer, val id: Int) : RecognitionListener {
         private fun mine() = id == session && open && !told
@@ -226,8 +243,8 @@ class Ear(private val context: Context, private val store: Store, private val mi
         override fun onEndOfSegmentedSession() { if (mine()) if (ending > 0) end() else if (talk.empty) silence() else next(id) }
         /** It has said all it knows. */
         private fun end() { told = true; if (known(now())) deliver() }
-        private fun segment(p: Bundle?) { val t = texts(p); talk.segment(t.map(::wish), now()); if (t.isNotEmpty()) cut = cut?.let { { x -> Names.Call(x, named) } }; if (!talk.empty) show() }
-        private fun silence() { if (++silences > 1 && !held && cut == null) miss(Trouble.NOTHING) else next(id) }
+        private fun segment(p: Bundle?) { val t = texts(p); talk.segment(t.map(::wish), now()); if (t.isNotEmpty()) cut = null; if (!talk.empty) show() }
+        private fun silence() { if (++silences > 1 && !held && !hailed) miss(Trouble.NOTHING) else next(id) }
         override fun onError(code: Int) {
             if (!mine()) return; Log.i("dolls", "ears: error $code, ${if (local) "offline" else "online"}${if (from >= 0) ", our sound" else ""}${if (said) ", in the middle" else ""}")
             // It wants a microphone, not sound that somebody hands over.
@@ -286,7 +303,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
     private fun texts(p: Bundle?): List<String> = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
 
     /** Enough said: work with what was heard so far. */
-    fun finish() { held = false; if (!open) return; val none = talk.empty && own?.empty != false; if (none && now() - began < 600) return; wrap() }
+    fun finish() { held = false; if (!open) return; val none = (talk.empty || stray) && own?.empty != false; if (none && now() - began < 600) return; wrap() }
     private fun drop() { recognizer?.let { r -> runCatching { r.cancel(); r.destroy() } }; recognizer = null; pour?.close(); pour = null }
     private fun shut() { session++; turn++; open = false; ending = 0; held = false; told = true; main.removeCallbacks(clock); drop(); if (own != null) scribe.stop(); own = null; from = -1; start = -1; quieten(false); if (follows) tune() else { mic.release(); mic.back() } }
     fun close() { if (open) shut() }
@@ -297,7 +314,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
 
     /** The ears never close: whatever is said is handed over as soon as it has been quiet for one second. */
     var follows = false; private set
-    private var line = Heard(brisk = true); private var lineFrom = 0L; private var lineVoice = 0L; private var lineTo = 0L; private var spoke = false; private var muted = false
+    private var line = Heard(brisk = true); private var lineFrom = 0L; private var lineVoice = 0L; private var lineTo = 0L; private var spoke = false; private var muted = false; private val lines = ArrayList<Pair<Long, Script.Line>>()
     /** Somebody is speaking right now, or was a moment ago. */
     val busy get() = follows && now() - lineVoice < 350
     /** Whether this phone can do that. */
@@ -312,15 +329,15 @@ class Ear(private val context: Context, private val store: Store, private val mi
         mic.hold { at ->
             if (id != turn || !follows || open) return@hold
             if (at == null) { main.postDelayed({ if (id == turn && follows && !open) tune() }, 3000); return@hold }
-            lineFrom = at; scribe.start(at, Follows(id)); main.removeCallbacks(beat); main.post(beat)
+            lineFrom = at; scribe.start(at, Follows(id), always = true); main.removeCallbacks(beat); main.post(beat)
         }
     }
-    private fun fresh() { line = Heard(brisk = true); spoke = false; lineFrom = if (lineTo > 0) lineTo else mic.now; ahead?.close(); ahead = null }
+    private fun fresh() { line = Heard(brisk = true); lines.clear(); spoke = false; lineFrom = if (lineTo > 0) lineTo else mic.now; ahead?.close(); ahead = null }
     private inner class Follows(val id: Int) : Scribe.Reader {
         private fun mine() = id == turn && follows && !open
         override fun voice(until: Long) { if (!mine()) return; if (!spoke) { spoke = true; val gone = ((now() - until) * Mic.RATE / 1000); lineFrom = maxOf(lineTo, mic.now - gone - Mic.RATE * 3 / 4); early() }; lineVoice = until; line.voice(until) }
-        override fun draft(text: String) { if (mine()) { line.partial(text, now()); heard.partial(line.text) } }
-        override fun line(text: String, from: Long, to: Long) { if (mine()) { lineTo = to; line.segment(listOf(text), now()); if (!line.empty) heard.partial(line.text) } }
+        override fun draft(line: Script.Line, from: Long) { if (mine()) { this@Ear.line.partial(line.text, now()); heard.partial(this@Ear.line.text) } }
+        override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; lineTo = to; val h = this@Ear.line; h.segment(listOfNotNull(line?.text), now()); if (line != null) lines += from to line; if (!h.empty) heard.partial(h.text) }
     }
     private val beat = object : Runnable { override fun run() {
         if (!follows || open) return; val t = now(); heard.level(mic.level)
@@ -328,7 +345,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
         if (heard.deaf) { if (!muted) { muted = true; scribe.stop(); ahead?.close(); ahead = null } } else if (muted) { tune(); return }
         else if (spoke && t - lineVoice >= (if (line.empty) 1000 else line.patience())) {
             // The last words are still being written down. That never takes long.
-            if (scribe.settled || t - lineVoice > 3500) { val s = Sound(lineFrom, mic.now); val g = line.guesses; kept?.close(); kept = ahead; ahead = null; fresh(); heard.overheard(g, s) }
+            if (scribe.settled || t - lineVoice > 3500) { val s = Sound(lineFrom, mic.now, lines.toList()); val g = line.guesses; kept?.close(); kept = ahead; ahead = null; fresh(); heard.overheard(g, s) }
         } else if (spoke && mic.now - lineFrom > Mic.RATE * 28L) fresh()
         main.postDelayed(this, 40)
     } }

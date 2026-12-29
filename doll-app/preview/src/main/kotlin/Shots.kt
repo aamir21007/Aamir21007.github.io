@@ -1,12 +1,14 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.*
 import dolls.brain.App
 import dolls.brain.Examples
@@ -48,6 +50,23 @@ fun shot(file: String, w: Int = 1080, h: Int = 2340, density: Float = 2.75f, fra
     loop.pump(0); var img = s.render(0)
     for (i in 1..frames) { val t = i * 33_333_333L; platformFilming(i > frames - 3 || also.keys.any { it - i in 0..2 }); loop.pump(t); step(s, i); loop.pump(t); img = s.render(t); also[i]?.let { File(it).writeBytes(img.encodeToData()!!.bytes) } }
     File(file).apply { parentFile?.mkdirs() }.writeBytes(img.encodeToData()!!.bytes); s.close(); println(file)
+}
+
+/** The bar while somebody speaks: every size its window had, and if [file] is given, picture by picture what it looked like. */
+fun barFilm(file: String? = null): List<IntSize> {
+    val b = BarState(); val sizes = ArrayList<IntSize>(); val w = 900; val h = 200; val shots = ArrayList<org.jetbrains.skia.Image>(); val loop = Loop()
+    val s = ImageComposeScene(w, h, Density(2.5f), coroutineContext = loop) { CompositionLocalProvider(LocalFaces provides faces, LocalWorker provides EmptyCoroutineContext) {
+        Box(Modifier.fillMaxSize().background(Color(0xFFB9C7CF)), Alignment.TopCenter) { Box(Modifier.onSizeChanged { sizes += it }.border(1.dp, Color.Red)) { FlightBar(b, BarKeys({}, {}, {}, {}, {}, { _, _ -> }, {})) } }
+    } }
+    val t = Speech.Thought(); loop.pump(0); s.render(0)
+    for (i in 1..150) {
+        when (i) { 30 -> { b.thought = t; t.hear("open YouTube") }; 55 -> t.hear("open YouTube and search for train videos"); 80 -> { t.heard = true; t.step("Opening YouTube") }; 110 -> b.thought = null }
+        val at = i * 16_666_667L; loop.pump(at); val img = s.render(at)
+        if (file != null && i >= 29 && (i - 30) % 25 in listOf(-1, 0, 1, 2, 4, 6, 9, 13, 20)) shots += img
+    }
+    s.close()
+    if (file != null) { val sheet = org.jetbrains.skia.Surface.makeRasterN32Premul(w * 4, h * ((shots.size + 3) / 4)); for ((i, x) in shots.withIndex()) sheet.canvas.drawImage(x, (i % 4) * w.toFloat(), (i / 4) * h.toFloat()); File(file).apply { parentFile?.mkdirs() }.writeBytes(sheet.makeImageSnapshot().encodeToData()!!.bytes); println("$file $sizes") }
+    return sizes
 }
 
 fun main(args: Array<String>) {
@@ -102,6 +121,7 @@ fun main(args: Array<String>) {
             }
         }
     }
+    if (on("barfilm")) barFilm("$out/barfilm.png")
     if (on("glyphs")) shot("$out/glyphs.png", 1200, 700, 2f, 2) { CompositionLocalProvider(LocalTones provides Tones(0f)) { @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.fillMaxSize().background(Color(0xFFEAF1EA)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { for (n in Glyphs.all.keys) { Glyph(n, 48.dp); Badge(n, Color(0xFF3E8E66)) } } } }
     fun app(name: String, dark: Boolean, st: Store, frames: Int = 70, w: Int = 1080, h: Int = 2340, tap: Offset? = null, wheel: Float = 0f, letters: Float = 1f, setup: (Way, Pretend) -> Unit = { _, _ -> }) {
         if (!on(name)) return; val o = Pretend(st).also { it.access = Access(true, true, true, true, true, true, true, true, true, true) }; val way = Way().also { it.star = st.lead }; setup(way, o); st.mode = if (dark) Mode.NIGHT else Mode.DAY

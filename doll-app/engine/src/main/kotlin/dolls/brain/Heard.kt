@@ -26,8 +26,8 @@ class Heard(/** One second of quiet always means "that was it", whatever has bee
 
     /** The next guess at what is being said right now. */
     fun partial(text: String, now: Long) { val t = own(text); if (t.isBlank() || t == loose) return; loose = t; last = now }
-    /** One stretch of speech is over, and this is what it was. */
-    fun segment(guesses: List<String>, now: Long) { val g = guesses.map(::own).filter { it.isNotBlank() }.distinct(); if (g.isEmpty()) { keep(); return }; if (loose.isBlank()) last = now; parts += g; loose = "" }
+    /** One stretch of speech is over, and this is what it was. Blank guesses: it was nothing, whatever it sounded like halfway. No guesses at all: nobody knows. */
+    fun segment(guesses: List<String>, now: Long) { val g = guesses.map(::own).filter { it.isNotBlank() }.distinct(); if (g.isEmpty()) { if (guesses.isEmpty()) keep() else loose = ""; return }; if (loose.isBlank()) last = now; parts += g; loose = "" }
     /** The recogniser has given up in the middle of a stretch: what it had so far counts. */
     fun keep() { if (loose.isNotBlank()) parts += listOf(loose); loose = "" }
     /** How loud it is, from 0 to 1. Somebody who is speaking is not finished, even if the words lag behind. */

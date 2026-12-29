@@ -27,6 +27,14 @@ class HeardTest {
         assertTrue(wait("turn on the torch that's all") < 500); assertEquals(listOf<Act>(Act.Torch(true)), brain.understand(listOf("turn on the torch that's all"), now)!!.steps)
     }
 
+    @Test fun `a stretch that turns out to be nothing leaves nothing behind`() {
+        // "Hey Pom" looked like "Cape home" halfway, and was cut away in the end.
+        val h = heard(); h.partial("Cape home", 200); h.segment(listOf(""), 500); assertTrue(h.empty); assertEquals("", h.text); assertEquals(emptyList(), h.guesses)
+        h.partial("turn on", 900); h.segment(listOf("turn on the light"), 1500); assertEquals("turn on the light", h.text)
+        // Nobody knows any more what it was: then the draft is better than nothing.
+        val k = heard(); k.partial("open YouTube", 200); k.segment(emptyList(), 500); assertEquals("open YouTube", k.text)
+    }
+
     @Test fun `somebody who is still speaking is never cut off`() {
         val h = heard(); for (i in 0..20) h.level(0.1f, i * 100L); h.partial("turn on the torch", 2000)
         // The words lag behind, but the voice goes on.

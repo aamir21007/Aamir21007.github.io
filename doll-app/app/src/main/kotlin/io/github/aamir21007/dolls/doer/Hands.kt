@@ -2,6 +2,7 @@ package io.github.aamir21007.dolls.doer
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,6 +52,8 @@ interface Hands {
 
     // Skydive Mode:
 
+    /** Puts up windows that no other app can hide. */
+    val glass: WindowManager
     /**
      * Follows what happens on the screen all the time, instead of only looking when there is something to do. Every
      * change is read once and forgotten with the next one. Nothing of it is written down or leaves the phone.

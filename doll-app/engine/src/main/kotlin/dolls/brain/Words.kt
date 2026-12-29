@@ -109,6 +109,8 @@ object Like {
         return if (hit == 0) 0f else max(hit / max(n, m).toFloat(), (if (a[0] == b[0]) j + 0.4f * (1 - j) else j) * 0.96f)
     }
 
+    /** How much of the two is spelled the same way, whatever they sound like. */
+    fun spelled(a: String, b: String) = ratio(a.replace(" ", ""), b.replace(" ", ""))
     private fun ratio(a: String, b: String): Float {
         val n = a.length; val m = b.length; if (n == 0 || m == 0) return 0f
         var p2 = IntArray(m + 1); var p = IntArray(m + 1) { it }; var c = IntArray(m + 1)

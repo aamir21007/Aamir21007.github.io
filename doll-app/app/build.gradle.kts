@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.aamir21007.dolls"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.0"
+        versionCode = 11
+        versionName = "3.1"
     }
 
     flavorDimensions += "hands"

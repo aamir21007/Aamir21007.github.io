@@ -58,11 +58,11 @@ class Owner : LifecycleOwner, SavedStateRegistryOwner {
 
 /** The bubble that belongs to one doll and follows it around. */
 @SuppressLint("ViewConstructor")
-class Balloon(private val context: Context, private val wm: WindowManager, private val owner: Owner, private val store: Store, private val dark: () -> Boolean, private val poked: () -> Unit) {
+class Balloon(private val context: Context, private val loft: Loft, private val owner: Owner, private val store: Store, private val dark: () -> Boolean, private val poked: () -> Unit) {
     val state = BubbleState()
     private val density = context.resources.displayMetrics.density
-    private val params = floating(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
-    private var view: ComposeView? = null
+    private var params = floating(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
+    private var view: ComposeView? = null; private var by: WindowManager? = null
     private val remove = Runnable { drop() }
     private var headX = 0; private var headY = 0; private var footY = 0; private var screenW = 0; private var top = 0; private var area = Rect(); private var hold = Gravity.LEFT
     val open get() = state.speech != null
@@ -80,22 +80,30 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
     fun show(s: Speech) {
         state.dark = dark(); state.speech = s; born = System.nanoTime()
         val old = view
-        if (old != null) { old.removeCallbacks(remove); return }
+        if (old != null) old.removeCallbacks(remove) else raise()
+    }
+    private fun raise() {
         val v = ComposeView(context); owner.adopt(v); view = v
         v.setContent { Dressed(context, store) { SpeechBubble(state, store.pixelType, poked) { drop() } } }
         v.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) v.post { place(true) } }
-        params.alpha = 0f; runCatching { wm.addView(v, params) }.onFailure { view = null }
+        params.alpha = 0f; by = loft.add(v, params); if (by == null) view = null
         v.post { params.alpha = 1f; place(true) }
+    }
+
+    /** Off to the other layer, if there is another one now. */
+    fun move() {
+        val old = view ?: return; val was = by; if (was === loft.now || state.speech == null) return
+        params = WindowManager.LayoutParams().also { it.copyFrom(params) }; old.removeCallbacks(remove); raise(); runCatching { was?.removeViewImmediate(old) }
     }
 
     /** Fades out; the window goes once that has played. */
     fun hide() { if (state.speech == null) return; state.speech = null; view?.postDelayed(remove, 420) }
-    fun drop() { state.speech = null; view?.let { it.removeCallbacks(remove); runCatching { wm.removeViewImmediate(it) } }; view = null; push = 0f }
+    fun drop() { state.speech = null; view?.let { it.removeCallbacks(remove); runCatching { by?.removeViewImmediate(it) } }; view = null; push = 0f }
 
     /** Whether it is in front of that place, and out of the way for a moment. */
     fun covers(x: Float, y: Float): Boolean { val v = view ?: return false; if (!open || v.width == 0) return false; v.getLocationOnScreen(spot); return x >= spot[0] && x < spot[0] + v.width && y >= spot[1] && y < spot[1] + v.height }
     private val spot = IntArray(2)
-    fun duck(ms: Long) { val v = view ?: return; val f = params.flags; params.alpha = 0f; params.flags = f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; runCatching { wm.updateViewLayout(v, params) }; v.postDelayed({ if (view === v) { params.alpha = 1f; params.flags = f and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); runCatching { wm.updateViewLayout(v, params) } } }, ms) }
+    fun duck(ms: Long) { val v = view ?: return; val f = params.flags; params.alpha = 0f; params.flags = f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; runCatching { by?.updateViewLayout(v, params) }; v.postDelayed({ if (view === v) { params.alpha = 1f; params.flags = f and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); runCatching { by?.updateViewLayout(v, params) } } }, ms) }
 
     /** [area] is the part of the screen that windows are measured against. */
     fun follow(x: Int, head: Int, foot: Int, width: Int, roof: Int, area: Rect) { headX = x; headY = head; footY = foot; screenW = width; top = roof; this.area = area; aim() }
@@ -118,52 +126,61 @@ class Balloon(private val context: Context, private val wm: WindowManager, priva
         if (force) aim(); val t = if (state.below) rest else maxOf(rest - push.roundToInt(), minOf(rest, top))
         val px = when (hold) { Gravity.LEFT -> x; Gravity.RIGHT -> area.width() - x - v.width; else -> headX - area.width() / 2 }; val py = if (state.below) t else area.height() - t - v.height
         val g = hold or (if (state.below) Gravity.TOP else Gravity.BOTTOM)
-        if (force || params.x != px || params.y != py || params.gravity != g) { params.x = px; params.y = py; params.gravity = g; runCatching { wm.updateViewLayout(v, params) } }
+        if (force || params.x != px || params.y != py || params.gravity != g) { params.x = px; params.y = py; params.gravity = g; runCatching { by?.updateViewLayout(v, params) } }
     }
 }
 
 /** The window of the flight bar: small, always on top, and wherever somebody has pushed it. */
 @SuppressLint("ViewConstructor")
-class BarWindow(private val context: Context, private val wm: WindowManager, private val owner: Owner, private val store: Store, private val dark: () -> Boolean, ears: () -> Unit, say: (String) -> Unit, stop: () -> Unit, off: () -> Unit) {
+class BarWindow(private val context: Context, private val loft: Loft, private val owner: Owner, private val store: Store, private val dark: () -> Boolean, ears: () -> Unit, say: (String) -> Unit, stop: () -> Unit, off: () -> Unit) {
     val state = BarState()
-    private val density = context.resources.displayMetrics.density; private val params = floating(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT); private var view: ComposeView? = null
-    private var screenW = 0; private var screenH = 0; private var roof = 0
+    private val density = context.resources.displayMetrics.density; private var view: ComposeView? = null; private var by: WindowManager? = null
+    /** Held by its middle, so it can change its size without jumping to the side. */
+    private var params = floating(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+    private var screenW = 0; private var screenH = 0; private var roof = 0; private var area = Rect()
     /** Its middle, and its upper edge. */
     private var midX = 0f; private var top = 0f
     private val keys = BarKeys(ears, ::write, say, stop, off, { dx, dy -> midX += dx; top += dy; place() }, { store.barX = midX / screenW; store.barY = top / screenH })
     val open get() = view != null && state.open
 
-    /** [w], [h] and [roof] are the size of the screen and the height of its status bar. */
-    fun show(w: Int, h: Int, roof: Int) {
-        state.dark = dark(); val turned = w != screenW || h != screenH; screenW = w; screenH = h; this.roof = roof
+    /** [w], [h] and [roof] are the size of the screen and the height of its status bar, [area] is what windows are measured against. */
+    fun show(w: Int, h: Int, roof: Int, area: Rect) {
+        state.dark = dark(); val turned = w != screenW || h != screenH; screenW = w; screenH = h; this.roof = roof; this.area = area
         if (turned) { midX = (if (store.barX < 0) 0.5f else store.barX) * w; top = if (store.barY < 0) roof + 2 * density else store.barY * h }
-        if (view != null) { if (!state.open) state.open = true; if (turned) place(); return }
+        if (view != null) { if (!state.open) state.open = true; if (turned) place(); move() } else raise()
+    }
+    private fun raise() {
         val v = ComposeView(context); owner.adopt(v); view = v; state.open = true
         v.setContent { Dressed(context, store) { FlightBar(state, keys) { if (!state.open) drop() } } }
         // It grows with the words in it, to both sides.
-        v.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) v.post { place() } }
-        place(); runCatching { wm.addView(v, params) }.onFailure { view = null }
+        v.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) v.post { if (view === v) place() } }
+        place(); by = loft.add(v, params); if (by == null) view = null
+    }
+    /** Off to the other layer, if there is another one now. The old window stays until the new one can be seen. */
+    private fun move() {
+        val old = view ?: return; val was = by; if (was === loft.now || state.writing) return
+        params = WindowManager.LayoutParams().also { it.copyFrom(params) }; raise(); old.postDelayed({ runCatching { was?.removeViewImmediate(old) } }, 450)
     }
     fun hide() { if (view != null) { write(false); state.open = false } }
-    fun drop() { view?.let { runCatching { wm.removeViewImmediate(it) } }; view = null }
+    fun drop() { view?.let { runCatching { by?.removeViewImmediate(it) } }; view = null }
 
     private fun place() {
         val w = (view?.width ?: 0).takeIf { it > 0 } ?: (190 * density).roundToInt(); val h = view?.height ?: 0; if (screenW == 0) return
         midX = midX.coerceIn(w / 2f, maxOf(w / 2f, screenW - w / 2f)); top = top.coerceIn(roof * 0.5f, maxOf(roof.toFloat(), screenH - h - 40 * density))
-        val x = (midX - w / 2f).roundToInt(); val y = top.roundToInt(); if (view?.isAttachedToWindow == true && params.x == x && params.y == y) return
-        params.x = x; params.y = y; view?.let { v -> if (v.isAttachedToWindow) runCatching { wm.updateViewLayout(v, params) } }
+        val x = (midX - area.width() / 2f).roundToInt(); val y = top.roundToInt(); if (view?.isAttachedToWindow == true && params.x == x && params.y == y) return
+        params.x = x; params.y = y; view?.let { v -> if (v.isAttachedToWindow) runCatching { by?.updateViewLayout(v, params) } }
     }
     /** For writing it needs the keyboard, which otherwise belongs to the app below. */
     private fun write(on: Boolean) {
         if (state.writing == on) return; state.writing = on
         params.flags = if (on) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         params.softInputMode = if (on) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
-        view?.let { v -> runCatching { wm.updateViewLayout(v, params) } }
+        view?.let { v -> runCatching { by?.updateViewLayout(v, params) } }
     }
     private val spot = IntArray(2)
     /** Whether it is in front of that place, and out of the way for a moment. */
     fun covers(x: Float, y: Float): Boolean { val v = view ?: return false; if (v.width == 0) return false; v.getLocationOnScreen(spot); return x >= spot[0] && x < spot[0] + v.width && y >= spot[1] && y < spot[1] + v.height }
-    fun duck(ms: Long) { val v = view ?: return; params.alpha = 0f; params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; runCatching { wm.updateViewLayout(v, params) }; v.postDelayed({ if (view === v) { params.alpha = 1f; params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); runCatching { wm.updateViewLayout(v, params) } } }, ms) }
+    fun duck(ms: Long) { val v = view ?: return; params.alpha = 0f; params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; runCatching { by?.updateViewLayout(v, params) }; v.postDelayed({ if (view === v) { params.alpha = 1f; params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); runCatching { by?.updateViewLayout(v, params) } } }, ms) }
 }
 
 /** The little glass menu that opens on a double tap. The phone blurs what is behind it when it can. */

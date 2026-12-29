@@ -109,6 +109,10 @@ object Pick {
         return b.maxByOrNull { val t = all[it]; (if (t.width > 0.5f && t.height < 0.12f) 1f else 0f) + (if (t.label.trim().equals("search", true)) 0.6f else 0f) - t.label.length / 200f } ?: f.singleOrNull()?.takeIf { all[it].top < 0.3f }
     }
 
+    private val NOTHING = Regex("\\bno (?:search )?results?\\b|\\b(?:0|zero) results\\b|\\bno (?:matches|matching \\w+|items|apps|videos|songs|chats|messages|contacts|products) (?:found|match)|\\bnothing (?:found|here|matches|matched)\\b|\\b(?:did ?n[o']t|does ?n[o']t|do ?n[o']t|did not|does not) match any|\\b(?:could ?n[o']t|could not|can ?n[o']t|cannot|can't) find (?:any|anything|what you|that|a match)|\\bwe found nothing\\b|\\btry (?:a different|another|other|different) (?:search|keywords?|words?|terms?)\\b", RegexOption.IGNORE_CASE)
+    /** The search has come up empty, and the page says so. */
+    fun nothing(text: String): Boolean = NOTHING.containsMatchIn(text.replace('’', '\''))
+
     private val AWAY = Regex("^(?:no,? thanks?|not now|not interested|maybe later|later|skip|skip for now|skip this|dismiss|got it|close|close (?:ad|ads|sheet|dialog|popup|pop-up|banner|offer)|remind me later|ask me later|no thank you|i'll do (?:it|this) later|don't show (?:this )?again|×|✕|✖|x)$", RegexOption.IGNORE_CASE)
     /** Gets rid of an offer, a question or a notice that is in the way. */
     fun away(all: List<Thing>): Int? = all.indices.filter { !all[it].field && AWAY.matches(all[it].label.trim().replace('’', '\'').trimEnd('.', '!')) }.minByOrNull { val l = all[it].label.lowercase(); (if (l.startsWith("no") || "later" in l) 0f else if (l.startsWith("skip") || l.startsWith("dismiss")) 1f else 2f) + all[it].top }

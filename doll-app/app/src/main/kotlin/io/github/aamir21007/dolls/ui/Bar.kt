@@ -1,20 +1,22 @@
 package io.github.aamir21007.dolls.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.aamir21007.dolls.core.Speech
 import kotlinx.coroutines.delay
@@ -74,7 +78,7 @@ fun FlightBar(s: BarState, keys: BarKeys, gone: () -> Unit = {}) {
     CompositionLocalProvider(LocalTones provides t) {
         Row(Modifier.graphicsLayer { val k = 0.7f + 0.3f * open.value; scaleX = k; scaleY = k; alpha = open.value.coerceIn(0f, 1f); translationY = (1f - open.value) * -18.dp.toPx() }.padding(7.dp)
             .pointerInput(keys) { detectDragGestures(onDragEnd = keys.put, onDragCancel = keys.put) { c, d -> c.consume(); keys.move(d.x, d.y) } }
-            .strip(s.dark).animateContentSize(spring(0.82f, 520f)).height(IntrinsicSize.Min).heightIn(min = 46.dp).padding(start = 7.dp, end = 5.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
+            .growing(Modifier.strip(s.dark)).height(IntrinsicSize.Min).heightIn(min = 46.dp).padding(start = 7.dp, end = 5.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
             Flame(s)
             if (s.writing) Writing(keys, Modifier.weight(1f, fill = false)) else {
                 val x = s.thought
@@ -83,6 +87,25 @@ fun FlightBar(s: BarState, keys: BarKeys, gone: () -> Unit = {}) {
                 else { val words = x != null && x.words.isNotBlank(); Key(if (s.ears) "Close the ears" else "Open the ears", if (s.ears) "mic" else "micoff", if (s.ears) t.ink else t.berry, go = keys.ears); if (!words) Key("Write", "keys", t.ink) { keys.write(true) }; if (x == null) Key("End Skydive Mode", "power", t.soft, go = keys.off) }
             }
         }
+    }
+}
+
+/**
+ * Grows and shrinks smoothly out of its middle, dressed in [skin]. The window around it cannot do that: one that gets
+ * another size with every picture tears the strip apart. So it takes the larger size at once, and the smaller one at the end.
+ */
+@Composable
+private fun Modifier.growing(skin: Modifier): Modifier {
+    val size = remember { Animatable(IntSize.Zero, IntSize.VectorConverter) }; var goal by remember { mutableStateOf(IntSize.Zero) }; val room = remember { intArrayOf(0, 0) }
+    LaunchedEffect(goal) { if (size.value == IntSize.Zero) size.snapTo(goal) else if (size.value != goal) size.animateTo(goal, spring(1f, 640f)) }
+    return layout { m, c ->
+        val p = m.measure(c); if (size.value == goal && !size.isRunning) { room[0] = 0; room[1] = 0 }
+        room[0] = maxOf(room[0], goal.width, p.width); room[1] = maxOf(room[1], goal.height, p.height)
+        layout(room[0], room[1]) { p.place((room[0] - p.width) / 2, 0) }
+    }.then(skin).clip(RoundedCornerShape(24.dp)).layout { m, c ->
+        val p = m.measure(c.copy(minWidth = 0, minHeight = 0)); goal = IntSize(p.width, p.height); val now = size.value.takeIf { it != IntSize.Zero } ?: goal
+        // Words that were there already stay where they are, and what is new comes to light behind them.
+        layout(now.width, now.height) { p.place(maxOf(0, (now.width - p.width) / 2), 0) }
     }
 }
 

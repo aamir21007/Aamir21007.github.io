@@ -27,13 +27,39 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/**
+ * Puts up everything that floats. As a rule the phone's window manager does that. The phone's own settings hide such
+ * windows, though, and there the layer that belongs to the hands takes over, which can be seen everywhere.
+ */
+class Loft(private val plain: WindowManager) {
+    private var high: WindowManager? = null
+    val now: WindowManager get() = high ?: plain
+    /** Null: back to the usual place. True if that is a change. */
+    fun lift(to: WindowManager?): Boolean { if (to === high) return false; high = to; return true }
+    /** Returns whoever has put it up, and has to be asked to move it or to take it away again. */
+    fun add(v: View, p: WindowManager.LayoutParams): WindowManager? {
+        for (m in listOfNotNull(high, plain)) {
+            p.token = null; p.type = if (m === plain) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            if (runCatching { m.addView(v, p) }.isSuccess) return m else if (m === high) high = null
+        }
+        return null
+    }
+}
+
+/** Android lets a window that moves glide to its new place by itself. Whoever moves one with every picture does not want that. */
+@SuppressLint("PrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi", "BlockedPrivateApi")
+private fun WindowManager.LayoutParams.exact() {
+    if (Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
+    else runCatching { val f = WindowManager.LayoutParams::class.java.getField("privateFlags"); f.setInt(this, f.getInt(this) or 0x40) }
+}
+
 /** Window settings shared by everything that floats over other apps. */
 fun floating(w: Int, h: Int, touch: Boolean = true) = WindowManager.LayoutParams(
     w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or (if (touch) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
     PixelFormat.TRANSLUCENT,
 ).apply {
-    gravity = Gravity.TOP or Gravity.LEFT
+    exact(); gravity = Gravity.TOP or Gravity.LEFT
     if (Build.VERSION.SDK_INT >= 30) { fitInsetsTypes = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
     else if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 }
@@ -43,14 +69,17 @@ fun floating(w: Int, h: Int, touch: Boolean = true) = WindowManager.LayoutParams
  * stays usable; a wider window takes over for a moment when a balloon or a cartwheel needs the room.
  */
 @SuppressLint("ViewConstructor")
-class Pane(private val context: Context, private val wm: WindowManager, val doll: Critter, private val hands: Fingers, private val paint: Executor) {
+class Pane(private val context: Context, private val loft: Loft, val doll: Critter, private val hands: Fingers, private val paint: Executor) {
     /** What fingers can do to a doll. */
     interface Fingers { fun tap(p: Pane); fun doubleTap(p: Pane); fun hold(p: Pane); fun letGo(p: Pane); fun grab(p: Pane, rawX: Float, rawY: Float); fun drag(p: Pane, rawX: Float, rawY: Float); fun drop(p: Pane) }
 
     private inner class Frame(val cutX: Int, val cutY: Int, val w: Int, val h: Int) : View(context) {
         val bitmap: Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val params = floating(w * scale, h * scale); private val from = Rect(0, 0, w, h); private val to = Rect()
-        var attached = false; private var settled = 0
+        private var by: WindowManager? = null; private var settled = 0
+        val attached get() = by != null
+        /** It hangs where it cannot be seen any more, or no longer has to. */
+        val astray get() = by != null && by !== loft.now
         private val plain = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         override fun onDraw(c: android.graphics.Canvas) { to.set(0, 0, width, height); plain.alpha = (fade * 255).roundToInt(); c.drawBitmap(bitmap, from, to, plain); settled++ }
@@ -59,8 +88,8 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         fun load(argb: IntArray) { bitmap.setPixels(argb, cutY * W + cutX, W, 0, 0, w, h) }
         fun put(px: Int, py: Int) {
             val x = px + cutX * scale; val y = py + cutY * scale
-            if (!attached) { params.x = x; params.y = y; params.width = w * scale; params.height = h * scale; settled = 0; runCatching { wm.addView(this, params); attached = true } }
-            else if (params.x != x || params.y != y || params.width != w * scale) { params.x = x; params.y = y; params.width = w * scale; params.height = h * scale; runCatching { wm.updateViewLayout(this, params) } }
+            if (!attached) { params.x = x; params.y = y; params.width = w * scale; params.height = h * scale; settled = 0; by = loft.add(this, params) }
+            else if (params.x != x || params.y != y || params.width != w * scale) { params.x = x; params.y = y; params.width = w * scale; params.height = h * scale; runCatching { by?.updateViewLayout(this, params) } }
             invalidate()
         }
         private val body = Rect()
@@ -73,7 +102,7 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
             body.set(l, t, (OX + 24 - cutX) * scale, h * scale); c.setTouchableRegion(Region(body))
         }
         override fun onDetachedFromWindow() { super.onDetachedFromWindow(); body.setEmpty() }
-        fun drop() { if (attached) { attached = false; runCatching { wm.removeViewImmediate(this) } } }
+        fun drop() { val m = by ?: return; by = null; runCatching { m.removeViewImmediate(this) } }
         @SuppressLint("ClickableViewAccessibility") override fun onTouchEvent(e: MotionEvent) = finger(e)
     }
 
@@ -129,13 +158,14 @@ class Pane(private val context: Context, private val wm: WindowManager, val doll
         if (lofty) { val h = Hands.now; if (h != null) { soar(h, c, px, py); return } }
         if (spill) roomy = 0.7f
         // Standing still between two breaths: nothing to do for the phone.
-        if (same && px == lastX && py == lastY && scale == lastScale && fade == lastFade && active.shown && roomy <= 0f && !(if (active === snug) wide else snug).attached) return
+        val twin = if (active === snug) wide else snug; if (twin.astray) twin.drop()
+        if (same && px == lastX && py == lastY && scale == lastScale && fade == lastFade && active.shown && !active.astray && roomy <= 0f && !twin.attached) return
         lastX = px; lastY = py; lastScale = scale; lastFade = fade
         // Never swap windows under a finger: that would cut the touch short.
-        val want = if (touching) active else if (roomy > 0f) wide else snug
+        val want = if (touching) active else if (active.astray) twin else if (roomy > 0f) wide else snug
         want.load(c.argb); want.put(px, py); want.fit(doll.puppet.painter.standing().toInt())
         if (want !== active) { if (want.shown) { active.drop(); active = want } else if (active.attached) { active.load(c.argb); active.put(px, py) } else active = want }
-        else { val other = if (active === snug) wide else snug; if (other.attached && active.shown) other.drop() }
+        else if (twin.attached && active.shown) twin.drop()
         // Back in its own window: the picture on the sheet goes as soon as this one can be seen.
         if (carried > 0 && active.shown) land() else if (carried > 0) Hands.now?.carry(this, sky.also { b -> b.setPixels(c.argb, 0, W, 0, 0, W, H) }, px, py, scale)
     }

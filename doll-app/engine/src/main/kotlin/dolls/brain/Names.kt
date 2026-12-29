@@ -34,6 +34,18 @@ object Names {
     private val calls = greeting + setOf("hay", "he", "eh", "ey", "a", "hae", "high", "hai", "hei")
 
     /**
+     * [said] begins with a call that nobody recognised, and [wish] is the same request without it: "Cape home turn on
+     * the light", "Turn on the light". Leaves out whatever comes before the wish.
+     */
+    fun without(said: String, wish: String): String {
+        val s = said.trim().split(Regex("\\s+")); val w = wish.split(' ').map(Like::plain).filter { it.isNotEmpty() }; if (w.isEmpty()) return said
+        val p = s.map { Like.plain(Hindi.roman(it)) }; val at = p.indices.filter { p[it].isNotEmpty() }
+        fun same(a: String, b: String) = a == b || minOf(a.length, b.length) > 2 && Like.score(a, b) >= 0.84f
+        for ((n, i) in at.withIndex()) { if (n > 5) break; if ((0 until minOf(2, w.size)).all { k -> at.getOrNull(n + k)?.let { same(p[it], w[k]) } == true }) return s.drop(i).joinToString(" ") }
+        return said
+    }
+
+    /**
      * The ears have noticed that [id] was called. This cuts the call off what the recogniser wrote down, however it has
      * spelled the name, and leaves the wish.
      */
@@ -45,8 +57,9 @@ object Names {
             val greeted = i > 0 && p[i - 1] in calls; if (hey < 0 && p[i] in calls) hey = i
             for (k in 1..3) {
                 if (i + k > p.size) break; val t = p.subList(i, i + k).joinToString("")
-                val s = (if (t in near) 1f else known.maxOfOrNull { if (it == t) 1f else if (minOf(it.length, t.length) < 3) 0f else Like.score(t, it) } ?: 0f) + if (greeted) 0.15f else 0f
-                if (s > best && s >= if (greeted) 0.75f else 0.8f) { best = s; end = i + k }
+                val raw = if (t in near) 1f else known.maxOfOrNull { if (it == t) 1f else if (minOf(it.length, t.length) < 3) 0f else Like.score(t, it) } ?: 0f; val s = raw + if (greeted) 0.15f else 0f
+                // Several words have to be the name all by themselves. Otherwise "duch scroll down" would do for "Dot", and the wish would be gone.
+                if (s > best && if (greeted && k == 1) s >= 0.75f else raw >= 0.8f) { best = s; end = i + k }
             }
         }
         if (end > 0) return Call(w.drop(end).joinToString(" "), true)
