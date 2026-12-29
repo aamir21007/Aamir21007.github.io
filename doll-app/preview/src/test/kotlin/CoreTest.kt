@@ -20,6 +20,15 @@ class CoreTest {
         start()
     }
 
+    // ---- Clothes and their colours ---------------------------------------------------------------------
+
+    @Test fun `every thing worn keeps its colour when the app is closed, and older clothes still load`() {
+        val l = dolls.art.Look(hat = dolls.art.Hat.CAP, neck = dolls.art.Neckwear.BELL, dyes = mapOf("HAT.CAP" to 0xDE5A4E, "NECK.BELL" to 0x4F86B8, "NECK.SCARF" to 0x6FAE62))
+        assertEquals(l, Looks.read(JSONObject(Looks.write(l).toString())))
+        val old = Looks.read(JSONObject("""{"tints":{"0":255},"eyes":"","cheeks":true,"hat":"BEANIE","glasses":"OWN","neck":"SCARF","back":"CAPE","gear":5204664}"""))
+        val m = dolls.art.Cast.dune; for (s in listOf(dolls.art.Spot.HAT, dolls.art.Spot.NECK, dolls.art.Spot.BACK)) assertEquals(5204664, m.shade(old, s)); assertEquals(255, old.tints[0])
+    }
+
     // ---- Lines nobody crosses ------------------------------------------------------------------------
 
     @Test fun `the last press before money or loss stays with the person`() {

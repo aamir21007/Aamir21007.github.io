@@ -103,6 +103,9 @@ fun main(args: Array<String>) {
     app("home-day", false, old()); app("home-night", true, old())
     app("dolls-day", false, old()) { w, _ -> w.to(1); w.star = "quip" }; app("dolls-night", true, old()) { w, _ -> w.to(1); w.star = "coral" }
     app("dress-day", false, old()) { w, _ -> w.to(1); w.star = "ember"; w.dressing = "ember" }
+    // Everything worn has a colour of its own.
+    val dressed = dolls.art.Cast.dune.run { dyed(dyed(dolls.art.Look(hat = dolls.art.Hat.CAP, neck = dolls.art.Neckwear.SCARF), dolls.art.Spot.HAT, 0xDE5A4E), dolls.art.Spot.NECK, 0x6FAE62) }
+    for ((i, r) in listOf("HATS", "NECK", "COLOURS").withIndex()) app("worn-${r.lowercase()}", i == 1, old().also { it.doll("dune").look = dressed }) { w, _ -> w.to(1); w.star = "dune"; w.dressing = "dune"; w.rack = r }
     app("tricks-day", false, old()) { w, _ -> w.to(2) }; app("tricks-night", true, old()) { w, _ -> w.to(2) }
     app("dolls-break", false, old().also { it.swap("pom", "rumpus") }) { w, _ -> w.to(1); w.star = "pom" }
     app("home-physics", true, old().also { it.physics = true })

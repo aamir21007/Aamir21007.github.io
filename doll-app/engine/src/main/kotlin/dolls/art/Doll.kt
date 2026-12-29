@@ -35,9 +35,16 @@ class Part(
     val paint: Array<Paint>? = null,
     /** Signature pieces vanish when a person dresses the doll in something else. */
     val worn: Worn = Worn.ALWAYS,
+    /** How far this lock of hair slides down and in under a hat that covers the head. */
+    val tuck: Float = 0f,
 )
 
-enum class Worn { ALWAYS, HAT, NECK, BACK }
+enum class Worn { ALWAYS, HAT, NECK, BACK,
+    /** Hair on top of the head: there unless the doll's own hat or a hat that covers the crown is on. */
+    CROWN }
+
+/** A place where one thing can be worn. Everything worn has a colour of its own. */
+enum class Spot { HAT, GLASSES, NECK, BACK }
 
 /** A little drawing attached to a bone (badge, bell, flower…). */
 class Decal(
@@ -68,8 +75,8 @@ class Frame(
     val spinY: Float = neckY * 0.8f,
 )
 
-/** A colour a person can change. [slots] all follow it, each with its own lightness offset. */
-class Tint(val label: String, val slots: IntArray, val offsets: FloatArray = FloatArray(slots.size))
+/** A colour a person can change. [slots] all follow it, each with its own lightness offset. [spot]: it colours the doll's own piece there. */
+class Tint(val label: String, val slots: IntArray, val offsets: FloatArray = FloatArray(slots.size), val spot: Spot? = null)
 
 class DollModel(
     val id: String,
@@ -92,7 +99,56 @@ class DollModel(
     /** How far the ears (and the doll's own hat) stick up above the crown of the head. */
     val earRise: Float = 4f,
     val ownRise: Float = earRise,
-)
+    /** How thick the hair lies on the head, so that bows, flowers and headphones sit on it and not in it. */
+    val mane: Float = 0f,
+) {
+    /** What is worn at [s], by name, or null if nothing is. */
+    fun wearing(l: Look, s: Spot): String? = when (s) {
+        Spot.HAT -> l.hat.name.takeIf { l.hat != Hat.NONE && (l.hat != Hat.OWN || has(Worn.HAT)) }
+        Spot.GLASSES -> (if (l.glasses == Glasses.OWN) ownGlasses else l.glasses).takeIf { it != Glasses.NONE && it != Glasses.OWN }?.name
+        Spot.NECK -> l.neck.name.takeIf { l.neck != Neckwear.NONE && (l.neck != Neckwear.OWN || has(Worn.NECK)) }
+        Spot.BACK -> l.back.name.takeIf { l.back != Backwear.NONE && (l.back != Backwear.OWN || has(Worn.BACK)) }
+    }
+    private fun has(w: Worn) = parts.any { it.worn == w } || decals.any { it.worn == w }
+
+    /** The doll's own piece at [s] is coloured by one of its [tints]; which one, or -1. */
+    fun tintAt(l: Look, s: Spot): Int = if (wearing(l, s) == "OWN") tints.indexOfFirst { it.spot == s } else -1
+
+    /** Whether what is worn at [s] has a colour to choose. */
+    fun dyeable(l: Look, s: Spot): Boolean = when (wearing(l, s)) { null -> false; "OWN" -> tintAt(l, s) >= 0 || s == Spot.NECK && decals.any { it.worn == Worn.NECK }; else -> true }
+
+    /** The colour of what is worn at [s] before a person picks one. */
+    fun natural(l: Look, s: Spot): Int {
+        val own = tintAt(l, s); if (own >= 0) return colours[tints[own].slots[0]]
+        return when (wearing(l, s)) {
+            "CROWN", "HALO", "STRAW", "BELL", "MEDAL" -> colours[DollPainter.METAL]
+            "SPROUT" -> colours[DollPainter.LEAF]
+            "ROUND" -> colours[DollPainter.DARK]
+            "WINGS" -> DollPainter.partner(l.gear ?: gear)
+            else -> l.gear ?: gear
+        }
+    }
+
+    /** What to call it on a button. */
+    fun label(l: Look, s: Spot): String = tintAt(l, s).let { own -> if (own >= 0) tints[own].label else when (s) {
+        Spot.HAT -> l.hat.label
+        Spot.GLASSES -> when (wearing(l, s)) { "ROUND" -> "Round glasses"; "STAR" -> "Star glasses"; "HEART" -> "Heart glasses"; else -> "Shades" }
+        Spot.NECK -> if (l.neck == Neckwear.OWN) "Collar" else l.neck.label
+        Spot.BACK -> l.back.label
+    } }
+
+    /** The colour of what is worn at [s] now. */
+    fun shade(l: Look, s: Spot): Int = picked(l, s) ?: natural(l, s)
+    fun picked(l: Look, s: Spot): Int? { val own = tintAt(l, s); return if (own >= 0) l.tints[own] else l.dyes[dye(l, s)] }
+
+    /** [l] with only the thing worn at [s] in colour [c]; null gives it back its first colour. */
+    fun dyed(l: Look, s: Spot, c: Int?): Look {
+        val own = tintAt(l, s)
+        if (own >= 0) return l.copy(tints = if (c == null) l.tints - own else l.tints + (own to c))
+        val k = dye(l, s); return l.copy(dyes = if (c == null) l.dyes - k else l.dyes + (k to c))
+    }
+    private fun dye(l: Look, s: Spot) = "${s.name}.${wearing(l, s)}"
+}
 
 /** A person's own version of a doll. Plain data, so it can be saved and shared. */
 data class Look(
@@ -103,14 +159,17 @@ data class Look(
     val glasses: Glasses = Glasses.OWN,
     val neck: Neckwear = Neckwear.OWN,
     val back: Backwear = Backwear.OWN,
-    /** Accessory colour, or null for the doll's own. */
+    /** Colour of every accessory that has none of its own in [dyes], or null for the doll's own. */
     val gear: Int? = null,
+    /** Colours picked for single things, by "SPOT.THING", so that each keeps its own. */
+    val dyes: Map<String, Int> = emptyMap(),
 ) {
     fun wears(w: Worn) = when (w) {
         Worn.ALWAYS -> true
         Worn.HAT -> hat == Hat.OWN
         Worn.NECK -> neck == Neckwear.OWN
         Worn.BACK -> back == Backwear.OWN
+        Worn.CROWN -> hat != Hat.OWN && !hat.covers
     }
 }
 
@@ -152,7 +211,9 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         PROP_RGB.forEachIndexed { i, c -> rgb[P_RED + i] = c }
         val gear = look.gear ?: model.gear
         rgb[GEAR] = gear
-        rgb[GEAR2] = if (Hue.lightness(gear) > 0.90f) 0xF2747A else 0xFFF6E4
+        rgb[GEAR2] = partner(gear)
+        rgb[HAT] = model.shade(look, Spot.HAT); rgb[HAT2] = partner(rgb[HAT]); rgb[SPECS] = model.shade(look, Spot.GLASSES)
+        rgb[NECK] = model.shade(look, Spot.NECK); rgb[NECK2] = partner(rgb[NECK]); rgb[BACK] = model.shade(look, Spot.BACK); rgb[BACK2] = partner(rgb[BACK])
         for (i in 0 until SLOTS) {
             Hue.ramp(rgb[i]).copyInto(ramps[i])
             inks[i] = Hue.ink(rgb[i])
@@ -238,7 +299,8 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         for (part in model.parts) {
             if (!look.wears(part.worn)) continue
             // Longer arms scale along their length only.
-            work.set(bone(part.bone)).move(part.x, part.y, part.z)
+            val tuck = if (look.hat.snug) part.tuck else if (look.hat.covers) part.tuck * 0.22f else 0f
+            work.set(bone(part.bone)).move(part.x, part.y - tuck, part.z - tuck * 0.45f)
             if (part.pitch != 0f) work.pitch(part.pitch)
             if (part.yaw != 0f) work.yaw(part.yaw)
             if (part.roll != 0f) work.roll(part.roll)
@@ -477,13 +539,16 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
     }
 
     companion object {
-        const val SLOTS = 28
+        const val SLOTS = 35
         // Shared slot numbers. 0..11 are free for each doll.
         const val HAIR = 12; const val NOSE = 13; const val LENS = 14
         const val GEAR = 15; const val GEAR2 = 16; const val METAL = 17; const val DARK = 18; const val LEAF = 19
         // Colours for the things dolls hold.
         const val P_RED = 20; const val P_BLUE = 21; const val P_WOOD = 22; const val P_PAPER = 23
         const val P_PINK = 24; const val P_GREY = 25; const val P_GOLD = 26; const val P_GLASS = 27
+        // Each thing worn has a colour of its own, and a second one that goes with it.
+        const val HAT = 28; const val HAT2 = 29; const val SPECS = 30; const val NECK = 31; const val NECK2 = 32; const val BACK = 33; const val BACK2 = 34
+        fun partner(c: Int) = if (Hue.lightness(c) > 0.90f) 0xF2747A else 0xFFF6E4
         private val PROP_RGB = intArrayOf(0xE8574A, 0x3FA7C4, 0xC58A54, 0xFFF7E6, 0xF99BB4, 0xB9C3C6, 0xF5BE4B, 0xBFE8EC)
 
         /** Refers to one exact tone of a slot inside [Decal.keys]. */

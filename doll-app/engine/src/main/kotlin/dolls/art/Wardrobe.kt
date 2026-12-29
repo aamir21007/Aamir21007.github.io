@@ -7,7 +7,12 @@ import dolls.core.wave
 /** OWN is the doll's signature piece, if it has one. */
 enum class Hat(val label: String) {
     OWN("Own"), NONE("None"), BEANIE("Beanie"), CAP("Cap"), CROWN("Crown"), PARTY("Party"), WIZARD("Wizard"),
-    SPROUT("Sprout"), FLOWER("Flower"), BOW("Bow"), HEADPHONES("Headphones"), NIGHTCAP("Nightcap"), STRAW("Straw hat"), HALO("Halo")
+    SPROUT("Sprout"), FLOWER("Flower"), BOW("Bow"), HEADPHONES("Headphones"), NIGHTCAP("Nightcap"), STRAW("Straw hat"), HALO("Halo");
+
+    /** Comes down over the top of the head, so hair has to go under it. */
+    val covers get() = snug || this == STRAW || this == WIZARD
+    /** Sits tight, down to the forehead. */
+    val snug get() = this == BEANIE || this == CAP || this == NIGHTCAP
 }
 
 enum class Glasses(val label: String) { OWN("Own"), NONE("None"), ROUND("Round"), SHADES("Shades"), STAR("Stars"), HEART("Hearts") }
@@ -19,16 +24,19 @@ enum class Backwear(val label: String) { OWN("Own"), NONE("None"), CAPE("Cape"),
 /** Clothes any doll can wear. Everything is sized from the doll's own head and body. */
 internal object Wardrobe {
     private val t = Xf()
+    private val high = Xf()
+    private const val H = DollPainter.HAT; private const val H2 = DollPainter.HAT2
+    private const val S = DollPainter.SPECS
+    private const val N = DollPainter.NECK; private const val N2 = DollPainter.NECK2
+    private const val B = DollPainter.BACK; private const val B2 = DollPainter.BACK2
     private const val G = DollPainter.GEAR
-    private const val W = DollPainter.GEAR2
     private const val M = DollPainter.METAL
-    private const val L = DollPainter.LEAF
 
-    private val ribs = arrayOf(Paints.below(W, -0.45f))
-    private val dots = arrayOf(Paints.spots(W, 0.9f, 0.30f, 4))
-    private val rings = arrayOf(Paints.stripes(W, 1.6f, 0.34f))
-    private val band = arrayOf(Paints.below(W, -0.62f))
-    private val badge = arrayOf(Paints.oval(W, 0f, -0.05f, 0.34f, 0.42f))
+    private val dots = arrayOf(Paints.spots(H2, 0.9f, 0.30f, 4))
+    private val spots = arrayOf(Paints.spots(N2, 0.9f, 0.30f, 4))
+    private val rings = arrayOf(Paints.stripes(H2, 1.6f, 0.34f))
+    private val band = arrayOf(Paints.below(H2, -0.62f))
+    private val badge = arrayOf(Paints.oval(H2, 0f, -0.05f, 0.34f, 0.42f))
 
     // Shapes are cached per head size, so nothing is created while drawing.
     private class Fit(a: Float, c: Float) {
@@ -50,12 +58,13 @@ internal object Wardrobe {
     }
 
     private val fits = HashMap<DollModel, Fit>()
-    private fun fit(m: DollModel) = fits.getOrPut(m) { Fit(m.skull.a, m.skull.c) }
+    private fun fit(m: DollModel) = fits.getOrPut(m) { val k = if (m.skull.n > 2) 1.05f else 1f; Fit(m.skull.a * k, m.skull.c * k) }
 
     private val scarf = HashMap<DollModel, Shape>()
     private val tailShape = Shape(3.0f, 6.0f, 1.6f, 2, 4, -0.12f)
     private val capeShape = HashMap<DollModel, Shape>()
     private val pack = Shape(8.5f, 9f, 4.2f, 4, 4)
+    private val strap = Shape(1.7f, 5.6f, 2.2f, 2, 4)
     private val pocket = Shape(5.4f, 3.4f, 1.8f, 4, 4)
     private val wing = Shape(9.6f, 5.4f, 1.6f, 2, 2, 0f)
     private val leaf = Shape(4.3f, 2.3f, 1.1f, 2, 2)
@@ -77,7 +86,8 @@ internal object Wardrobe {
 
     fun solids(c: Canvas, d: DollPainter, look: Look, p: Pose, time: Float) {
         val m = d.model
-        val h = d.bone(Bone.HAT)
+        // Hats cannot be pulled down over a square head; there they sit on top.
+        val h = if (m.skull.n > 2 && look.hat.snug) high.set(d.bone(Bone.HAT)).move(0f, 4.6f, 0f) else d.bone(Bone.HAT)
         val b = d.bone(Bone.BODY)
         val f = fit(m)
         val f0 = m.frame
@@ -85,70 +95,71 @@ internal object Wardrobe {
         when (look.hat) {
             Hat.NONE, Hat.OWN -> {}
             Hat.BEANIE -> {
-                put(c, f.beanie, G, Team.HAT, 0f, -1.5f, -0.5f, base = h, paint = rings)
-                put(c, f.cuff, W, Team.HAT, 0f, -a * 0.36f, -0.2f, base = h)
-                put(c, f.pom, W, Team.PROP, 0f, a * 0.60f, -1f, base = h, fur = 0.22f)
+                put(c, f.beanie, H, Team.HAT, 0f, -1.5f, -0.5f, base = h, paint = rings)
+                put(c, f.cuff, H2, Team.HAT, 0f, -a * 0.36f, -0.2f, base = h)
+                put(c, f.pom, H2, Team.PROP, 0f, a * 0.60f, -1f, base = h, fur = 0.22f)
             }
             Hat.CAP -> {
-                put(c, f.cap, G, Team.HAT, 0f, -1.5f, -0.5f, base = h, paint = badge)
-                put(c, f.brim, G, Team.TRIM, 0f, -a * 0.30f, m.skull.c * 0.72f, base = h, pitch = 0.22f, line = Ink.FULL)
+                put(c, f.cap, H, Team.HAT, 0f, -1.5f, -0.5f, base = h, paint = badge)
+                put(c, f.brim, H, Team.TRIM, 0f, -a * 0.30f, m.skull.c * 0.72f, base = h, pitch = 0.22f, line = Ink.FULL)
             }
             Hat.CROWN -> {
-                put(c, f.crown, M, Team.HAT, 0f, 3.2f, 0f, base = h, gloss = 0.5f)
-                for (k in -2..2) put(c, heart, M, Team.HAT, k * a * 0.23f, 8f - (if (k % 2 == 0) 0f else 1.6f), a * 0.40f - kotlin.math.abs(k) * 1.8f, base = h, gloss = 0.5f)
+                put(c, f.crown, H, Team.HAT, 0f, 3.2f, 0f, base = h, gloss = 0.5f)
+                for (k in -2..2) put(c, heart, H, Team.HAT, k * a * 0.23f, 8f - (if (k % 2 == 0) 0f else 1.6f), a * 0.40f - kotlin.math.abs(k) * 1.8f, base = h, gloss = 0.5f)
             }
             Hat.PARTY -> {
-                put(c, f.cone, G, Team.HAT, 0f, a * 0.42f, 0f, base = h, roll = 0.10f, paint = dots)
-                put(c, f.pom, W, Team.PROP, a * 0.11f, a * 1.03f, 0f, base = h, fur = 0.25f)
+                put(c, f.cone, H, Team.HAT, 0f, a * 0.42f, 0f, base = h, roll = 0.10f, paint = dots)
+                put(c, f.pom, H2, Team.PROP, a * 0.11f, a * 1.03f, 0f, base = h, fur = 0.25f)
             }
             Hat.WIZARD -> {
-                put(c, f.disc, G, Team.HAT, 0f, 0.4f, 0f, base = h)
-                put(c, f.tall, G, Team.HAT, 0.8f, a * 0.72f, 0f, base = h, roll = 0.12f, paint = band)
+                put(c, f.disc, H, Team.HAT, 0f, 0.4f, 0f, base = h)
+                put(c, f.tall, H, Team.HAT, 0.8f, a * 0.72f, 0f, base = h, roll = 0.12f, paint = band)
             }
             Hat.SPROUT -> {
                 val s = wave(time * 0.35f) * 0.10f
-                put(c, stem, L, Team.HAT, 0f, 2.6f, 0f, base = h, roll = s)
-                put(c, leaf, L, Team.HAT, -4.4f, 6.6f, 0f, base = h, roll = 0.42f + s)
-                put(c, leaf, L, Team.PROP, 4.4f, 7.0f, 0f, base = h, roll = -0.46f + s)
+                put(c, stem, H, Team.HAT, 0f, 2.6f, 0f, base = h, roll = s)
+                put(c, leaf, H, Team.HAT, -4.4f, 6.6f, 0f, base = h, roll = 0.42f + s)
+                put(c, leaf, H, Team.PROP, 4.4f, 7.0f, 0f, base = h, roll = -0.46f + s)
             }
             Hat.FLOWER -> {
-                val x = a * 0.52f; val y = -a * 0.10f; val z = m.skull.c * 0.55f
+                val x = a * 0.52f; val y = -a * 0.10f + m.mane * 0.6f; val z = m.skull.c * 0.55f + m.mane * 2.4f
                 for (k in 0 until 5) {
                     val ang = k * 1.2566f + 0.3f
-                    put(c, petal, G, Team.HAT, x + kotlin.math.cos(ang) * 3.1f, y + kotlin.math.sin(ang) * 3.1f, z, base = h)
+                    put(c, petal, H, Team.HAT, x + kotlin.math.cos(ang) * 3.1f, y + kotlin.math.sin(ang) * 3.1f, z, base = h)
                 }
                 put(c, heart, M, Team.PROP, x, y, z + 1.4f, base = h, line = Ink.SOFT)
             }
             Hat.BOW -> {
-                put(c, bowSide, G, Team.HAT, -4.7f, 1.8f, 3f, base = h, roll = 0.32f)
-                put(c, bowSide, G, Team.HAT, 4.7f, 1.8f, 3f, base = h, roll = -0.32f)
-                put(c, knot, G, Team.PROP, 0f, 1.6f, 4.6f, base = h)
+                val up = m.mane * 0.8f
+                put(c, bowSide, H, Team.HAT, -4.7f, 1.8f + up, 3f + up, base = h, roll = 0.32f)
+                put(c, bowSide, H, Team.HAT, 4.7f, 1.8f + up, 3f + up, base = h, roll = -0.32f)
+                put(c, knot, H, Team.PROP, 0f, 1.6f + up, 4.6f + up, base = h)
             }
             Hat.HEADPHONES -> {
                 val e = m.frame.hatY
                 for (k in -13..13) {
                     val ang = k / 13f * 1.45f
-                    put(c, bead, DollPainter.DARK, Team.HAT, kotlin.math.sin(ang) * (a + 1.5f), -e + kotlin.math.cos(ang) * (e + 1.6f), -1.5f, base = h)
+                    put(c, bead, DollPainter.DARK, Team.HAT, kotlin.math.sin(ang) * (a + 1.5f + m.mane * 0.5f), -e + kotlin.math.cos(ang) * (e + 1.6f + m.mane), -1.5f + m.mane, base = h)
                 }
-                put(c, f.cup, G, Team.PROP, -a - 1.0f, -e, 0f, base = h, gloss = 0.3f)
-                put(c, f.cup, G, Team.PROP, a + 1.0f, -e, 0f, base = h, gloss = 0.3f)
+                put(c, f.cup, H, Team.PROP, -a - 1.0f, -e, 0f, base = h, gloss = 0.3f)
+                put(c, f.cup, H, Team.PROP, a + 1.0f, -e, 0f, base = h, gloss = 0.3f)
             }
             Hat.NIGHTCAP -> {
                 val s = wave(time * 0.22f) * 0.08f
-                put(c, f.sock, G, Team.HAT, 0f, -1.2f, -0.5f, base = h, paint = rings)
-                put(c, f.sockTip, G, Team.HAT, a * 0.62f, a * 0.34f, -1f, base = h, roll = 1.75f + s, paint = rings)
-                put(c, f.pom, W, Team.PROP, a * 1.06f, a * 0.08f + s * 12f, 0f, base = h, fur = 0.2f)
-                put(c, f.cuff, W, Team.HAT, 0f, -a * 0.34f, -0.2f, base = h, fur = 0.05f)
+                put(c, f.sock, H, Team.HAT, 0f, -1.2f, -0.5f, base = h, paint = rings)
+                put(c, f.sockTip, H, Team.HAT, a * 0.62f, a * 0.34f, -1f, base = h, roll = 1.75f + s, paint = rings)
+                put(c, f.pom, H2, Team.PROP, a * 1.06f, a * 0.08f + s * 12f, 0f, base = h, fur = 0.2f)
+                put(c, f.cuff, H2, Team.HAT, 0f, -a * 0.34f, -0.2f, base = h, fur = 0.05f)
             }
             Hat.STRAW -> {
-                put(c, f.strawBrim, M, Team.HAT, 0f, 0f, 0f, base = h, pitch = 0.10f)
-                put(c, f.straw, M, Team.HAT, 0f, 5.0f, 0f, base = h, paint = arrayOf(Paints.below(G, -0.30f)))
+                put(c, f.strawBrim, H, Team.HAT, 0f, 0f, 0f, base = h, pitch = 0.10f)
+                put(c, f.straw, H, Team.HAT, 0f, 5.0f, 0f, base = h, paint = arrayOf(Paints.below(H2, -0.30f)))
             }
             Hat.HALO -> {
                 val y = 7.5f + wave(time * 0.5f) * 0.8f
                 for (k in 0 until 30) {
                     val ang = k / 30f * 6.2832f
-                    put(c, bead, M, Team.HAT, kotlin.math.cos(ang) * a * 0.48f, y + kotlin.math.sin(ang) * 1.9f, kotlin.math.sin(ang) * -6f, base = h, gloss = 0.8f)
+                    put(c, bead, H, Team.HAT, kotlin.math.cos(ang) * a * 0.48f, y + kotlin.math.sin(ang) * 1.9f, kotlin.math.sin(ang) * -6f, base = h, gloss = 0.8f)
                 }
             }
         }
@@ -158,13 +169,13 @@ internal object Wardrobe {
         when (look.neck) {
             Neckwear.SCARF -> {
                 val s = scarf.getOrPut(m) { Shape(shoulder + 4.2f, 3.3f, shoulder + 3.4f, 2, 4) }
-                put(c, s, G, Team.NECK, 0f, neckY + 0.6f, 0.6f, base = b)
-                put(c, tailShape, G, Team.PROP, shoulder * 0.52f, neckY - 6.2f, shoulder * 0.9f + 1.5f, base = b, roll = -0.10f + p.sway, paint = arrayOf(Paints.below(W, -0.72f)))
+                put(c, s, N, Team.NECK, 0f, neckY + 0.6f, 0.6f, base = b)
+                put(c, tailShape, N, Team.PROP, shoulder * 0.52f, neckY - 6.2f, shoulder * 0.9f + 1.5f, base = b, roll = -0.10f + p.sway, paint = arrayOf(Paints.below(N2, -0.72f)))
             }
             Neckwear.BANDANA -> {
                 val s = scarf.getOrPut(m) { Shape(shoulder + 4.2f, 3.3f, shoulder + 3.4f, 2, 4) }
-                put(c, s, G, Team.NECK, 0f, neckY + 0.4f, 0.4f, base = b)
-                put(c, Shapes.bib, G, Team.NECK, 0f, neckY - 4.2f, shoulder * 0.9f + 1.2f, base = b, pitch = -0.15f, paint = dots)
+                put(c, s, N, Team.NECK, 0f, neckY + 0.4f, 0.4f, base = b)
+                put(c, Shapes.bib, N, Team.NECK, 0f, neckY - 4.2f, shoulder * 0.9f + 1.2f, base = b, pitch = -0.15f, paint = spots)
             }
             else -> {}
         }
@@ -172,18 +183,20 @@ internal object Wardrobe {
             Backwear.CAPE -> {
                 val top = if (f0.orbit > 0f) 30f else f0.neckY
                 val s = capeShape.getOrPut(m) { Shape(shoulder + 5.5f, top * 0.46f, 1.8f, 4, 4, -0.26f) }
-                put(c, s, G, Team.BACK, 0f, top * 0.56f - f0.hipY, -shoulder * 0.95f - 2f, base = b, pitch = -0.16f - p.bend * 0.6f + wave(time * 0.6f) * 0.05f)
+                put(c, s, B, Team.BACK, 0f, top * 0.56f - f0.hipY, -shoulder * 0.95f - 2f, base = b, pitch = -0.16f - p.bend * 0.6f + wave(time * 0.6f) * 0.05f)
             }
             Backwear.BACKPACK -> {
-                put(c, pack, G, Team.BACK, 0f, neckY - 8.5f + (if (f0.orbit > 0f) 12f else 0f), -shoulder - 3f, base = b)
-                put(c, pocket, W, Team.BACK, 0f, neckY - 11f + (if (f0.orbit > 0f) 12f else 0f), -shoulder - 6.8f, base = b)
+                put(c, pack, B, Team.BACK, 0f, neckY - 8.5f + (if (f0.orbit > 0f) 12f else 0f), -shoulder - 3f, base = b)
+                put(c, pocket, B2, Team.BACK, 0f, neckY - 11f + (if (f0.orbit > 0f) 12f else 0f), -shoulder - 6.8f, base = b)
+                // Straps, so that it shows from the front as well.
+                if (f0.orbit == 0f) for (k in -1..1 step 2) put(c, strap, B, Team.PROP, k * shoulder * 0.62f, neckY - 4.6f, shoulder * 0.80f, base = b, pitch = -0.10f)
             }
             Backwear.WINGS -> {
                 val flap = wave(time * 1.1f) * 0.22f + p.lift * 0.02f
                 val lift = if (f0.orbit > 0f) 12f else 0f
                 for (s in floatArrayOf(-1f, 1f)) {
-                    put(c, wing, W, Team.BACK, s * (shoulder + 8.5f), neckY - 2.5f + lift, -shoulder * 0.8f, base = b, roll = -s * (0.52f + flap))
-                    put(c, wing, W, Team.BACK, s * (shoulder + 6.5f), neckY - 8.5f + lift, -shoulder * 0.8f, base = b, roll = -s * (0.10f + flap * 0.8f))
+                    put(c, wing, B, Team.BACK, s * (shoulder + 8.5f), neckY - 2.5f + lift, -shoulder * 0.8f, base = b, roll = -s * (0.52f + flap))
+                    put(c, wing, B, Team.BACK, s * (shoulder + 6.5f), neckY - 8.5f + lift, -shoulder * 0.8f, base = b, roll = -s * (0.10f + flap * 0.8f))
                 }
             }
             else -> {}
@@ -279,15 +292,15 @@ internal object Wardrobe {
                 if (s < 0) lx = x else rx = x
                 c.stamp(art, x, gy, head.pz(s * f.eyeX, nap + f.eyeY, z) + 3f, Team.TRIM, flip = false) { ch ->
                     when (ch) {
-                        '#' -> if (specs == Glasses.ROUND) d.tone(DollPainter.DARK, 1) else d.tone(G, 0)
-                        'g' -> if (specs == Glasses.SHADES) d.tone(DollPainter.DARK, 0) else d.tone(G, 3)
-                        's' -> if (specs == Glasses.SHADES) d.tone(DollPainter.DARK, 3) else d.tone(G, 5)
+                        '#' -> d.tone(S, if (specs == Glasses.ROUND) 1 else 0)
+                        'g' -> if (specs == Glasses.SHADES) d.tone(DollPainter.DARK, 0) else d.tone(S, 3)
+                        's' -> if (specs == Glasses.SHADES) d.tone(DollPainter.DARK, 3) else d.tone(S, 5)
                         else -> 0
                     }
                 }
             }
             val half = art.w / 2
-            for (x in lx + half until rx - half + 1) c.dot(x, gy - (if (specs == Glasses.SHADES) 2 else 1), if (specs == Glasses.ROUND || specs == Glasses.SHADES) d.tone(DollPainter.DARK, 1) else d.tone(G, 0), 60f, Team.TRIM)
+            for (x in lx + half until rx - half + 1) c.dot(x, gy - (if (specs == Glasses.SHADES) 2 else 1), if (specs == Glasses.SHADES) d.tone(DollPainter.DARK, 1) else d.tone(S, if (specs == Glasses.ROUND) 1 else 0), 60f, Team.TRIM)
         }
         if (body.i > 0.3f) {
             val y = m.frame.collarY - m.frame.hipY - 3f
@@ -297,9 +310,9 @@ internal object Wardrobe {
                 val down = if (look.neck == Neckwear.MEDAL) 4f else 0f
                 c.stamp(art, Math.round(c.ox + body.px(0f, y - down, z) - 0.5f), Math.round(c.oy - body.py(0f, y - down, z)), body.pz(0f, y, z) + 2f, Team.TRIM) { ch ->
                     when (ch) {
-                        '#' -> d.ink(if (look.neck == Neckwear.BOWTIE) G else M)
-                        'g' -> d.tone(G, 3); 'k' -> d.tone(G, 1)
-                        'm' -> d.tone(M, 3); 'M' -> d.tone(M, 5)
+                        '#' -> d.ink(N)
+                        'g' -> d.tone(if (look.neck == Neckwear.MEDAL) G else N, 3); 'k' -> d.tone(N, 1)
+                        'm' -> d.tone(N, 3); 'M' -> d.tone(N, 5)
                         else -> 0
                     }
                 }

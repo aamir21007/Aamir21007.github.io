@@ -149,11 +149,11 @@ fun BoxWithConstraintsScope.Dressing(way: Way) {
             val l = d.look
             when (rack) {
                 Rack.COLOURS -> Colours(d, ::wear)
-                Rack.HATS -> Options(Hat.values().toList(), l.hat, { it.label }, { l.copy(hat = it) }, d, true) { wear(l.copy(hat = it)); scenery.starDo(Clip.PROUD) }
+                Rack.HATS -> Dyed(d, Spot.HAT, ::wear) { Options(Hat.values().toList(), l.hat, { it.label }, { l.copy(hat = it) }, d, true) { wear(l.copy(hat = it)); scenery.starDo(Clip.PROUD) } }
                 Rack.EYES -> Options(listOf<EyeStyle?>(null) + EyeStyle.values().toList(), l.eyes, { it?.label ?: "Own" }, { l.copy(eyes = it) }, d) { wear(l.copy(eyes = it)); scenery.starDo(Clip.WINK) }
-                Rack.GLASSES -> Options(Glasses.values().toList(), l.glasses, { it.label }, { l.copy(glasses = it) }, d) { wear(l.copy(glasses = it)); scenery.starDo(Clip.PROUD) }
-                Rack.NECK -> Words(Neckwear.values().toList(), l.neck, { it.label }) { wear(l.copy(neck = it)); scenery.starDo(Clip.NOD) }
-                Rack.BACK -> Words(Backwear.values().toList(), l.back, { it.label }) { wear(l.copy(back = it)); scenery.starDo(Clip.SPIN) }
+                Rack.GLASSES -> Dyed(d, Spot.GLASSES, ::wear) { Options(Glasses.values().toList(), l.glasses, { it.label }, { l.copy(glasses = it) }, d) { wear(l.copy(glasses = it)); scenery.starDo(Clip.PROUD) } }
+                Rack.NECK -> Dyed(d, Spot.NECK, ::wear) { Words(Neckwear.values().toList(), l.neck, { it.label }) { wear(l.copy(neck = it)); scenery.starDo(Clip.NOD) } }
+                Rack.BACK -> Dyed(d, Spot.BACK, ::wear) { Words(Backwear.values().toList(), l.back, { it.label }) { wear(l.copy(back = it)); scenery.starDo(Clip.SPIN) } }
                 Rack.VOICE -> VoiceAndName(d)
             }
         } }
@@ -178,33 +178,56 @@ private fun <T> Options(all: List<T>, now: T, label: (T) -> String, look: (T) ->
 /** Choices that do not show on a face close-up; the doll on the stump models them instead. */
 @Composable
 private fun <T> Words(all: List<T>, now: T, label: (T) -> String, pick: (T) -> Unit) {
-    val t = LocalTones.current; val store = LocalStore.current; val way = LocalWay.current; val d = store.doll(way.dressing ?: way.star); val scenery = LocalScenery.current
+    val t = LocalTones.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(9.dp)) {
         for (row in all.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (x in row) { val k by animateFloatAsState(if (x == now) 1f else 0f, spring(0.8f, 420f)); Box(Modifier.weight(1f).press(label(x), give = 0.92f) { pick(x) }.height(46.dp).drawBehind { drawPath(smooth(size, 18.dp.toPx()), androidx.compose.ui.graphics.lerp(t.sunk, t.moss, k)) }, Alignment.Center) { Txt(label(x), Type.NOTE, androidx.compose.ui.graphics.lerp(t.ink, t.mossInk, k), lines = 1, weight = FontWeight.SemiBold) } }
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
-        Txt("Colour of all accessories", Type.NOTE, t.soft, Modifier.padding(top = 7.dp)); Swatches(d.look.gear ?: d.model.gear, d.look.gear == null) { d.look = d.look.copy(gear = it); scenery.dress(d.id, d.look) }
         Spacer(Modifier.height(4.dp))
     }
 }
 
 @Composable
 private fun Colours(d: Doll, wear: (Look) -> Unit) {
-    val t = LocalTones.current; var part by remember(d.id) { mutableIntStateOf(0) }; val tints = d.model.tints; val gear = part >= tints.size
-    val own = if (gear) d.model.gear else d.model.colours[tints[part].slots[0]]; val now = (if (gear) d.look.gear else d.look.tints[part]) ?: own
-    fun set(c: Int?) = wear(if (gear) d.look.copy(gear = c) else d.look.copy(tints = if (c == null) d.look.tints - part else d.look.tints + (part to c)))
+    val t = LocalTones.current; val m = d.model; val l = d.look
+    // The doll's own colours first, then one for each thing it wears; what is not worn right now is left out.
+    val body = m.tints.indices.filter { i -> m.tints[i].spot.let { it == null || m.tintAt(l, it) == i } }; val worn = Spot.values().filter { m.dyeable(l, it) && m.tintAt(l, it) < 0 }
+    var part by remember(d.id) { mutableIntStateOf(body.firstOrNull() ?: 0) }; val spot = worn.firstOrNull { -1 - it.ordinal == part }; val tint = if (part in body) part else body[0]
+    val picked = if (spot != null) m.picked(l, spot) else l.tints[tint]; val now = picked ?: if (spot != null) m.natural(l, spot) else m.colours[m.tints[tint].slots[0]]
+    fun set(c: Int?) = wear(if (spot != null) m.dyed(d.look, spot, c) else d.look.copy(tints = if (c == null) d.look.tints - tint else d.look.tints + (tint to c)))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(13.dp)) {
         Row(Modifier.fillMaxWidth().fadeSides(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            for ((i, n) in (tints.map { it.label } + "Accessories").withIndex()) { val c = if (i < tints.size) d.look.tints[i] ?: d.model.colours[tints[i].slots[0]] else d.look.gear ?: d.model.gear; val on = i == part
+            for (i in body + worn.map { -1 - it.ordinal }) { val at = if (i < 0) Spot.values()[-1 - i] else null; val n = if (at != null) m.label(l, at) else m.tints[i].label; val c = if (at != null) m.shade(l, at) else l.tints[i] ?: m.colours[m.tints[i].slots[0]]; val on = i == if (spot != null) part else tint
                 Row(Modifier.press(n, give = 0.93f) { part = i }.height(42.dp).drawBehind { drawPath(smooth(size, 21.dp.toPx()), if (on) (if (t.dark) Color(0x33FFFFFF) else Color(0xD9FFFFFF)) else t.sunk) }.padding(start = 8.dp, end = 15.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Box(Modifier.size(26.dp).drawBehind { drawPath(smooth(size, 9.dp.toPx()), Color(0xFF000000.toInt() or c)); drawPath(smooth(size, 9.dp.toPx(), 1f), Color(0x3317302C), style = Stroke(1.dp.toPx())) }); Txt(n, Type.NOTE, if (on) t.ink else t.soft, lines = 1) } }
         }
         Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(13.dp)) {
-        Swatches(now, (if (gear) d.look.gear else d.look.tints[part]) == null, ::set)
+        Swatches(now, picked == null, ::set)
         Mixer(now, ::set)
         Row(Modifier.fillMaxWidth().press("Rosy cheeks", give = 0.98f) { wear(d.look.copy(cheeks = !d.look.cheeks)) }, verticalAlignment = Alignment.CenterVertically) { Txt("Rosy cheeks", Type.BODY, modifier = Modifier.weight(1f)); Toggle(d.look.cheeks, "Rosy cheeks") { wear(d.look.copy(cheeks = it)) } }
         Spacer(Modifier.height(2.dp)) }
     }
+}
+
+/** One colour; null stands for the original one. */
+@Composable
+private fun Swatch(c: Int?, now: Int, own: Boolean, modifier: Modifier, pick: (Int?) -> Unit) {
+    val t = LocalTones.current; val on = if (c == null) own else !own && c == now; val k by animateFloatAsState(if (on) 1f else 0f, spring(0.5f, 500f))
+    Box(modifier.press(if (c == null) "Original colour" else "Colour", give = 0.84f) { pick(c) }.drawBehind {
+        val r = size.width * 0.33f; if (c == null) drawPath(smooth(size, r), androidx.compose.ui.graphics.lerp(t.sunk, t.moss, k.coerceIn(0f, 1f))) else { drawPath(smooth(size, r, 3.4.dp.toPx() * k), Color(0xFF000000.toInt() or c)); if (k > 0.01f) drawPath(smooth(size, r, 0.9.dp.toPx()), t.ink.copy(alpha = k.coerceIn(0f, 1f)), style = Stroke(1.8.dp.toPx())) else drawPath(smooth(size, r, 0.5.dp.toPx()), Color(0x2217302C), style = Stroke(1.dp.toPx())) }
+    }, Alignment.Center) { if (c == null) Glyph("undo", 17.dp, if (own) t.mossInk else t.ink) }
+}
+
+/** Things to wear, under a strip with the colour of the one that is on. Nothing else changes with it. */
+@Composable
+private fun Dyed(d: Doll, s: Spot, wear: (Look) -> Unit, things: @Composable () -> Unit) = Column(Modifier.fillMaxSize()) {
+    val t = LocalTones.current; val m = d.model; val l = d.look; val now = m.shade(l, s); val own = m.picked(l, s) == null
+    if (m.dyeable(l, s)) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 7.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Box(Modifier.size(16.dp).drawBehind { drawPath(smooth(size, 6.dp.toPx()), Color(0xFF000000.toInt() or now)) }); Txt("Colour: ${m.label(l, s)} only", Type.NOTE, t.soft, lines = 1) }
+        Row(Modifier.fillMaxWidth().fadeSides(14.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(7.dp)) { for (c in listOf<Int?>(null) + SWATCHES.toList()) Swatch(c, now, own, Modifier.size(36.dp)) { wear(m.dyed(d.look, s, it)) } }
+        Spacer(Modifier.height(12.dp))
+    }
+    Box(Modifier.fillMaxWidth().weight(1f)) { things() }
 }
 
 @Composable
@@ -212,10 +235,7 @@ private fun Swatches(now: Int, own: Boolean, pick: (Int?) -> Unit) {
     val t = LocalTones.current
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         for (row in (listOf<Int?>(null) + SWATCHES.toList()).chunked(8)) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            for (c in row) { val on = if (c == null) own else !own && c == now; val k by animateFloatAsState(if (on) 1f else 0f, spring(0.5f, 500f))
-                Box(Modifier.weight(1f).aspectRatio(1f).press(if (c == null) "Original colour" else "Colour", give = 0.84f) { pick(c) }.drawBehind {
-                    val r = size.width * 0.33f; if (c == null) drawPath(smooth(size, r), androidx.compose.ui.graphics.lerp(t.sunk, t.moss, k.coerceIn(0f, 1f))) else { drawPath(smooth(size, r, 3.4.dp.toPx() * k), Color(0xFF000000.toInt() or c)); if (k > 0.01f) drawPath(smooth(size, r, 0.9.dp.toPx()), t.ink.copy(alpha = k.coerceIn(0f, 1f)), style = Stroke(1.8.dp.toPx())) else drawPath(smooth(size, r, 0.5.dp.toPx()), Color(0x2217302C), style = Stroke(1.dp.toPx())) }
-                }, Alignment.Center) { if (c == null) Glyph("undo", 17.dp, if (own) t.mossInk else t.ink) } }
+            for (c in row) Swatch(c, now, own, Modifier.weight(1f).aspectRatio(1f), pick)
             repeat(8 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }

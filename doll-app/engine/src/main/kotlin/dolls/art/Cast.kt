@@ -111,7 +111,7 @@ object Cast {
             ..#k#k#..
             ...###...
             """), 0f, y - 1f, z, team = Team.NECK, worn = Worn.NECK,
-        keys = mapOf('g' to GEAR, 'm' to METAL, 'M' to DollPainter.exact(METAL, 5), '#' to DollPainter.exact(METAL, 0), 'k' to DollPainter.exact(METAL, 1)),
+        keys = mapOf('g' to DollPainter.NECK, 'm' to METAL, 'M' to DollPainter.exact(METAL, 5), '#' to DollPainter.exact(METAL, 0), 'k' to DollPainter.exact(METAL, 1)),
     )
 
     // ------------------------------------------------------------------------------------------------
@@ -193,7 +193,7 @@ object Cast {
             "puddle", "Puddle", "Deep thoughts, shallow water", fr, skull,
             FaceSpec(eyeX = 11.6f, eyeY = 6.6f, eyeZ = 16f, mouthY = -2.6f, cheekX = 13.6f, cheekY = -3.4f, rest = Mouth.CAT, ink = 0x24302A, blush = 0xF08A78),
             palette(0x86BF62, 0xEAF0BE, 0xD9713C, 0xFFF1D6, 0xF3E2C4),
-            listOf(Tint("Skin", intArrayOf(green)), Tint("Belly", intArrayOf(belly)), Tint("Mushroom", intArrayOf(cap)), Tint("Dots", intArrayOf(dot, stem), floatArrayOf(0f, -0.05f))),
+            listOf(Tint("Skin", intArrayOf(green)), Tint("Belly", intArrayOf(belly)), Tint("Mushroom", intArrayOf(cap), spot = Spot.HAT), Tint("Dots", intArrayOf(dot, stem), floatArrayOf(0f, -0.05f))),
             listOf(
                 Part(Bone.BODY, Shape(12.4f, 10f, 10.6f, taper = -0.14f), green, Team.BODY, y = 7.5f, paint = arrayOf(oval(belly, 0f, -0.06f, 0.70f, 0.82f))),
                 Part(Bone.HEAD, skull, green, Team.HEAD, y = 10.5f, line = Ink.FULL, calm = 0.38f, paint = arrayOf(oval(belly, 0f, -0.95f, 0.86f, 0.62f))),
@@ -224,7 +224,7 @@ object Cast {
             "ember", "Ember", "Quick, clever, slightly dramatic", fr, skull,
             FaceSpec(eyeX = 8.6f, eyeY = -1.2f, mouthY = -7.6f, cheekX = 13.2f, cheekY = -5.4f, rest = Mouth.SMILE, ink = 0x2E1D22, blush = 0xEE6F62, nose = FaceArt.dotNose, noseY = -4f),
             palette(0xEE8140, 0xFFEBD2, 0x5A3038, 0x2F8F8B, nose = 0x3A2228),
-            listOf(Tint("Fur", intArrayOf(fox)), Tint("Cheeks", intArrayOf(cream)), Tint("Socks", intArrayOf(sock)), Tint("Scarf", intArrayOf(scarf))),
+            listOf(Tint("Fur", intArrayOf(fox)), Tint("Cheeks", intArrayOf(cream)), Tint("Socks", intArrayOf(sock)), Tint("Scarf", intArrayOf(scarf), spot = Spot.NECK)),
             listOf(
                 Part(Bone.BODY, Shape(10.8f, 10.2f, 9.6f, taper = -0.12f), fox, Team.BODY, y = 8f, paint = arrayOf(oval(cream, 0f, 0.1f, 0.58f, 0.80f))),
                 Part(Bone.HEAD, skull, fox, Team.HEAD, y = 11.5f, line = Ink.FULL, calm = 0.38f, fur = 0.02f,
@@ -297,7 +297,7 @@ object Cast {
             "quip", "Quip", "Masked hero. Never stops talking", fr, skull,
             FaceSpec(eyeX = 7.6f, eyeY = 1.6f, mouthY = -7.4f, cheekX = 12f, cheekY = -7f, rest = Mouth.GRIN, ink = 0x1C2A30, lens = true),
             palette(0x1F938C, 0xF4C6A0, 0xF4B63C, 0xF9745C, 0x15605F, lens = 0xFFF7E2),
-            listOf(Tint("Suit", intArrayOf(suit, deep), floatArrayOf(0f, -0.16f)), Tint("Scarf", intArrayOf(coral)), Tint("Gloves", intArrayOf(gold)), Tint("Lenses", intArrayOf(LENS)), Tint("Skin", intArrayOf(skin))),
+            listOf(Tint("Suit", intArrayOf(suit, deep), floatArrayOf(0f, -0.16f)), Tint("Scarf", intArrayOf(coral), spot = Spot.NECK), Tint("Gloves", intArrayOf(gold)), Tint("Lenses", intArrayOf(LENS)), Tint("Skin", intArrayOf(skin))),
             listOf(
                 Part(Bone.BODY, Shape(10.2f, 10.2f, 8.6f, 2, 4, 0.10f), suit, Team.BODY, y = 8f, paint = arrayOf(band(gold, -0.52f, -0.28f), below(deep, -0.52f))),
                 Part(Bone.HEAD, skull, suit, Team.HEAD, y = 12f, line = Ink.FULL, calm = 0.38f,
@@ -375,16 +375,18 @@ object Cast {
             "dune", "Dune", "Never in a hurry, always on time", fr, skull,
             FaceSpec(eyeX = 7.6f, eyeY = -3f, mouthY = -9f, cheekX = 12f, cheekY = -8.4f, style = EyeStyle.GLOSSY, rest = Mouth.SMIRK, iris = 0x3E7F8C, ink = 0x2A1D1A, blush = 0xE8785C),
             palette(0xE9B283, 0xF58FA0, 0xFFF0D8, 0xFFFAF0, 0x3D7F86, 0xFFF6E8, 0x2E8E8A, hair = 0xE9BE6A),
-            listOf(Tint("Hat", intArrayOf(hat)), Tint("Hair", intArrayOf(HAIR)), Tint("Shirt", intArrayOf(shirt)), Tint("Palms", intArrayOf(leaf)), Tint("Shorts", intArrayOf(shorts)), Tint("Shoes", intArrayOf(shoe)), Tint("Skin", intArrayOf(skin))),
+            listOf(Tint("Hat", intArrayOf(hat), spot = Spot.HAT), Tint("Hair", intArrayOf(HAIR)), Tint("Shirt", intArrayOf(shirt)), Tint("Palms", intArrayOf(leaf)), Tint("Shorts", intArrayOf(shorts)), Tint("Shoes", intArrayOf(shoe)), Tint("Skin", intArrayOf(skin))),
             listOf(
                 Part(Bone.BODY, Shape(10.4f, 8.8f, 8.4f, 2, 4), shirt, Team.BODY, y = 7f,
                     paint = arrayOf(below(shorts, -0.74f), oval(tee, 0f, 0.05f, 0.30f, 1.1f), spots(leaf, 0.62f, 0.27f, 15))),
                 Part(Bone.HEAD, skull, skin, Team.HEAD, y = 12f, line = Ink.FULL, calm = 0.42f),
                 // Shaggy beach hair that spills out from under the hat.
                 Part(Bone.HEAD, Shape(18.2f, 13f, 15.4f), HAIR, Team.TRIM, y = 15f, z = -5f, line = Ink.SOFT, fur = 0.09f),
-                Part(Bone.HEAD, Shape(5.4f, 5f, 5f), HAIR, Team.TRIM, x = -12.6f, y = 18.4f, z = 9f, roll = 0.5f, line = Ink.FULL, fur = 0.16f),
-                Part(Bone.HEAD, Shape(5.4f, 5f, 5f), HAIR, Team.TRIM, x = 12.6f, y = 18.4f, z = 9f, roll = -0.5f, line = Ink.FULL, fur = 0.16f),
-                Part(Bone.HEAD, Shape(7f, 3.6f, 4.4f), HAIR, Team.TRIM, x = 2f, y = 21.6f, z = 12f, roll = 0.18f, line = Ink.FULL, fur = 0.14f),
+                Part(Bone.HEAD, Shape(5.4f, 5f, 5f), HAIR, Team.TRIM, x = -12.6f, y = 18.4f, z = 9f, roll = 0.5f, line = Ink.FULL, fur = 0.16f, tuck = 5.4f),
+                Part(Bone.HEAD, Shape(5.4f, 5f, 5f), HAIR, Team.TRIM, x = 12.6f, y = 18.4f, z = 9f, roll = -0.5f, line = Ink.FULL, fur = 0.16f, tuck = 5.4f),
+                Part(Bone.HEAD, Shape(7f, 3.6f, 4.4f), HAIR, Team.TRIM, x = 2f, y = 21.6f, z = 12f, roll = 0.18f, line = Ink.FULL, fur = 0.14f, tuck = 6f),
+                // The top of the head, for when the hat is off.
+                Part(Bone.HEAD, Shape(14.6f, 6.6f, 12.4f), HAIR, Team.TRIM, y = 22.4f, z = -0.6f, line = Ink.SOFT, fur = 0.10f, worn = Worn.CROWN),
             ) + ears { b, t, _ -> Part(b, Shape(2.6f, 3.4f, 2.4f), skin, t, line = Ink.SOFT) }
                 + arms { b, t, _ -> Part(b, Shape(3.9f, 4.6f, 3.9f), shirt, t, y = 3f, line = Ink.FULL, paint = arrayOf(spots(leaf, 0.9f, 0.30f, 8))) }
                 + arms { b, t, _ -> Part(b, Shape(2.9f, 4.4f, 2.9f), skin, t, y = 8f, line = Ink.FULL, bias = -0.4f) }
@@ -395,7 +397,7 @@ object Cast {
                     Part(Bone.HAT, Shape(19.6f, 3.4f, 17.6f, 2, 8, -0.13f), hat, Team.HAT, y = -1.2f, z = -0.6f, pitch = 0.05f, worn = Worn.HAT, line = Ink.FULL),
                     Part(Bone.HAT, Shape(14.6f, 6.4f, 13.4f, 2, 8, -0.12f), hat, Team.HAT, y = 6.4f, z = -0.8f, worn = Worn.HAT, paint = arrayOf(below(tee, -0.52f))),
                 ),
-            height = 64, ownGlasses = Glasses.SHADES, gear = 0xF2B53C, earRise = 2f, ownRise = 13f,
+            height = 64, ownGlasses = Glasses.SHADES, gear = 0xF2B53C, earRise = 4f, ownRise = 13f, mane = 3f,
         )
     }
 
@@ -414,7 +416,7 @@ object Cast {
             "rumpus", "Rumpus", "Knows you're there. Has notes", fr, skull,
             FaceSpec(eyeX = 7.8f, eyeY = 2.4f, mouthY = -5.6f, cheekX = 12f, cheekY = -4.4f, style = EyeStyle.PUPPY, rest = Mouth.SMIRK, iris = 0x3E2A1E, ink = 0x2A1830, blush = 0xE77C8E),
             palette(0x7D4F8C, 0xD9B5CF, 0xE3A92F, 0x8FD0B4, 0xFFF4DC, 0x54335F, hair = 0x54335F),
-            listOf(Tint("Fur", intArrayOf(plum, sole, HAIR), floatArrayOf(0f, -0.14f, -0.14f)), Tint("Tummy", intArrayOf(belly)), Tint("Mask", intArrayOf(mask)), Tint("Scarf", intArrayOf(scarf)), Tint("Stripes", intArrayOf(stripe))),
+            listOf(Tint("Fur", intArrayOf(plum, sole, HAIR), floatArrayOf(0f, -0.14f, -0.14f)), Tint("Tummy", intArrayOf(belly)), Tint("Mask", intArrayOf(mask)), Tint("Scarf", intArrayOf(scarf), spot = Spot.NECK), Tint("Stripes", intArrayOf(stripe))),
             listOf(
                 Part(Bone.BODY, Shape(13f, 11.4f, 11.4f, taper = -0.10f), plum, Team.BODY, y = 6.5f, line = Ink.FULL, fur = 0.03f, paint = arrayOf(oval(belly, 0f, -0.05f, 0.60f, 0.86f))),
                 Part(Bone.HEAD, skull, plum, Team.HEAD, y = 12.6f, line = Ink.FULL, calm = 0.36f, fur = 0.02f,

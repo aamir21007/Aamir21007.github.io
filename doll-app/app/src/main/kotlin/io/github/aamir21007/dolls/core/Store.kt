@@ -61,10 +61,11 @@ class Doll(val model: DollModel, store: Store) {
 
 object Looks {
     fun write(l: Look): JSONObject = JSONObject().put("tints", JSONObject().also { t -> l.tints.forEach { (k, v) -> t.put("$k", v) } }).put("eyes", l.eyes?.name ?: "").put("cheeks", l.cheeks)
-        .put("hat", l.hat.name).put("glasses", l.glasses.name).put("neck", l.neck.name).put("back", l.back.name).put("gear", l.gear ?: -1)
+        .put("hat", l.hat.name).put("glasses", l.glasses.name).put("neck", l.neck.name).put("back", l.back.name).put("gear", l.gear ?: -1).put("dyes", JSONObject().also { t -> l.dyes.forEach { (k, v) -> t.put(k, v) } })
     fun read(j: JSONObject): Look {
         val t = HashMap<Int, Int>(); j.optJSONObject("tints")?.let { o -> for (k in o.keys()) k.toIntOrNull()?.let { t[it] = o.optInt(k) } }
-        return Look(t, one<EyeStyle>(j, "eyes"), j.optBoolean("cheeks", true), one<Hat>(j, "hat") ?: Hat.OWN, one<Glasses>(j, "glasses") ?: Glasses.OWN, one<Neckwear>(j, "neck") ?: Neckwear.OWN, one<Backwear>(j, "back") ?: Backwear.OWN, j.optInt("gear", -1).takeIf { it >= 0 })
+        val dyes = HashMap<String, Int>(); j.optJSONObject("dyes")?.let { o -> for (k in o.keys()) dyes[k] = o.optInt(k) }
+        return Look(t, one<EyeStyle>(j, "eyes"), j.optBoolean("cheeks", true), one<Hat>(j, "hat") ?: Hat.OWN, one<Glasses>(j, "glasses") ?: Glasses.OWN, one<Neckwear>(j, "neck") ?: Neckwear.OWN, one<Backwear>(j, "back") ?: Backwear.OWN, j.optInt("gear", -1).takeIf { it >= 0 }, dyes)
     }
 }
 
