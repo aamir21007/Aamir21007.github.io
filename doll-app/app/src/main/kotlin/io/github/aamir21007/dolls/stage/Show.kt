@@ -568,7 +568,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             val short = text.split('|').firstOrNull { !it.trim().trimEnd('*', '~', '^', '_').endsWith("?") } ?: text
             c.fail(); speak(c, short.trim(), hold = 2.2f); delay(if (diving) 1300 else 2200); return null
         }
-        val answer = CompletableDeferred<List<String>?>(); awaited = answer
+        val answer = CompletableDeferred<List<String>?>(); awaited = answer; android.util.Log.i("dolls", "asks back")
         inquire(c, text, options.take(4).map { o -> Chip(o, o == options[0]) { answer.complete(listOf(o)) } } + Chip("Never mind") { answer.complete(null) }, other) { awaited === answer }
         try { return withTimeoutOrNull(if (diving) 40_000 else 75_000) { answer.await() } } finally { if (awaited === answer) { awaited = null; posed = null; asking?.cancel(); if (listener === c && ear.open) stopListening() }; if (errand === e && !taken(c)) { hush(c); show(c, e.thought) } }
     }

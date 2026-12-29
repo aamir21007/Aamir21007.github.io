@@ -6,6 +6,11 @@ import kotlin.test.*
 
 /** Listening until everything has been said, and not much longer. */
 class HeardTest {
+    @Test fun `a noise without words does not count as a voice`() {
+        val h = Heard(brisk = true); h.voice(1000); h.partial("open the settings", 1100); h.voice(5000); assertEquals(false, h.over(5100))
+        // What went on after the last word was a fan.
+        h.hushed(1200); assertEquals(false, h.over(2100)); assertEquals(true, h.over(2300)); h.hushed(4000); assertEquals(true, h.over(2300))
+    }
     private val mom = Person("Mom", "+911"); private val app = App("YouTube", "yt")
     private val brain = Brain(Book(listOf(app), listOf(mom), mapOf("pom" to listOf("Pom")))); private val now = LocalDateTime.of(2026, 12, 29, 10, 0)
     private fun heard() = Heard { brain.sense(it, now) }

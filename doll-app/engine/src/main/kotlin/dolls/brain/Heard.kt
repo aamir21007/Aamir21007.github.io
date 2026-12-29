@@ -34,6 +34,8 @@ class Heard(/** One second of quiet always means "that was it", whatever has bee
     fun level(value: Float, now: Long) { hush = minOf(value, hush * 0.985f + value * 0.015f); if (value > hush + 0.30f) loud = now }
     /** Somebody who can tell a voice from noise says that a voice was there until [until]. From then on nothing else counts: a fan or a street is no reason to go on waiting. */
     fun voice(until: Long) { voice = maxOf(voice, until) }
+    /** What sounded like a voice after [since] was none: there were no words in it. */
+    fun hushed(since: Long) { if (voice > since) voice = since }
     private var voice = 0L
 
     /** Some recognisers begin every stretch with everything that was said before. */

@@ -25,9 +25,11 @@ No AI service is involved. What the dolls understand, they understand on the pho
 1. **Listening** (`stage/Ear.kt`, `stage/Scribe.kt`, `brain/Heard.kt`). A scribe inside the app writes down English, on
    the phone alone. The sound of the last half minute is kept in memory (`stage/Mic.kt`), so it begins with the very
    first word, and names from the contacts, the apps and the screen are told to it as hints (`voice/Script.kt`). The
-   phone's own speech service listens to the same sound, for Hindi and as a second opinion. `Heard` decides when somebody has finished: a complete command needs a short pause, a sentence that
-   ends in "and" or "aur" a long one, a message that is being dictated something in between. "That's all" ends it at
-   once. What the dolls hear appears in a thought cloud while it is being said.
+   phone's own speech service listens to the same sound, for Hindi and as a second opinion. `Heard` decides when
+   somebody has finished: a complete command needs a short pause, a sentence that ends in "and" or "aur" a long one, a
+   message that is being dictated something in between. "That's all" ends it at once. A pause is a moment without new
+   words, not without sound: a fan, a television or a machine in the background would otherwise never let a sentence end
+   (`end` in `voice/Breaths.kt`). What the dolls hear appears in a thought cloud while it is being said.
 2. **Understanding** (`brain/Brain.kt`, `brain/Grammar.kt`). A sentence may hold several wishes: "first do this, and
    while you're at it play some music, then ...". The border between two wishes is also found when no word marks it
    ("turn off the wifi open YouTube"). Hindi is turned into the same steps (`brain/Hindi.kt`); the dolls

@@ -236,7 +236,7 @@ say("bubbles above the feet, in dots:", gaps); check(all(g is None or g >= 40 fo
 check(free(90), "everything has been worked off"); order("open settings"); time.sleep(4); shot("do-open-settings"); check(until(lambda: "settings" in front(), 15), "“open settings” opens the settings"); free()
 
 # Something it does not know: it asks, takes the answer, does it, and knows it the next time.
-sh("input", "keyevent", "3"); time.sleep(1.5); order("flurble the wotsit"); time.sleep(4); shot("asks-back"); check("settings" not in front(), "it asks before it does anything"); order("open settings"); time.sleep(4.5); shot("asks-answered"); check(until(lambda: "settings" in front(), 15), "the answer is carried out"); free()
+n = len(log("asks back")); sh("input", "keyevent", "3"); time.sleep(1.5); order("flurble the wotsit"); until(lambda: len(log("asks back")) > n, 30); time.sleep(1.5); shot("asks-back"); check("settings" not in front(), "it asks before it does anything"); order("open settings"); time.sleep(4.5); shot("asks-answered"); check(until(lambda: "settings" in front(), 15), "the answer is carried out"); free()
 sh("input", "keyevent", "3"); time.sleep(2.5); order("flurble the wotsit"); time.sleep(4.5); shot("asks-learned"); check(until(lambda: "settings" in front(), 15), "and it is remembered"); free()
 # A message goes out from here, without opening anything. Android asks once whether that is all right.
 def texts(): return sh("content", "query", "--uri", "content://sms", "--projection", "address:type:body").strip()
@@ -349,9 +349,12 @@ for words in ("Open the settings.", "Please open the settings now.", "Open setti
     if until(lambda: "settings" in front(), 40): break
 check("settings" in front(), "an order without a name is heard and carried out"); say("ears:", *last("scribe:", 4), *last("overheard", 4), sep="\n   "); free()
 n = len(log("flight:")); strip("rocket-flies", 9, 0.28, first=ordering("tap display"), lead=0.1); check(until(lambda: len(log("flight:")) > n, 15), "the doll flies to the button"); time.sleep(1.5); shot("rocket-pressed"); order("go back"); free(); order("scroll down"); free(); time.sleep(1)
-echo("You could literally do anything.")
 def verdict(): l = [x.split("dolls   :")[-1].strip() for x in log("overheard")]; return next((l[i - 1] for i in range(len(l) - 1, 0, -1) if re.search("literally|anything", l[i], re.I)), "")
-ok = until(verdict, 60); say("heard:", *last("overheard", 2)); check(ok and "not for us" in verdict(), "what is no order is left alone")
+for _ in range(3):
+    echo("You could literally do anything.")
+    if until(verdict, 30): break
+    say("not heard. What went on:", *[re.sub(r"^\S+ (\S+) .*?dolls\s*:", r"\1", l)[:170] for l in log("") if "dolls" in l][-45:], sep="\n   ")
+say("heard:", *last("overheard", 2)); check("not for us" in verdict(), "what is no order is left alone")
 order("show me the search button"); time.sleep(1.2); shot("rocket-shows"); free(); say("flights:", *last("flight:", 8)); check(bool(log("flight:")) and not any("never" in l for l in last("flight:", 8)), "it always gets there")
 order("go home"); free(); time.sleep(1); order("turn off skydive mode"); time.sleep(0.8); shot("rocket-off"); check(until(lambda: log("rockets off"), 15), "“turn off skydive mode” takes them off again"); check(until(lambda: not said("Skydive Mode:"), 15), "and the note says so"); time.sleep(3); say("not well:", *last("no scribe", 2), *last("no ear for", 2), *last("ears: ", 4), sep="\n   "); hands(False)
 

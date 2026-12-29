@@ -149,7 +149,9 @@ class Talker(private val context: Context, private val store: Store) {
                 override fun onStop(id: String?, i: Boolean) { l.ended = true; done(false) }
             })
             t.setAudioAttributes(AudioAttributes.Builder().setUsage(Phones.usage(AudioAttributes.USAGE_ASSISTANT)).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            if (t.speak(dolls.talk.Marks.plain(text).replace("|", " "), TextToSpeech.QUEUE_FLUSH, null, "line") != TextToSpeech.SUCCESS) done(false)
+            if (t.speak(dolls.talk.Marks.plain(text).replace("|", " "), TextToSpeech.QUEUE_FLUSH, null, "line") != TextToSpeech.SUCCESS) { done(false); return }
+            // Some of these voices never say that they have finished, and as long as a doll speaks its ears are shut.
+            main.postDelayed({ if (line === l && !l.over) { l.ended = true; done(false) } }, 6000L + text.length * 120L)
         }
         if (fit > 0) { go(); return }
         spare = TextToSpeech(context) { s -> main.post { fit = if (s == TextToSpeech.SUCCESS && spare?.setLanguage(Locale.US)?.let { it >= 0 } == true) 1 else -1; if (fit > 0) go() else done(false) } }

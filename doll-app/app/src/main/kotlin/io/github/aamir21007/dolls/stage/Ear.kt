@@ -131,6 +131,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
     private inner class Writes(val id: Int) : Scribe.Reader {
         private fun mine() = id == turn && open && own != null
         override fun voice(until: Long) { if (mine()) { voiced = until; own?.voice(until); talk.voice(until) } }
+        override fun quiet(since: Long) { if (mine()) { voiced = minOf(voiced, since); own?.hushed(since); talk.hushed(since) } }
         override fun draft(line: Script.Line, from: Long) { if (mine()) { own?.partial(strip(line, from), now()); show() } }
         override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; own?.segment(if (line == null) emptyList() else listOf(strip(line, from)), now()); if (own?.empty == false) ownCut = null; show() }
         /** Names are spelled in many ways. If this one is not to be found, the clock knows which words belong to the call. */
@@ -329,24 +330,25 @@ class Ear(private val context: Context, private val store: Store, private val mi
         mic.hold { at ->
             if (id != turn || !follows || open) return@hold
             if (at == null) { main.postDelayed({ if (id == turn && follows && !open) tune() }, 3000); return@hold }
-            lineFrom = at; scribe.start(at, Follows(id), always = true); main.removeCallbacks(beat); main.post(beat)
+            Log.d("dolls", "ears: open"); lineFrom = at; scribe.start(at, Follows(id), always = true); main.removeCallbacks(beat); main.post(beat)
         }
     }
     private fun fresh() { line = Heard(brisk = true); lines.clear(); spoke = false; lineFrom = if (lineTo > 0) lineTo else mic.now; ahead?.close(); ahead = null }
     private inner class Follows(val id: Int) : Scribe.Reader {
         private fun mine() = id == turn && follows && !open
         override fun voice(until: Long) { if (!mine()) return; if (!spoke) { spoke = true; val gone = ((now() - until) * Mic.RATE / 1000); lineFrom = maxOf(lineTo, mic.now - gone - Mic.RATE * 3 / 4); early() }; lineVoice = until; line.voice(until) }
+        override fun quiet(since: Long) { if (!mine()) return; lineVoice = minOf(lineVoice, since); line.hushed(since) }
         override fun draft(line: Script.Line, from: Long) { if (mine()) { this@Ear.line.partial(line.text, now()); heard.partial(this@Ear.line.text) } }
         override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; lineTo = to; val h = this@Ear.line; h.segment(listOfNotNull(line?.text), now()); if (line != null) lines += from to line; if (!h.empty) heard.partial(h.text) }
     }
     private val beat = object : Runnable { override fun run() {
         if (!follows || open) return; val t = now(); heard.level(mic.level)
         // Nobody needs to hear what the loudspeaker says.
-        if (heard.deaf) { if (!muted) { muted = true; scribe.stop(); ahead?.close(); ahead = null } } else if (muted) { tune(); return }
+        if (heard.deaf) { if (!muted) { muted = true; Log.i("dolls", "ears: shut while a doll speaks"); scribe.stop(); ahead?.close(); ahead = null } } else if (muted) { tune(); return }
         else if (spoke && t - lineVoice >= (if (line.empty) 1000 else line.patience())) {
             // The last words are still being written down. That never takes long.
             if (scribe.settled || t - lineVoice > 3500) { val s = Sound(lineFrom, mic.now, lines.toList()); val g = line.guesses; kept?.close(); kept = ahead; ahead = null; fresh(); heard.overheard(g, s) }
-        } else if (spoke && mic.now - lineFrom > Mic.RATE * 28L) fresh()
+        } else if (spoke && mic.now - lineFrom > Mic.RATE * 28L) { Log.i("dolls", "ears: a talk without end, ${line.text.length} letters"); fresh() }
         main.postDelayed(this, 40)
     } }
 

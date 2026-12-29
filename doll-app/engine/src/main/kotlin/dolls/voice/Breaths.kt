@@ -35,6 +35,12 @@ class Breaths(from: Long) {
         if (at - start >= LONG) { val s = Stretch(start, lowAt); start = lowAt; free = lowAt; low = 2f; return s }
         return null
     }
+    /**
+     * The stretch that began at [from] ends at [to], although the sound goes on, and the next one begins there. A fan, a
+     * machine or a film in the background can sound like a voice that never stops; then only the words know where a
+     * sentence ends, see [end]. False if a pause has ended it already.
+     */
+    fun cut(from: Long, to: Long): Boolean { if (!speaking || start != from || to <= from || to > at) return false; start = to; free = to; low = 2f; return true }
     /** What came before [to] is lost. */
     fun skip(to: Long) { at = to; start = to; free = to; speaking = false; hits = 0; misses = 0 }
 
@@ -49,5 +55,18 @@ class Breaths(from: Long) {
         /** This much quiet ends a stretch. It is less than the pause that ends a command, so the words are there by then. */
         const val GAP = RATE * 4L / 10
         private const val LONG = RATE * 14L; private const val CALM = RATE * 5L
+
+        /**
+         * Where a stretch that sounds as if it went on is over all the same. It was written down from [from] to [to], and
+         * the last word in it was heard at [word]; -1 means that there was none. [noisy]: something else was heard here
+         * only just now. Gives back -1 if it really goes on.
+         */
+        fun end(from: Long, to: Long, word: Long, noisy: Boolean): Long = if (word < 0) (if (to - from > BARREN) to - AGAIN else -1) else if (idle(to, word, noisy)) word + TAIL else -1
+        /** So long without a new word is a pause, whatever can be heard. A slow speaker of Hindi, of which our scribe understands next to nothing, stayed below 1.3 seconds. */
+        fun idle(to: Long, word: Long, noisy: Boolean) = to - word > (if (noisy) RATE * 19L / 20 else RATE * 16L / 10)
+        /** So long without any word at all is no voice. The end of it is looked at once more, because somebody may just have begun. */
+        private const val BARREN = RATE * 3L; private const val AGAIN = RATE * 7L / 10
+        /** The last word itself takes a moment. */
+        const val AFTER = TAIL
     }
 }
