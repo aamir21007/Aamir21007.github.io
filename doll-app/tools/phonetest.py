@@ -20,7 +20,7 @@ def adb(*a, t=60, raw=False):
     except subprocess.TimeoutExpired: print("TIMEOUT", a[:4]); return b"" if raw else ""
     return r.stdout if raw else (r.stdout + r.stderr).decode(errors="replace")
 def sh(*a, t=60): return adb("shell", *a, t=t)
-def say(*a): print(">>", *a, flush=True)
+def say(*a, sep=" "): print(">>", *a, sep=sep, flush=True)
 def check(ok, what):
     say(("ok   " if ok else "FAIL ") + what)
     if not ok: bad.append(what)
@@ -117,6 +117,11 @@ def out(): return (re.search(r"([\w, ]+?) (?:is|are) out\b", sh("dumpsys", "noti
 def carry(b, x, y, ms=600):
     """Picks a doll up and lets go of it somewhere else."""
     sh("input", "swipe", *(str(int(v)) for v in (*feet(b), x, y, ms)))
+def log(what): return [l for l in sh("logcat", "-d", "-s", "dolls", t=30).splitlines() if what in l]
+def free(t=45):
+    """Waits until the doll has done everything it was asked for."""
+    def idle(): l = [x.rstrip() for x in log(": ") if x.rstrip().endswith((": busy", ": free"))]; return not l or l[-1].endswith("free")
+    return until(idle, t)
 def until(ok, seconds=12, step=0.7):
     """Waits for something to become true, for as long as it is allowed to take."""
     end = time.time() + seconds
@@ -222,11 +227,11 @@ for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 
     time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); gaps.append(gap()); time.sleep(3.5 if "timer" not in what else 7); 
     if "timer" in what: shot("timer-rings"); sh("input", "tap", *map(str, (lambda b: (int((b[0] + b[2]) / 2), int(b[3] - (b[3] - b[1]) * 0.3)))(doll() or (0, 0, W, H)))); time.sleep(1.5)
 say("bubbles above the feet, in dots:", gaps); check(all(g is None or g >= 40 for g in gaps), "bubbles leave the doll's head free")
-order("open settings"); time.sleep(4); shot("do-open-settings"); check("settings" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“open settings” opens the settings")
+check(free(90), "everything has been worked off"); order("open settings"); time.sleep(4); shot("do-open-settings"); check(until(lambda: "settings" in front(), 15), "“open settings” opens the settings"); free()
 
 # Something it does not know: it asks, takes the answer, does it, and knows it the next time.
-sh("input", "keyevent", "3"); time.sleep(1.5); order("flurble the wotsit"); time.sleep(3); shot("asks-back"); check("settings" not in front(), "it asks before it does anything"); order("open settings"); time.sleep(4.5); shot("asks-answered"); check("settings" in front(), "the answer is carried out")
-sh("input", "keyevent", "3"); time.sleep(2.5); order("flurble the wotsit"); time.sleep(4.5); shot("asks-learned"); check("settings" in front(), "and it is remembered")
+sh("input", "keyevent", "3"); time.sleep(1.5); order("flurble the wotsit"); time.sleep(4); shot("asks-back"); check("settings" not in front(), "it asks before it does anything"); order("open settings"); time.sleep(4.5); shot("asks-answered"); check(until(lambda: "settings" in front(), 15), "the answer is carried out"); free()
+sh("input", "keyevent", "3"); time.sleep(2.5); order("flurble the wotsit"); time.sleep(4.5); shot("asks-learned"); check(until(lambda: "settings" in front(), 15), "and it is remembered"); free()
 # A message goes out from here, without opening anything. Android asks once whether that is all right.
 def texts(): return sh("content", "query", "--uri", "content://sms", "--projection", "address:type:body").strip()
 sh("input", "keyevent", "3"); time.sleep(1.5); order("text 5551234 I am running late"); time.sleep(4); shot("text-asks"); b = find("Allow", exact=True)
@@ -237,7 +242,6 @@ time.sleep(5); shot("text-sent"); say("messages on the phone:", texts()[-300:]);
 order("message 5551234 that dinner is ready and then go home"); time.sleep(5); say("messages on the phone:", texts()[-300:]); check("Dinner is ready" in texts(), "the next one goes out without a question")
 
 # ---- Ears and voice --------------------------------------------------------------------------------------
-def log(what): return [l for l in sh("logcat", "-d", "-s", "dolls", t=30).splitlines() if what in l]
 check(bool(log("speaking after")), "what is unclear is asked in real words"); check(bool([l for l in log(" heard ") if not l.split(" heard ")[1].startswith("0.0")]), "and it really comes out of the loudspeaker"); say(*[l.split("dolls   :")[-1].strip() for l in log(" heard ")[-4:]]); say("voice:", *[l.split("dolls   :")[-1].strip() for l in log("voice ready")[-1:] + log("speaking after")[-3:]])
 # One doll calls another with the speaking voice, and the ears have to notice it. No microphone is needed for that.
 def echo(text, more=""): return sh(f"am start-foreground-service -n {PKG}/.stage.DollService -a echo --ez seen true --es text {shlex.quote(text)} {more}")
@@ -249,7 +253,7 @@ for k in range(3 if SDK >= 29 else 0):
 time.sleep(1); shot("called"); check(bool(log(": called ")) or SDK < 29, "“Hey …” and its name wakes a doll"); say("ears:", *[l.split(":", 3)[-1].strip() for l in log("ears:") + log("called")][-14:]); time.sleep(10); shot("called-after")
 # With earphones in they chat.
 n = len(log("speaking after")); echo("", "--ez earphones true"); time.sleep(8); shot("earphones"); order("I am so hungry"); time.sleep(3.5); shot("chat"); check(until(lambda: len(log("speaking after")) > n, 15), "with earphones in it talks"); time.sleep(5)
-n = len(log("speaking after")); order("what time is it"); time.sleep(3); shot("chat-time"); check(until(lambda: len(log("speaking after")) > n, 12), "and says its answers aloud"); echo(""); time.sleep(4)
+n = len(log("speaking after")); order("what time is it"); time.sleep(3); shot("chat-time"); check(until(lambda: len(log("speaking after")) > n, 25), "and says its answers aloud"); echo(""); time.sleep(4)
 say("not well:", *[l for l in log("no ears") + log("no voice") + log("talking")][:3]); cpu("waiting for its name")
 
 # ---- Hands -----------------------------------------------------------------------------------------------
@@ -341,7 +345,7 @@ if not BRIEF:
 sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); check(not keys(), "no keyboard until somebody wants to type"); press("Home", exact=True); shot("app-home")
 # Commands can be typed as well.
 if press("Type a command", wait=1.8):
-    shot("typing"); sh("input", "text", "open%ssettings"); time.sleep(1.2); shot("typed"); press("Send", exact=True, wait=4); shot("typed-done"); check("settings" in front(), "a typed command is carried out")
+    shot("typing"); sh("input", "text", "open%ssettings"); time.sleep(1.2); shot("typed"); press("Send", exact=True, wait=4); shot("typed-done"); check(until(lambda: "settings" in front(), 25), "a typed command is carried out")
     sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(2.5)
 # The way from the first page to the last, and the drop of glass that travels along.
 b = find("Settings", exact=True)

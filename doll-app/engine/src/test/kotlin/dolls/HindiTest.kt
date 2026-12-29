@@ -94,5 +94,26 @@ class HindiTest {
         check(mapOf("set a timer for ten minutes" to listOf(Act.Timer(600, "")), "play tum hi ho" to listOf(Act.Play("tum hi ho")), "play kal ho na ho" to listOf(Act.Play("kal ho na ho"))))
     }
 
+    @Test fun `several wishes without a word between them`() = check(mapOf(
+        "वाईफाई बंद करो ब्लूटूथ ऑन करो और फोन साइलेंट पर कर दो" to listOf(Act.Panel(Sheet.WIFI, false), Act.Panel(Sheet.BLUETOOTH, true), Act.Ringer(0)), "wifi band karo bluetooth on karo" to listOf(Act.Panel(Sheet.WIFI, false), Act.Panel(Sheet.BLUETOOTH, true)),
+        "यूट्यूब खोलो लोफी म्यूजिक सर्च करो और पहली वीडियो चलाओ फिर फुल स्क्रीन कर दो" to listOf(Act.Search("लोफी म्यूजिक", Where.YOUTUBE), Act.Pick("लोफी म्यूजिक", 1), Act.Tap("full screen")),
+        "पहले व्हाट्सएप पर राहुल को मैसेज करो कि मैं लेट हूं और साथ में यूट्यूब पर अरिजीत सिंह चला दो फिर सुबह छह बजे का अलार्म लगा दो" to listOf(Act.Send(rahul, "मैं लेट हूं", Via.WHATSAPP), Act.Watch("arijit singh", app("YouTube")), Act.Alarm(6, 0, emptySet(), "")),
+        "इंस्टाग्राम खोलो रील्स में जाओ और तीन बार नीचे स्क्रॉल करो" to listOf(Act.Part(app("Instagram"), "reels")) + List(3) { Act.Scroll(Dir.DOWN) }, "क्रोम खोलो और आज का क्रिकेट स्कोर सर्च करो" to listOf(Act.Search("आज का क्रिकेट स्कोर", Where.WEB)),
+        "राहुल को कॉल करो और स्पीकर ऑन करो" to listOf(Act.Call(rahul), Act.Wait(2), Act.Tap("speaker")), "rahul ko speaker par call karo" to listOf(Act.Call(rahul), Act.Wait(2), Act.Tap("speaker")), "मम्मी को मैसेज करो कि मैं घर पहुंच गया फिर पापा को कॉल करो" to listOf(Act.Send(mummy, "मैं घर पहुंच गया", Via.SMS), Act.Call(papa)),
+        "बीस मिनट का टाइमर लगाओ और तब तक गाने चलाओ" to listOf(Act.Timer(1200, ""), Act.Media(Key.PLAY)), "rahul ko whatsapp karo ki main aa raha hoon phir papa ko bhi bhejo" to listOf(Act.Send(rahul, "Main aa raha hoon", Via.WHATSAPP), Act.Send(papa, "Main aa raha hoon", Via.WHATSAPP)),
+    ))
+
+    @Test fun `what is clear is done, what is not is asked about`() {
+        check(mapOf(
+            "टॉर्च जलाओ और कुछ अजीब सा करो" to listOf(Act.Torch(true), Act.Huh("कुछ अजीब सा करो")), "आज मौसम कैसा है और कल का भी बताओ" to listOf(Act.Look("weather"), Act.Look("weather tomorrow")),
+            "meri awaz sun rahe ho" to listOf(Act.Chat("HEAR")), "पहले टॉर्च जलाओ और उसके साथ साथ बिलीवर गाना चलाओ फिर व्हाट्सएप खोलो" to listOf(Act.Torch(true), Act.Play("bilivar"), Act.Open(app("WhatsApp"))),
+        ))
+        val s = steps("mom ko call karo agar wo na uthaye to message karo ki main late hoon")!!; assertEquals(Act.Call(Person("Mom", "+915")), s[0]); assertIs<Act.Cannot>(s[1])
+        // Money never leaves by itself, and a message about it is only a message.
+        for (x in listOf("राहुल को 500 रुपये भेजो", "राहुल को पांच सौ रुपये ट्रांसफर करो", "pay 500 rupees to rahul", "pay rahul 500", "send 500 rupees to rahul", "pay the electricity bill")) assertIs<Act.Cannot>(steps(x)!!.single(), x)
+        val gpay = App("PhonePe", "phonepe"); assertEquals(Act.Open(gpay), Brain(Book(apps + gpay, book.people)).understand(listOf("pay 500 rupees to rahul"), now)!!.steps[0])
+        check(mapOf("send rahul a message that I sent 500 rupees" to listOf(Act.Send(rahul, "I sent 500 rupees", Via.SMS))))
+    }
+
     @Test fun `letters`() = assertEquals(listOf("kholo", "karo", "namaste", "rahul", "mausam", "subah", "youtube"), listOf("खोलो", "करो", "नमस्ते", "राहुल", "मौसम", "सुबह", "यूट्यूब").map(Hindi::roman))
 }

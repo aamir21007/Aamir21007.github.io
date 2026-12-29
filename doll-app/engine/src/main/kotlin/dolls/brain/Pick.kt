@@ -100,7 +100,7 @@ object Pick {
     /** The button that gets a film going, on the page that tells about it. */
     fun start(all: List<Thing>): Int? = all.indices.filter { val l = all[it].label.trim().trimEnd('.', '!'); !all[it].field && l.length < 60 && STARTS.matches(l) && !PRICE.containsMatchIn(l) }.maxByOrNull { val t = all[it]; t.width + (if (t.label.startsWith("watch", true) || t.label.startsWith("resume", true) || t.label.startsWith("continue", true)) 0.3f else 0f) - t.top * 0.2f }
 
-    private val LOOKS = Regex("^(?:tap to )?(?:search|find|suche)\\b.{0,60}$|\\bsearch (?:bar|box|field|button|icon)\\b|^what do you want to (?:listen to|watch|hear|play|find)|^(?:movies|shows|songs|artists|videos|films)[, ].{0,40}\\b(?:and|or|&) .{0,20}$|^type (?:to|here)|\\bsearch$", RegexOption.IGNORE_CASE)
+    private val LOOKS = Regex("^(?:tap to )?(?:search|find|suche)\\b.{0,60}$|\\bsearch (?:bar|box|field|button|icon)\\b|^what do you want to (?:listen to|watch|hear|play|find)|^(?:movies|shows|songs|artists|videos|films)[, ].{0,40}\\b(?:and|or|&) .{0,20}$|^type (?:to|here)|\\bsearch$|^where to\\b|^where (?:are you|do you want to) go|^(?:enter |set |your |choose )*(?:destination|drop(?:[- ]?off)?)(?: location| point| address)?\\b.{0,12}$", RegexOption.IGNORE_CASE)
     /** The way into searching: a line to write in, or else the button that leads there. */
     fun search(all: List<Thing>): Int? {
         val f = all.indices.filter { all[it].field && all[it].label != ADDRESS }; f.firstOrNull { LOOKS.containsMatchIn(all[it].label.trim()) }?.let { return it }

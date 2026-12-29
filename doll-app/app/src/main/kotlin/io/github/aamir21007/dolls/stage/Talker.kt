@@ -40,6 +40,8 @@ class Talker(private val context: Context, private val store: Store) {
 
     /** One line on its way out. */
     private inner class Line : Mouth {
+        /** Whoever waits for the end of this line need not wait any longer. */
+        var quit: () -> Unit = {}
         @Volatile var stopped = false; @Volatile var ended = false; @Volatile var track: AudioTrack? = null
         /** How far the mouth is open, sixty times a second. */
         private var shape = FloatArray(600); @Volatile private var known = 0
@@ -52,7 +54,7 @@ class Talker(private val context: Context, private val store: Store) {
     }
     private var line: Line? = null
     /** Nobody wants to hear the rest of it. */
-    private fun cut(l: Line) { l.stopped = true; runCatching { l.track?.pause(); l.track?.flush() }; runCatching { spare?.stop() } }
+    private fun cut(l: Line) { l.stopped = true; main.post { l.quit() }; runCatching { l.track?.pause(); l.track?.flush() }; runCatching { spare?.stop() } }
     private var words = ""; private var until = 0L
     /** One of these [names] has just come out of the loudspeaker. */
     fun said(names: List<String>) = (busy || SystemClock.elapsedRealtime() < until) && names.any { words.contains(it, true) }
@@ -69,6 +71,7 @@ class Talker(private val context: Context, private val store: Store) {
      */
     suspend fun say(text: String, doll: String, moving: (Mouth) -> Unit = {}): Boolean = suspendCancellableCoroutine { c ->
         val l = Line(); line?.let(::cut); line = l; words = text; fun done(ok: Boolean) { main.post { if (line === l) { line = null; until = SystemClock.elapsedRealtime() + 1500; quieten(false) }; if (c.isActive) c.resume(ok) } }
+        l.quit = { if (c.isActive) c.resume(false) }
         c.invokeOnCancellation { cut(l); main.post { if (line === l) { line = null; quieten(false) } } }
         work.post {
             if (l.stopped) { done(false); return@post }

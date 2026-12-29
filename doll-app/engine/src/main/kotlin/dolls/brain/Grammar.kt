@@ -120,6 +120,9 @@ internal object Grammar {
         return if (Pick.alone(s)) Act.Part(OWNERS[s]?.let { o -> app(o, book)?.takeIf { it.second > 0.86f }?.first }, s) else null
     }
     /** These are watched, not looked for. */
+    private val CABS = listOf("uber", "careem", "lyft", "bolt", "ola", "indrive", "yango", "grab", "gojek", "rapido", "didi", "cabify", "freenow")
+    private val FOODS = listOf("swiggy", "zomato", "uber eats", "doordash", "deliveroo", "foodpanda", "just eat", "grubhub", "talabat", "wolt", "glovo", "eatclub", "magicpin", "dominos", "domino's")
+    private val FOOD = Regex("\\b(?:food|dinner|lunch|breakfast|snacks?|pizzas?|burgers?|biryani|biriyani|sushi|noodles|momos?|dosas?|idlis?|sandwich(?:es)?|pasta|rolls?|tacos?|kebabs?|kababs?|fries|samosas?|thalis?|paneer|chicken|naan|rotis?|paratha|curry|dal|ice cream|cake|coffee|chai|shakes?|ramen|salad|wraps?|shawarma|chaat|vada pav|pav bhaji|fried rice|manchurian)\\b")
     private val STREAMS = setOf("reels", "shorts", "status", "stories")
     /** The app at the end of "… on Hotstar", if there is one of that name. */
     private fun Context.on(said: String) = Regex(" (?:on|in|with|using) (.+)$").find(said)?.let { app(it.groupValues[1], book) }?.takeIf { it.second > 0.78f }
@@ -390,10 +393,13 @@ internal object Grammar {
         rule("play {what} (on|in|with|using|from) {app}", "(open|launch|go to|start) {app} and play [me|some] {what}", free = true) { m -> if (m["what"].removePrefix("the ") in STREAMS) part("${m["what"]} on ${m["app"]}") else app(m["app"], book)?.takeIf { it.second > 0.78f }?.let { fit = it.second; if (films(it.first)) Act.Watch(clean(m.raw("what")), it.first) else Act.Play(clean(m.raw("what")), it.first) } }
         rule("[i want to|i wanna|i would like to|let me|lets|can we|can i] (watch|stream|see the movie|see the film|play the movie|play the film|put on the movie|put on the film|play the video|start the movie) [the (movie|film|video|show|series)] {what} (on|in|with|using) {app}", sure = 0.985f, free = true) { m -> if (m["what"].removePrefix("the ") in STREAMS) part("${m["what"]} on ${m["app"]}") else app(m["app"], book)?.takeIf { it.second > 0.78f }?.let { fit = it.second; Act.Watch(clean(m.raw("what")), it.first) } }
         rule("[i want to|i wanna|i would like to|let me|lets|can we|can i] (watch|stream|see the movie|see the film|play the movie|play the film|put on the movie|put on the film|play the video|start the movie) [the (movie|film|video|show|series)] {what}", sure = 0.96f, free = true) { m -> if (m["what"].removePrefix("the ") in STREAMS) part(m["what"]) else if (on(m["what"]) != null) null else Act.Watch(clean(m.raw("what")).replace(Regex("^(?:called|named|by|of|about|from) (?=\\S)", RegexOption.IGNORE_CASE), "")) }
-        rule("(play|put on|listen to|i want to hear) [me|some|the song|this song|that song|the video|a song called|the song called] {what}", sure = 0.90f, free = true) { m -> Act.Play(clean(m.raw("what"))) }
+        // "This song" is whatever the music app has on.
+        fixed(Act.Media(Key.PLAY), "(play|put on|start) (this|that|the) (song|track|tune|music|one) [for me|again|now]")
+        rule("(play|put on|listen to|i want to hear) [me|some|the song|this song|that song|the video|a song called|the song called] {what}", sure = 0.90f, free = true) { m -> clean(m.raw("what")).takeIf { it.lowercase().substringBefore(' ') !in setOf("then", "and", "while", "also", "after") }?.let { Act.Play(it) } }
 
         // ---- People ----------------------------------------------------------------------------------
         // While the phone rings, the doll's hands press the button.
+        fixed(Act.Tap("speaker"), "(put|turn|switch) (it|this|him|her|them|the call|this call|the phone) (on|to|on to) [the|my] (speaker|speakers|speakerphone|speaker phone|loudspeaker)", "(turn|switch|put) on [the|my] (speaker|speakerphone|loudspeaker)", "(turn|switch|put) [the|my] (speaker|speakerphone|loudspeaker) (on|off)", "(turn|switch) off [the|my] (speaker|speakerphone|loudspeaker)", "(speaker|speakerphone|loudspeaker) (on|off)")
         fixed(Act.Tap("answer"), "(answer|accept|take|pick up) [the|this|my] (phone|call|phone call)", "pick up", "answer it"); fixed(Act.Tap("decline"), "(decline|reject|refuse|ignore) [the|this|my] (call|phone call)", "dont (answer|pick up) [it|the phone|the call]"); fixed(Act.Tap("end call"), "hang up [the (phone|call)]", "end [the|this|my] [phone] call")
         fixed(Act.Call(Person("Emergency", "112")), "(call|phone|ring|dial|get|i need|we need) [me] [the|an|a] (police|ambulance|fire brigade|fire department|fire service|firefighters|paramedics|emergency|emergency services|emergency number)", "(call|phone|ring|dial) (112|911|999)")
         rule("(call|phone|ring|dial|call up|make a call to|make a phone call to|give a call to) {who} [on speaker|on (his|her|their) (mobile|cell|phone)]", "give {who} a (call|ring)", "(get|put) {who} on the phone", sure = 0.96f) { m -> if (Phrase(m["who"]).word(0) in setOf("me", "us", "it", "that", "this", "back")) null else when (val r = resolve(m["who"], Via.SMS, "", true)) { is Person -> Act.Call(r); else -> r as Act } }
@@ -433,6 +439,8 @@ internal object Grammar {
         rule("(remove|delete|take|cross|tick|scratch|strike|check) {what} (from|off|out of) [the|my] [shopping|to do|todo|to-do|grocery] (list|notes)", "(cross off|tick off|check off|cross out|scratch off) {what}", "(i (got|bought|have) the|we (got|have) the) {what}", sure = 0.985f, free = true) { m -> Act.ListCut(items(Phrase(m.raw("what").replace(Regex("^(the|off|out) ", RegexOption.IGNORE_CASE), "").replace(Regex(" off$", RegexOption.IGNORE_CASE), "")))) }
         rule("(take|make|write|add|start|create) [a|an] [new|quick] note", "(new note|write something down|note something)", sure = 1f) { Act.Ask("What should I write down?", Gap.NOTE) }
         rule("(make|start|create|write) [a|my|the] [new] [shopping|to do|todo|to-do|grocery] list", "new list", "add something to (my|the) list", sure = 1f) { Act.Ask("What goes on it?", Gap.LIST) }
+        rule("(open|go to|launch) [my|the] (notes|note|notepad|notebook) and (write|write down|add|note|note down|type|save) [that] {what}", sure = 0.985f, free = true) { m -> Act.Note(tidy(m.raw("what"))) }
+        rule("(show me|teach me|help me learn|let me see) how (to|do i|do you|can i|does one) {what}", sure = 0.93f, free = true) { m -> Act.Search("how to " + clean(m.raw("what")), Where.YOUTUBE) }
         rule("(take a note|make a note|note|note down|note to self|write down|write this down|jot down|remember) [that|to|saying|of] {what}", sure = 0.95f, free = true) { m -> Act.Note(tidy(m.raw("what"))) }
 
         // ---- Numbers and chance ----------------------------------------------------------------------
@@ -448,9 +456,10 @@ internal object Grammar {
 
         // ---- Finding and going -----------------------------------------------------------------------
         rule("(call|get|order|book|find) [me|us] [a|an] (taxi|cab|uber|ride|rickshaw|lyft|careem|bolt|ola|indrive)", "i need [a|an] (taxi|cab|ride|uber|rickshaw)", sure = 0.99f) { m ->
-            val named = listOf("uber", "careem", "lyft", "bolt", "ola", "indrive", "yango", "grab", "gojek", "rapido", "didi", "cabify", "freenow"); val said = named.firstOrNull { it in m.whole.split(' ') }
+            val named = CABS; val said = named.firstOrNull { it in m.whole.split(' ') }
             (listOfNotNull(said) + named).firstNotNullOfOrNull { n -> book.apps.firstOrNull { it.label.lowercase().startsWith(n) } }?.let { Act.Open(it) } ?: Act.Go("taxi", true)
         }
+        rule("(call|get|order|book|find) [me|us] [a|an] (taxi|cab|uber|ride|rickshaw|auto|lyft|careem|bolt|ola|indrive|rapido) (to|for) {place}", "i need [a|an] (taxi|cab|ride|uber|rickshaw|auto) to {place}", sure = 0.991f, free = true) { m -> val said = CABS.firstOrNull { it in m.whole.split(' ') }; (listOfNotNull(said) + CABS).firstNotNullOfOrNull { n -> book.apps.firstOrNull { it.label.lowercase().startsWith(n) } }?.let { Act.Search(clean(m.raw("place")), Where.APP, it) } ?: Act.Go(clean(m.raw("place"))) }
         fixed(Act.Go(""), "(where am i|wheres here|what is this place|whats my location|what is my location|show [me] (my|our) location [on (the|a) map]|where are we|which street is this)")
         rule("translate {text} (to|into|in) {lang}", "(how do you|how do i|how would you|how to) say {text} in {lang}", "(whats|what is) {text} in {lang}", "(whats|what is) the {lang} [word|words] for {text}", sure = 0.99f, free = true) { m -> LANGUAGES.firstOrNull { it == m["lang"].removeSuffix(" language") }?.let { Act.Look("translate ${clean(m.raw("text"))} to ${it.replaceFirstChar(Char::uppercase)}") } }
         rule("(navigate|directions|take me|drive|drive me|get directions|get me directions|give me directions|show me directions|i need directions|route|bring me|show me the way|how do i get|find a route) [to|for] {place}", sure = 0.98f, free = true) { m -> Act.Go(clean(m.raw("place"))) }
@@ -497,6 +506,8 @@ internal object Grammar {
 
         rule("uninstall {app}", sure = 0.80f) { m -> Act.Cannot("There is no *${tidy(m.raw("app").removePrefix("the ").removeSuffix(" app"))}* on this phone.| Nothing to uninstall!") }
 
+        // Food comes from the app for it, if there is one.
+        rule("[i want to|i would like to|can you|lets] (order|get|buy) [me|us] [a|an|some|the] {what}", "(im|i am) (hungry for|craving) [a|an|some] {what}", sure = 0.92f, free = true) { m -> val w = clean(m.raw("what")); if (!FOOD.containsMatchIn(w.lowercase())) null else FOODS.firstNotNullOfOrNull { n -> book.apps.firstOrNull { it.label.lowercase().startsWith(n) } }?.let { Act.Search(w, Where.APP, it) } ?: if (m.whole.contains("order") || m.whole.contains("buy")) null else Act.Go(w, true) }
         // Shopping needs a shop and a few decisions: this is a place to start.
         rule("(order|reserve) [me|us] {rest}", "book [me|us] [a|an] {rest}", sure = 0.70f, free = true) { m -> Act.Search(clean(m.whole), Where.WEB) }
         rule("(search|google|look up|search for|search the web for|search google for|find|look for|google for) [me] {what}", sure = 0.90f, free = true) { m -> Act.Search(clean(m.raw("what")), Where.WEB) }

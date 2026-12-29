@@ -428,5 +428,51 @@ class BrainTest {
         assertEquals(Gap.LIST, assertIs<Act.Ask>(b.understand(listOf("make a shopping list"), now)?.steps?.single()).gap); assertEquals(Act.ListAdd(listOf("Bread", "Jam")), b.understand(listOf("bread and jam"), now)?.steps?.single())
     }
 
+    @Test fun `several commands without a word between them`() {
+        val wifi = Act.Panel(Sheet.WIFI, false); val torch = Act.Torch(true); val youtube = app("YouTube"); val spotify = app("Spotify"); val insta = app("Instagram")
+        fun say(s: String, vararg a: Act) = assertEquals(a.toList(), acts(s), s)
+        say("turn off the wifi turn on bluetooth and put the phone on silent", wifi, Act.Panel(Sheet.BLUETOOTH, true), Act.Ringer(0))
+        say("turn the torch on open the camera", torch, Act.Shoot("photo")); say("open the camera and take a selfie", Act.Shoot("selfie")); say("take a photo and then record a video", Act.Shoot("photo"), Act.Shoot("video"))
+        say("open youtube search for lofi music play the first video and then make it full screen", Act.Search("lofi music", Where.YOUTUBE), Act.Pick("", 1), Act.Tap("full screen"))
+        say("open spotify play shape of you turn up the volume", Act.Play("shape of you", spotify), Act.Volume(Level.UP)); say("play rewrite the stars open instagram", Act.Play("rewrite the stars"), Act.Open(insta))
+        say("set an alarm for 6 set an alarm for 7 am", acts("set an alarm for 6")!!.single(), Act.Alarm(7, 0, emptySet(), "")); say("remind me to buy milk at 5 open youtube", acts("remind me to buy milk at 5")!!.single(), Act.Open(youtube))
+        say("hey can you first turn on the flashlight then open instagram and go to reels and after that turn the volume up", torch, Act.Part(insta, "reels"), Act.Volume(Level.UP))
+        say("play some music while you set a timer for 20 minutes", Act.Media(Key.PLAY), Act.Timer(1200, "")); say("dance and sing", Act.Do(Trick.DANCE), Act.Do(Trick.SING))
+        say("what's the weather in delhi and tell sam I'm coming", Act.Look("weather in Delhi"), Act.Send(sam, "I'm coming", Via.SMS)); say("send mom a message saying I'll be late and turn on the torch", Act.Send(mom, "I'll be late", Via.SMS), torch)
+        // Titles, messages and questions are full of verbs, and stay in one piece.
+        for (s in listOf("what makes you beautiful", "the way you make me feel", "when you say nothing at all", "if you go away", "should i stay or should i go", "don't stop me now", "we will rock you", "take me home country roads", "say you won't let go", "turn down for what", "stop crying your heart out", "turn the page", "open arms", "hold on we're going home", "call me maybe")) say("play $s", Act.Play(s))
+        say("text mom I will finish work and go home", Act.Send(mom, "I will finish work and go home", Via.SMS)); say("send mom a message saying please turn on the heater and lock the door", Act.Send(mom, "Please turn on the heater and lock the door", Via.SMS))
+        say("search youtube for how to turn off comments", Act.Search("how to turn off comments", Where.YOUTUBE)); say("search for how to close a bank account", Act.Search("how to close a bank account", Where.WEB)); say("type open sesame", Act.Type("open sesame"))
+        for (s in listOf("rock and roll", "salt and pepper", "turn on the lights and close the door")) assertTrue(brain().unsure(brain().understand(listOf(s), now)), s)
+    }
+
+    @Test fun `and tomorrow`() {
+        val b = brain(); fun say(s: String) = b.understand(listOf(s), now)?.steps
+        assertEquals(listOf(Act.Look("weather in Delhi"), Act.Look("weather in Delhi tomorrow")), say("what's the weather in Delhi and what about tomorrow")); assertEquals(listOf(Act.Look("weather in Mumbai")), say("and in Mumbai")); assertEquals(listOf(Act.Look("weather in Mumbai sunday")), say("what about sunday"))
+        assertEquals(listOf(Act.Open(app("YouTube"))), say("and open youtube")); assertEquals(listOf(Act.Media(Key.PLAY)), say("play this song"))
+        assertEquals(listOf(Act.Huh("do this"), Act.Media(Key.PLAY), Act.Huh("proceed with that task")), say("first do this and while you're at it play this song then proceed with that task"))
+        assertEquals(listOf(Act.Send(sara, "I'm outside", Via.WHATSAPP), Act.Torch(true)), say("open whatsapp and tell sara that I'm outside and then turn on the flashlight"))
+    }
+
+    @Test fun `the same again, louder, and three times`() {
+        val b = brain(); val whats = Via.WHATSAPP
+        fun say(s: String) = b.understand(listOf(s), now)?.steps
+        // Nothing has been written yet, so there is nothing to send once more.
+        assertTrue(say("send the same to sara").orEmpty().none { it is Act.Send })
+        assertEquals(listOf(Act.Send(sam, "Happy birthday", whats), Act.Send(sara, "Happy birthday", whats)), say("send a whatsapp message to sam saying happy birthday then send the same to sara"))
+        assertEquals(listOf(Act.Send(mom, "Happy birthday", whats)), say("send the same to mom")); assertEquals(listOf(Act.Send(dad, "Happy birthday", whats)), say("send it to papa too"))
+        // A photo is not the last message.
+        assertTrue(say("take a photo and send it to mom")!!.none { it is Act.Send }); assertTrue(say("look up the weather and send it to sam")!!.none { it is Act.Send }); say("open the calculator"); assertTrue(say("send it to mom").orEmpty().none { it is Act.Send })
+        assertEquals(listOf(Act.Send(mom, "Hello", whats), Act.Send(dad, "Hello", whats)), say("open whatsapp then send mom hello then send it to papa"))
+        val loud = listOf(Act.Call(sam), Act.Wait(2), Act.Tap("speaker"))
+        for (s in listOf("call sam carter on speaker", "call sam carter and put it on speaker", "call sam carter put it on speaker")) assertEquals(loud, say(s), s); assertEquals(loud + Act.Volume(Level.UP), say("call sam carter on speaker and then turn up the volume"))
+        assertEquals(listOf(Act.Call(sam), Act.Open(app("Netflix"))), say("call sam carter and after the call open netflix"))
+        assertEquals(List(3) { Act.Scroll(Dir.DOWN) }, say("scroll down three times")); assertEquals(List(2) { Act.Hand(Press.BACK) }, say("go back twice")); assertEquals(Act.Send(sam, "Happy birthday three times", Via.SMS), say("text sam happy birthday three times")!!.single())
+        check("help me call sam carter" to Act.Call(sam), "please help me plan a small birthday party" to Act.Search("plan a small birthday party", Where.WEB), "help me find my phone" to Act.Ring, "show me how to tie a tie" to Act.Search("how to tie a tie", Where.YOUTUBE), "open notes and write buy milk" to Act.Note("Buy milk"), "get me a coffee" to Act.Go("coffee", true))
+        val fed = Brain(Book(book.apps + app("Swiggy") + app("Uber"), book.people, book.dolls, emptyList()))
+        fun ask(s: String) = fed.understand(listOf(s), now)?.steps?.single()
+        assertEquals(Act.Search("pizza", Where.APP, app("Swiggy")), ask("order a pizza")); assertEquals(Act.Search("the airport", Where.APP, app("Uber")), ask("book a cab to the airport")); assertEquals(Act.Search("order a new phone", Where.WEB), ask("order a new phone"))
+    }
+
     @Test fun `getting about`() = check("take me home" to Act.Go("home"), "drive me home" to Act.Go("home"), "go home" to Act.Hand(Press.HOME), "home screen" to Act.Hand(Press.HOME), "call me a taxi" to Act.Go("taxi", true), "I want to see my photos" to Act.Open(app("Photos")), "buy milk" to Act.ListAdd(listOf("Milk")), "remove the glasses" to Act.Wear("glasses", "NONE"))
 }

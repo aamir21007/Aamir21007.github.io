@@ -22,7 +22,7 @@ object Hindi {
     private val LOANS = """
         यूट्यूब youtube|यूटयूब youtube|व्हाट्सएप whatsapp|व्हाट्सऐप whatsapp|व्हाट्सप्प whatsapp|वॉट्सऐप whatsapp|वॉट्सएप whatsapp|वाट्सएप whatsapp|व्हाट्सअप whatsapp|वाट्सअप whatsapp|व्हाट्सेप whatsapp|मैसेज message|मेसेज message|मैसेजेस messages|संदेश message|एसएमएस sms|अलार्म alarm|टॉर्च torch|टार्च torch|फ्लैशलाइट flashlight|गूगल google|मैप map|मैप्स maps|इंस्टाग्राम instagram|इंस्टा instagram|फेसबुक facebook|स्पॉटिफाई spotify|स्पॉटिफ़ाई spotify|नेटफ्लिक्स netflix|हॉटस्टार hotstar|जियो jio|अमेज़न amazon|अमेजन amazon|फ्लिपकार्ट flipkart|पेटीएम paytm|फोनपे phonepe|फ़ोनपे phonepe|टेलीग्राम telegram|स्नैपचैट snapchat|ट्विटर twitter|क्रोम chrome|जीमेल gmail|ईमेल email|मेल mail
         कैमरा camera|फोटो photo|फ़ोटो photo|वीडियो video|विडियो video|म्यूजिक music|म्यूज़िक music|सॉन्ग song|सॉन्ग्स songs|टाइमर timer|वॉल्यूम volume|वोल्यूम volume|स्क्रीन screen|स्क्रीनशॉट screenshot|सेटिंग setting|सेटिंग्स settings|वाईफाई wifi|वाई-फाई wifi|वाइफाई wifi|ब्लूटूथ bluetooth|बैटरी battery|कॉल call|काल call|फोन phone|फ़ोन phone|सेल्फी selfie|मिनट minute|सेकंड second|सेकेंड second|लाइट light|मोड mode|साइलेंट silent|वाइब्रेट vibrate|नोट note|नोट्स notes|लिस्ट list|ब्राइटनेस brightness|प्ले play|स्टोर store|सर्च search|ओपन open|क्लोज close|क्लोज़ close|स्टार्ट start|स्टॉप stop|नेक्स्ट next|ऑन on|ऑफ off|ऑफ़ off|सेट set|डांस dance|जोक joke|बैक back|होम home|ऐप app|एप app|ऐप्स apps|टाइप type|टैप tap|क्लिक click|प्रेस press|स्क्रॉल scroll|डाउनलोड download|इंस्टॉल install|डेटा data|डाटा data|इंटरनेट internet|नेट net|हॉटस्पॉट hotspot|लोकेशन location|न्यूज़ news|न्यूज news|मूवी movie|फिल्म film|नंबर number|बटन button|रिमाइंडर reminder|नोटिफिकेशन notification|कैलेंडर calendar|कैलकुलेटर calculator|गैलरी gallery|गेम game|हेलो hello|हैलो hello|हाय hi|हे hey|ओके ok|प्लीज please|प्लीज़ please|थैंक्यू thanks|थैंक you|सॉरी sorry|गुड good|मॉर्निंग morning|नाइट night|बाय bye|रिकॉर्ड record|कैंसल cancel|कैंसिल cancel|म्यूट mute|फुल full|पॉज pause|परसेंट percent|प्रतिशत percent|टाइम time|डेट date|ऑनलाइन online|पिज़्ज़ा pizza|पिज्जा pizza|मम्मी mummy|पापा papa|एटीएम atm|हॉस्पिटल hospital|रेस्टोरेंट restaurant|होटल hotel|पेट्रोल petrol|पंप pump|क्रिकेट cricket|स्कोर score|मैच match|सब्सक्राइब subscribe|लाइक like|शेयर share|सेंड send|ऐड add|एड add|लॉक lock|कम kam
-        में mein|मे mein|मैं main|सिंह singh|हेडफोन headphone|हेडफोन्स headphones|हेडफ़ोन headphone|इयरफोन earphones|ईयरफोन earphones|इयरफोन्स earphones|ईयरफोन्स earphones|इयरबड्स earbuds|ईयरबड्स earbuds|चार्जर charger|मोबाइल mobile|मोबाईल mobile|लैपटॉप laptop|कंप्यूटर computer|कम्प्यूटर computer|टैबलेट tablet|स्पीकर speaker|स्मार्ट smart|वॉच watch|टीवी tv|कवर cover|केबल cable|पावर power|बैंक bank|माउस mouse|कीबोर्ड keyboard
+        ट्रांसफर transfer|ट्रान्सफर transfer|पेमेंट payment|में mein|मे mein|मैं main|सिंह singh|हेडफोन headphone|हेडफोन्स headphones|हेडफ़ोन headphone|इयरफोन earphones|ईयरफोन earphones|इयरफोन्स earphones|ईयरफोन्स earphones|इयरबड्स earbuds|ईयरबड्स earbuds|चार्जर charger|मोबाइल mobile|मोबाईल mobile|लैपटॉप laptop|कंप्यूटर computer|कम्प्यूटर computer|टैबलेट tablet|स्पीकर speaker|स्मार्ट smart|वॉच watch|टीवी tv|कवर cover|केबल cable|पावर power|बैंक bank|माउस mouse|कीबोर्ड keyboard
         शर्ट shirt|टी-शर्ट t-shirt|टीशर्ट t-shirt|जींस jeans|जीन्स jeans|ड्रेस dress|बैग bag|शूज shoes|शूज़ shoes|ऑर्डर order|कार्ट cart|प्राइस price|ऑफर offer|ऑफ़र offer|सेल sale|डिस्काउंट discount|डिलीवरी delivery|शॉपिंग shopping|फ्री free|बुक book|टिकट ticket|ट्रेन train|फ्लाइट flight|कैब cab|टैक्सी taxi|बाइक bike|डॉक्टर doctor|जिम gym
         ट्रेलर trailer|टीजर teaser|टीज़र teaser|एपिसोड episode|सीजन season|सीज़न season|सीरीज series|सीरीज़ series|वेब web|चैनल channel|लाइव live|शॉर्ट short|शॉर्ट्स shorts|रील reel|रील्स reels|स्टोरी story|स्टोरीज stories|स्टेटस status|रीमिक्स remix|लोफी lofi|लो-फाई lofi|लोफाई lofi|डीजे dj|प्लेलिस्ट playlist|एल्बम album|वीडियोज videos|वीडियोस videos|फनी funny|कॉमेडी comedy|हॉरर horror|एक्शन action|रोमांटिक romantic|सैड sad|पार्टी party|ओल्ड old|न्यू new|लेटेस्ट latest|बेस्ट best|टॉप top|हिट hit|हिट्स hits|हिंदी hindi|हिन्दी hindi|इंग्लिश english|पंजाबी punjabi|भोजपुरी bhojpuri|बॉलीवुड bollywood|हॉलीवुड hollywood|कार्टून cartoon|शो show
         पोस्ट post|कमेंट comment|फॉलो follow|प्रोफाइल profile|प्रोफ़ाइल profile|चैट chat|चैट्स chats|ग्रुप group|रिप्लाई reply|फॉरवर्ड forward|वॉइस voice|वॉयस voice|डिलीट delete|सेलेक्ट select|सिलेक्ट select|कॉपी copy|पेस्ट paste|कट cut|सेव save|एडिट edit|अपलोड upload|अपडेट update|रिफ्रेश refresh|ज़ूम zoom|जूम zoom|स्वाइप swipe|स्लाइड slide|चेक check|कनेक्ट connect|रीस्टार्ट restart|स्विच switch|डार्क dark|नॉर्मल normal|सबटाइटल subtitles|सबटाइटल्स subtitles|कैप्शन captions|मैक्सिमम maximum|मिनिमम minimum
@@ -116,7 +116,7 @@ object Hindi {
     // ---- Times and numbers ---------------------------------------------------------------------------
 
     private val NUM = "shunya ek do teen char paanch chhe saat aath nau das gyarah barah terah chaudah pandrah solah satrah atharah unnis bees ikkis bais teis chaubis pachis chhabbis sattais atthais untis tees".split(' ').mapIndexed { i, w -> key(w) to i }.toMap() +
-        mapOf("tin" to 3, "chaar" to 4, "panch" to 5, "che" to 6, "chai" to 6, "cheh" to 6, "nou" to 9, "dus" to 10, "gyara" to 11, "bara" to 12, "tera" to 13, "chauda" to 14, "pandra" to 15, "sola" to 16, "pachees" to 25, "paintis" to 35, "chalis" to 40, "chalees" to 40, "paintalis" to 45, "pachas" to 50, "pachaas" to 50, "pachpan" to 55, "saath" to 60, "sattar" to 70, "assi" to 80, "nabbe" to 90, "sau" to 100).mapKeys { key(it.key) }
+        mapOf("tin" to 3, "chaar" to 4, "panch" to 5, "che" to 6, "chah" to 6, "cha" to 6, "chai" to 6, "cheh" to 6, "nou" to 9, "dus" to 10, "gyara" to 11, "bara" to 12, "tera" to 13, "chauda" to 14, "pandra" to 15, "sola" to 16, "pachees" to 25, "paintis" to 35, "chalis" to 40, "chalees" to 40, "paintalis" to 45, "pachas" to 50, "pachaas" to 50, "pachpan" to 55, "saath" to 60, "sattar" to 70, "assi" to 80, "nabbe" to 90, "sau" to 100).mapKeys { key(it.key) }
     private fun number(w: String): Int? = w.toIntOrNull() ?: NUM[key(w)]
     private val DAYS = mapOf("somvar" to "monday", "mangalvar" to "tuesday", "budhvar" to "wednesday", "guruvar" to "thursday", "brihaspativar" to "thursday", "shukravar" to "friday", "shanivar" to "saturday", "ravivar" to "sunday", "itvar" to "sunday", "monday" to "monday", "tuesday" to "tuesday", "wednesday" to "wednesday", "thursday" to "thursday", "friday" to "friday", "saturday" to "saturday", "sunday" to "sunday", "somwar" to "monday", "mangalwar" to "tuesday", "budhwar" to "wednesday", "guruwar" to "thursday", "shukrawar" to "friday", "shaniwar" to "saturday", "raviwar" to "sunday", "itwar" to "sunday").mapKeys { key(it.key) }
 
@@ -228,6 +228,10 @@ object Hindi {
         rule("{who} ko whatsapp [par] [voice] call (karo|lagao)", "whatsapp par {who} ko [voice] call (karo|lagao)", "{who} ko whatsapp [par] phone (karo|lagao)", "whatsapp par {who} ko phone (karo|lagao)") { m -> "call ${m.name("who")} on whatsapp" }
         rule("{who} ko [ek] video call (karo|lagao|milao)", "video call (karo|lagao) {who} ko") { m -> "video call ${m.name("who")}" }
         rule("{who} ko [ek] [abhi] (call|phone|ring) (karo|lagao|milao|kare)", "(call|phone) (karo|lagao|milao) {who} [ko]", "{who} (ka|ke|ki) (number|phone|no) (lagao|milao|dial karo)", "{who} se [meri|mera] (baat|bat) (karao|karwao|karvao|karani hai|karni hai|karo)", "{who} ko (call|phone)") { m -> if (m["who"] in ME) null else "call ${m.name("who")}" }
+        rule("{who} ko {n} (rupaye|rupay|rupees|rupee|rs|rupiya|rupye) (bhejo|transfer karo|do|de do|pay karo|bhej do|send karo)", "{n} (rupaye|rupay|rupees|rupee|rs|rupiya|rupye) {who} ko (bhejo|transfer karo|do|de do|pay karo|bhej do|send karo)", "{who} ko (paise|paisa|payment) (bhejo|transfer karo|do|de do|karo|bhej do|send karo)") { m -> "pay money to ${m.name("who")}" }
+        fixed("what about tomorrow", "kal ka [bhi] [batao|bolo|dikhao]", "aur kal", "kal ka kya", "kal"); fixed("can you hear me", "[kya] [tum|aap] (mera awaaz|mujhe|mera baat) (sun rahe ho|sun rahi ho|sun sakte ho|sun pa rahe ho|sunai de rahi hai|sunai de raha hai)", "[kya] [tum|aap] sun rahe ho [kya]", "[mera] awaaz (aao|aa rahi hai|aa rahi) [kya]")
+        rule("{who} ko (speaker|loudspeaker) par (call|phone) (karo|lagao)") { m -> "call ${m.name("who")} on speaker" }; fixed("turn on the speaker", "[phone ka] (speaker|loudspeaker) [ko] (on karo|chalu karo|on)", "[phone ko|call ko|isko|ise] (speaker|loudspeaker) par (lagao|karo|dalo|rakho)"); fixed("turn off the speaker", "(speaker|loudspeaker) [ko] (band karo|off karo|off)")
+        rule("(yahi|wahi|same|yehi|vahi) [message|baat|msg] {who} ko [bhi] (bhejo|karo|bolo|batao|likho|message karo|bhejo do)", "{who} ko [bhi] (yahi|wahi|same|yehi|vahi) [message|baat|msg] (bhejo|karo|bolo|batao|likho)", "{who} ko bhi (bhejo|bolo|batao|message karo|message bhejo)") { m -> "send the same to ${m.name("who")}" }
         fixed("make a call", "[kisi ko] (call|phone) (karo|lagao)")
         rule("{who} ko $via [message] (karo|bhejo|likho|dalo) [bolo|batao] [ki] {text}", "whatsapp (par|mein) {who} ko [ek] [message] (karo|bhejo|likho|bolo|batao) [bolo|batao] [ki] {text}") { m -> if (m["who"] in ME) null else "whatsapp ${m.name("who")} saying ${m.text("text")}" }
         rule("{who} ko (message|sms|text) (karo|bhejo|likho) whatsapp par [bolo|batao] [ki] {text}") { m -> "whatsapp ${m.name("who")} saying ${m.text("text")}" }
@@ -348,7 +352,7 @@ object Hindi {
     private val FRONT = setOf("pehle", "zara", "please", "yaar", "arre", "acha", "accha", "achha", "suno", "hey", "ok", "okay", "toh", "to", "plz", "kripya", "phir", "aur", "first", "then", "¦")
     private val LEAD = FRONT + setOf("sabse", "are", "ab", "abhi", "jaldi", "se", "bhai", "main", "chahta", "hoon", "ki", "tum", "aap", "kya")
     private val TAIL = setOf("please", "yaar", "na", "bhai", "zara", "ji", "jaldi", "se", "abhi", "ab", "toh", "plz", "mujhe", "hai", "kya", "sakte", "ho", "thik", "ok", "okay", "mere", "liye", "to", "do", "dena")
-    private val JOINS = listOf("aur phir", "aur uske baad", "aur iske baad", "uske baad", "iske baad", "phir uske baad", "aur saath mein", "aur saath hi", "saath mein", "saath hi", "saath hi saath", "tab tak", "aur haan", "phir", "aur", "and then", "then", "and", "¦")
+    private val JOINS = listOf("aur uske saath saath", "aur uske saath", "uske saath saath", "aur iske saath", "aur saath saath", "uske saath", "iske saath", "saath saath", "aur phir", "aur uske baad", "aur iske baad", "uske baad", "iske baad", "phir uske baad", "aur saath mein", "aur saath hi", "saath mein", "saath hi", "saath hi saath", "tab tak", "aur haan", "phir", "aur", "and then", "then", "and", "¦")
 
     private fun phrase(w: List<Pair<String, String>>) = Phrase(w.map { it.first }, w.map { it.second })
     /** One clause in English, or null. [strong]: it cannot be anything but a command. */
@@ -357,6 +361,8 @@ object Hindi {
         fun hit(p: Phrase): Hit? { for (r in rules) for (q in r.patterns) { val m = q.match(p) ?: continue; val s = r.say(m) ?: continue; return Hit(s, r.strong, r.bare) }; return null }
         if (w.size > 2 && w[0].second == "sabse" && w[1].second == "pehle") w = w.drop(2)
         while (w.size > 1 && w[0].second in FRONT) { if (w[0].second == "aur" && w[1].second in setOf("neeche", "upar", "badhao", "kam", "tez")) break; w = w.drop(1) }
+        // "Teen baar neeche scroll karo."
+        for (i in 0 until w.size - 1) if (w[i + 1].second in setOf("baar", "bar", "dafa", "times")) { val n = number(w[i].second)?.takeIf { it in 2..20 } ?: continue; val r = w.subList(0, i) + w.subList(i + 2, w.size); if (r.isNotEmpty()) clause(r)?.takeIf { it.second }?.let { return "${it.first} $n times" to true } }
         // As said, then without the small talk around it, then with the time taken out.
         var a = 0; var b = w.size; val tries = ArrayList<List<Pair<String, String>>>(); tries += w
         while (a < b - 1 && w[a].second in LEAD) { a++; tries += w.subList(a, b) }
@@ -380,7 +386,7 @@ object Hindi {
         if (" alarm " in line && Regex(" (?:lagao|karo|rakho|chahiye|bajao|chalu|dalo|jodo) ").containsMatchIn(line) && Regex(" (?:band|cancel|hatao|off|roko|delete) ").find(line) == null) return (if (t == null) "set an alarm" else if (t.span) "set an alarm in ${t.say}" else "set an alarm for ${t.say.removePrefix("at ")}") to true
         if ((" timer " in line || " countdown " in line) && Regex(" (?:lagao|karo|chalu|chalao|rakho|chahiye) ").containsMatchIn(line) && Regex(" (?:band|cancel|hatao|off|roko|delete) ").find(line) == null) return (if (t == null) "set a timer" else "set a timer for ${t.say.removePrefix("in ")}") to true
         if (t != null && Regex("^ (?:mujhe )?(?:ko )?(?:jagao|utho) $").matches(line)) return (if (t.span) "wake me up in ${t.say}" else "wake me up ${t.say}") to true
-        hit(phrase(w))?.let { h -> if (h.bare) return h.first to h.second; if (t == null || !Regex(" (?:mausam|weather|barish|baarish) ").containsMatchIn(line)) if (t == null || h.first.startsWith("text ") || h.first.startsWith("whatsapp ") || h.first.startsWith("play ") || h.first.startsWith("watch ") || h.first.startsWith("search ") || h.first.startsWith("take a note") || h.first.startsWith("add ") || h.first.startsWith("type ") || h.first.startsWith("what") || h.first.startsWith("who") || h.first.startsWith("set the ")) { if (t == null || t.from > 0 || rest.isEmpty()) return h.first to h.second } }
+        hit(phrase(w))?.let { h -> if (h.bare) return h.first to h.second; if (t == null || !Regex(" (?:mausam|weather|barish|baarish) ").containsMatchIn(line)) if (t == null || h.first.startsWith("text ") || h.first.startsWith("whatsapp ") || h.first.startsWith("play ") || h.first.startsWith("watch ") || h.first.startsWith("search ") || h.first.startsWith("take a note") || h.first.startsWith("add ") || h.first.startsWith("type ") || h.first.startsWith("what") || h.first.startsWith("who") || h.first.startsWith("set the ")) { if (t == null || t.from > 0 || rest.isEmpty() || h.first.startsWith("search ")) return h.first to h.second } }
         if (t == null || rest.isEmpty()) return null
         val h = hit(phrase(rest)) ?: return null
         if (t.span) return (if (Regex("^(?:turn (?:on|off)|play|mute|be quiet)").containsMatchIn(h.first)) "${h.first} for ${t.say}" else return hit(phrase(w))?.let { it.first to it.second }) to h.second
@@ -402,17 +408,44 @@ object Hindi {
         if (depth < 6) for (i in 1 until w.size - 1) for (g in JOINS) {
             val q = g.split(' '); if (i + q.size >= w.size || q.indices.any { w[i + it].second != q[it] }) continue
             val right = all(w.subList(i + q.size, w.size), depth + 1) ?: continue
-            var left = clause(w.subList(0, i))
+            val split = unmarked(w.subList(0, i), depth + 1); var left = split?.last() ?: clause(w.subList(0, i))
             // "Torch aur wifi band karo": the first half borrows the verb of the second.
             if (left == null && g in setOf("aur", "and", "¦")) { val v = w.subList(i + q.size, w.size); val k = v.indexOfFirst { it.second in VERBS.values || it.second in setOf("on", "off", "band", "chalu") }; if (k > 0 && w.subList(0, i).none { it.second in VERBS.values }) left = clause(w.subList(0, i) + v.drop(k)) }
             if (left == null) continue
             // Inside a message only a clear command ends the message.
             if (Regex("^(?:text|whatsapp|take a note|type) .*").matches(left.first) && !right[0].second) continue
-            if (right[0].first in setOf("yes", "no", "hello", "good job", "thank you", "how are you", "im happy", "im sad")) continue
+            if (right[0].first in EMPTY) continue
+            return (split ?: listOf(left)) + right
+        }
+        return unmarked(w, depth) ?: clause(w)?.let { listOf(it) } ?: if (depth == 0) torn(w) else null
+    }
+    /** One part of it makes no sense. The others are done all the same, and that one is asked about. */
+    private fun torn(w: List<Pair<String, String>>): List<Pair<String, Boolean>>? {
+        fun raw(l: List<Pair<String, String>>) = l.filter { it.second != "¦" }.joinToString(" ") { it.first } to true
+        // "Mom ko call karo, agar wo na uthaye to …": the first half now, and nobody can tell when the second comes true.
+        for (i in 2 until w.size - 1) if (w[i].second in setOf("agar", "jab", "jaise")) clause(w.subList(0, i))?.takeIf { it.second && !OPEN.matches(it.first) }?.let { return listOf("${it.first} and if something happens" to true) }
+        for (i in 1 until w.size - 1) for (g in JOINS) {
+            val q = g.split(' '); if (i + q.size >= w.size || q.indices.any { w[i + it].second != q[it] }) continue
+            val left = clause(w.subList(0, i))?.takeIf { it.second && !OPEN.matches(it.first) }; val rest = w.subList(i + q.size, w.size); val right = all(rest, 1)
+            if (left != null && right == null) return listOf(left, raw(rest)); if (left == null && right != null && right[0].second && right[0].first !in EMPTY && g != "¦") return listOf(raw(w.subList(0, i))) + right
+        }
+        return null
+    }
+    /** Speech has no commas: in "wifi band karo bluetooth on karo" the first verb is the border, as long as both sides stand on their own. */
+    private fun unmarked(w: List<Pair<String, String>>, depth: Int): List<Pair<String, Boolean>>? {
+        if (depth < 7) for (i in 1 until w.size - 1) {
+            if (w[i].second !in ENDS || w[i + 1].second in LINKS) continue
+            val left = clause(w.subList(0, i + 1)) ?: continue; if (!left.second || OPEN.matches(left.first)) continue
+            val right = all(w.subList(i + 1, w.size), depth + 1) ?: continue; if (right[0].first in EMPTY || !right[0].second) continue
             return listOf(left) + right
         }
-        return clause(w)?.let { listOf(it) }
+        return null
     }
+    private val ENDS = VERBS.values.toSet() + setOf("jao", "aao", "lo", "hai", "on", "off")
+    private val LINKS = setOf("aur", "phir", "and", "then", "uske", "iske", "saath", "ki", "¦")
+    private val EMPTY = setOf("yes", "no", "hello", "good job", "thank you", "how are you", "im happy", "im sad", "stop")
+    /** Something is still missing here, or these words are just as likely part of a name. */
+    private val OPEN = Regex("(?:remind me|text|whatsapp|take a note|note|type|say|write|email) ?.*|make a call|send a message|stop|close yourself|yes|no|hello|play")
 
     /** What "haan" and "nahi" and the like mean as an answer. */
     fun yes(raw: String): Boolean? { val l = words(raw).joinToString(" ") { it.second }; return when { YES.matches(l) -> true; NO.matches(l) -> false; else -> null } }

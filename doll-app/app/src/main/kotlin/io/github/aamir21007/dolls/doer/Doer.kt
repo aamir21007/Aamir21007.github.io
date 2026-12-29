@@ -146,6 +146,9 @@ class Doer(private val c: Context, private val store: Store) {
 
     private inline fun tweak(what: (android.content.ContentResolver) -> Outcome): Outcome { if (!Phone.brightness(c)) { Phone.askBrightness(c); return no("Allow me to change that,| then ask me again.") }; return runCatching { what(c.contentResolver) }.getOrElse { no("The phone won't let me change that.") } }
 
+    /** Waits until a call is over: nobody wants music or another app in the middle of it. */
+    suspend fun over() { if (waitFor(12_000) { audio.mode != AudioManager.MODE_NORMAL }) { while (audio.mode != AudioManager.MODE_NORMAL) delay(700); delay(900) } }
+
     private suspend fun call(a: Act.Call, spark: (Hands.Target) -> Unit): Outcome {
         val chat = if (a.via == Via.WHATSAPP) listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pm.getLaunchIntentForPackage(it) != null } else null
         if (chat != null) {

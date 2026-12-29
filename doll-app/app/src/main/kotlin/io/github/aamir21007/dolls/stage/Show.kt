@@ -579,7 +579,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     // ---- Doing ---------------------------------------------------------------------------------------
 
     /** Something that has been asked for, from the first word to the last step. */
-    private class Errand(var c: Critter, val said: List<String>, val thought: Speech.Thought, /** It came in through the ears. */ val spoken: Boolean = false) { var plan: Plan? = null; /** Steps it has talked about. */ var told = 0; /** Now there is something to hear or to do; no time for a chat. */ var ends = false; /** It now knows a new way of saying this. */ var learned = false; /** An answer has settled which way a message goes. */ var texted = false }
+    private class Errand(var c: Critter, val said: List<String>, val thought: Speech.Thought, /** It came in through the ears. */ val spoken: Boolean = false) { var plan: Plan? = null; /** Steps it has talked about. */ var told = 0; /** Now there is something to hear or to do; no time for a chat. */ var ends = false; /** It now knows a new way of saying this. */ var learned = false; /** An answer has settled which way a message goes. */ var texted = false; /** All is done, only the last words are still being said. */ var closing = false; /** Somebody has talked into them. */ var cut = false }
     /** What is being done right now. Only "stop" ends it early; everything else that is said meanwhile waits in the [queue]. */
     private var errand: Errand? = null
     private var job: Job? = null
@@ -609,7 +609,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                 // "Stop!" is the one thing that never waits for its turn.
                 if (plan != null && plan.steps.all { it is Act.Cancel } && errand != null) { halt(); return@withLock }
                 val now = errand; if (now == null) { begin(e); return@withLock }
-                queue.addLast(e); waiting(); if (e.c !== now.c) { e.thought.step("Right after ${mine(now.c).name}"); e.c.succeed(Clip.NOD) }
+                queue.addLast(e); waiting(); if (now.closing && talker.busy) { now.cut = true; talker.hush() }; if (e.c !== now.c) { e.thought.step("Right after ${mine(now.c).name}"); e.c.succeed(Clip.NOD) }
                 main.postDelayed({ if (errand !== e) { if (e.c !== errand?.c) { if (balloons[e.c.model.id]?.state?.speech === e.thought) hush(e.c) } else resume(e.c) } }, 1100)
             }
         }
@@ -617,21 +617,22 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private fun waiting() { errand?.thought?.next = queue.joinToString(", ") { "“" + plain(it.said[0]) + "”" } }
 
     private fun begin(e: Errand) {
-        errand = e; e.thought.stop = { halt(e) }; waiting()
+        errand = e; e.thought.stop = { halt(e) }; waiting(); android.util.Log.i("dolls", "busy")
         job = scope.launch(start = CoroutineStart.LAZY) {
             try { if (balloons[e.c.model.id]?.state?.speech !== e.thought && !taken(e.c)) show(e.c, e.thought); fulfil(e) }
             catch (x: CancellationException) { throw x } catch (x: Exception) { android.util.Log.w("dolls", "errand", x); present(e, Outcome(false, chatter.pick(Lines.oops), quiet = false)) }
             if (errand !== e) return@launch
             errand = null; val next = queue.removeFirstOrNull()
-            // Whoever waits lets the last line be read first.
-            if (next != null) { errand = next; delay(1500); if (errand === next) begin(next) } else if (chatting && e.spoken && !e.ends && listener == null && ringing == null) listen(e.c, false, brief = true)
+            // Whoever waits lets the last line be read first, unless somebody has already gone on talking.
+            if (next != null) { errand = next; delay(if (e.cut) 200 else 1500); if (errand === next) begin(next); return@launch }
+            android.util.Log.i("dolls", "free"); if (chatting && e.spoken && !e.ends && listener == null && ringing == null) listen(e.c, false, brief = true)
         }.also { it.start() }
     }
 
     /** "Stop!": what is being done ends here, and what was waiting is forgotten. */
     private fun halt(only: Errand? = null) {
         refuse(); val e = errand; if (e == null || only != null && only !== e) { if (only != null) { queue.remove(only); waiting(); leave(only.c, only.thought) }; return }
-        queue.clear(); errand = null; asking?.cancel(); tending?.cancel(); brain.open = null; job?.cancel(); job = null; Hands.now?.numbers(false)
+        queue.clear(); errand = null; android.util.Log.i("dolls", "free"); asking?.cancel(); tending?.cancel(); brain.open = null; job?.cancel(); job = null; Hands.now?.numbers(false)
         if (taken(e.c)) return
         e.c.succeed(Clip.NOD); talker.hush(); aside = null; if (store.silent) hush(e.c) else speak(e.c, chatter.pick(Lines.cancel))
     }
@@ -676,7 +677,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             present(e, Outcome(true, "No *internet* right now.| I'll find out as soon as it's back!", Clip.SHRUG, quiet = false, chips = listOf(Chip("Good", true) { hush(e.c) }, Chip("Forget it") { wishes.remove(w); hush(e.c) }))); return
         }
         if (plan == null || question == null && brain.unsure(plan)) {
-            if (chatting) pal.reply(plain(e.said[0]), mine(e.c).name)?.let { r -> e.ends = r.last; if (store.you != pal.you) store.you = pal.you; present(e, Outcome(true, r.text, Clip.NOD, quiet = false, chips = r.offer?.let { o -> listOf(Chip("Yes!", true) { hush(e.c); order(o) }, Chip("Not now") { hush(e.c) }) }.orEmpty())); return }
+            if (chatting) pal.reply(plain(e.said[0]), mine(e.c).name)?.let { r -> e.ends = r.last; if (store.you != pal.you) store.you = pal.you; e.closing = true; present(e, Outcome(true, r.text, Clip.NOD, quiet = false, chips = r.offer?.let { o -> listOf(Chip("Yes!", true) { hush(e.c); order(o) }, Chip("Not now") { hush(e.c) }) }.orEmpty())); return }
             hum(e.c, Sound.HMM); perform(e, Plan(listOf(Act.Huh(plain(e.said[0]))), 1f, e.said[0]))
         } else perform(e, plan)
     }
@@ -706,20 +707,21 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private suspend fun perform(e: Errand, plan: Plan) {
         // Numbers on the buttons wait for "tap 7"; anything else clears them away.
         if (plan.steps.none { it is Act.TapNumber || it is Act.Scroll || it is Act.Hand && it.press == Press.NUMBERS }) Hands.now?.numbers(false)
-        val todo = ArrayDeque(plan.steps); var bad: Outcome? = null; var asks = 0; var any = false
+        val todo = ArrayDeque(plan.steps); var bad: Outcome? = null; var asks = 0; var any = false; var calling = false
         while (todo.isNotEmpty()) {
             val a = todo.removeFirst()
+            if (calling && a !is Act.Wait && a !is Act.Tap) { calling = false; step(e, "Waiting until you’ve hung up"); doer.over() }
             if (a is Act.Ask || a is Act.Huh || a is Act.Cannot && a.ask != null) {
                 val more = if (asks++ < 5) clear(e, a) else null
                 if (more != null) todo.addAll(0, more) else { e.ends = true; if (todo.isEmpty() && !any) { hush(e.c); e.c.succeed(Clip.NOD); return } }
                 continue
             }
-            val r = carry(e, a); any = true; if (r.ok) todo.addAll(0, r.then); r.tend?.let { t -> tending?.cancel(); tending = scope.launch { runCatching { t() } } }; val lastOne = todo.isEmpty(); val trick = a is Act.Do || a is Act.Walk
+            val r = carry(e, a); any = true; if (r.ok) todo.addAll(0, r.then); if (a is Act.Call) calling = r.ok; r.tend?.let { t -> tending?.cancel(); tending = scope.launch { runCatching { t() } } }; val lastOne = todo.isEmpty(); val trick = a is Act.Do || a is Act.Walk
             if (r.stop) return
             if (!r.ok && r.stuck != null && asks++ < 5) { val more = unstick(e, a, r.stuck, r.options); if (!more.isNullOrEmpty()) { todo.addAll(0, more + r.then); continue }; if (a !is Act.Tap && a !is Act.TapNumber) while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); if (todo.isEmpty()) { hush(e.c); return }; continue }
             // What builds on it makes no sense any more. Everything else does.
-            if (!r.ok) { bad = r; while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); present(e, r); if (todo.isEmpty()) return; delay(1900); continue }
-            if (lastOne) { val done = if (bad != null && r.say == null) Outcome(true, "The rest is *done!*") else if (e.learned && r.say == null && !r.shown) Outcome(true, chatter.pick(Lines.learned)) else if (chatting && r.say == null && r.paper == null && !r.shown && !trick) pal.done(a)?.let { Outcome(true, it, r.clip, quiet = false) } ?: r else r; if (!r.shown) present(e, done, trick); return }
+            if (!r.ok) { bad = r; while (todo.firstOrNull()?.let(::leans) == true) todo.removeFirst(); e.closing = todo.isEmpty(); present(e, r); if (todo.isEmpty()) return; delay(1900); continue }
+            if (lastOne) { val done = if (bad != null && r.say == null) Outcome(true, "The rest is *done!*") else if (e.learned && r.say == null && !r.shown) Outcome(true, chatter.pick(Lines.learned)) else if (chatting && r.say == null && r.paper == null && !r.shown && !trick) pal.done(a)?.let { Outcome(true, it, r.clip, quiet = false) } ?: r else r; e.closing = true; if (!r.shown) present(e, done, trick); return }
             // Something worth reading in the middle stays for a moment.
             if (r.shown) delay(2200) else if (trick) delay(1300) else if (r.paper != null || r.say != null && !r.quiet) { present(e, r); delay(((Speech.reading(r.say ?: "") * 700).toLong()).coerceAtMost(5000)) } else delay(500)
         }
