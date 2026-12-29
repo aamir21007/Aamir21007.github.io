@@ -315,9 +315,11 @@ class Ear(private val context: Context, private val store: Store, private val mi
 
     /** The ears never close: whatever is said is handed over as soon as it has been quiet for one second. */
     var follows = false; private set
-    private var line = Heard(brisk = true); private var lineFrom = 0L; private var lineVoice = 0L; private var lineTo = 0L; private var spoke = false; private var muted = false; private val lines = ArrayList<Pair<Long, Script.Line>>()
+    private var line = Heard(brisk = true); private var lineFrom = 0L; private var lineVoice = 0L; private var lineTo = 0L; @Volatile private var spoke = false; private var muted = false; private val lines = ArrayList<Pair<Long, Script.Line>>()
     /** Somebody is speaking right now, or was a moment ago. */
     val busy get() = follows && now() - lineVoice < 350
+    /** Somebody is in the middle of a sentence, or it has not been handed over yet. */
+    val taken get() = follows && !open && spoke
     /** Whether this phone can do that. */
     val follower get() = scribe.fit && (store.tongue != Tongue.HINDI || takes)
     fun follow(on: Boolean) {
@@ -348,7 +350,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
         else if (spoke && t - lineVoice >= (if (line.empty) 1000 else line.patience())) {
             // The last words are still being written down. That never takes long.
             if (scribe.settled || t - lineVoice > 3500) { val s = Sound(lineFrom, mic.now, lines.toList()); val g = line.guesses; kept?.close(); kept = ahead; ahead = null; fresh(); heard.overheard(g, s) }
-        } else if (spoke && mic.now - lineFrom > Mic.RATE * 28L) { Log.i("dolls", "ears: a talk without end, ${line.text.length} letters"); fresh() }
+        } else if (spoke && mic.now - lineFrom > Mic.RATE * 28L) { Log.i("dolls", "ears: a talk without end, ${line.text.length} letters"); val s = Sound(lineFrom, mic.now, emptyList()); fresh(); heard.overheard(emptyList(), s) }
         main.postDelayed(this, 40)
     } }
 

@@ -341,7 +341,12 @@ film = strip("rocket-on", 9, 0.55, first=ordering("turn on skydive mode"), later
 # The first suggestion comes a few seconds later, and nobody waits for an answer for ever. So that goes first, and the pictures after it.
 if check(until(lambda: log("suggests an app"), 40), "it comes up with an app"):
     time.sleep(1); n = len(log("step did Open")); shot("rocket-suggests"); order("yes"); check(until(lambda: len(log("step did Open")) > n, 25), "a yes is enough to open it"); time.sleep(2.5); shot("rocket-suggested")
-film(); check(until(lambda: said("Skydive Mode:"), 15), "the note says that they listen"); shot("rocket-ready"); say("windows", windows())
+film()
+# Every phone has another home screen. The doll has to recognise it, find the app's own picture there or among all apps, and press that.
+for app in ("YouTube", "Settings"):
+    sh("input", "keyevent", "3"); time.sleep(2); free(); n = len(log("its picture is")); film = strip("rocket-opens-" + app.lower(), 8, 0.35, first=ordering("open " + app), later=True)
+    check(until(lambda: app.lower() in front(), 15) and len(log("its picture is")) > n, f"it flies to the picture of {app} and presses it"); say(app + ":", *last("its picture is"), *last("flight:")); film(); free()
+check(until(lambda: said("Skydive Mode:"), 15), "the note says that they listen"); shot("rocket-ready"); say("windows", windows())
 sh("input", "keyevent", "3"); time.sleep(2); free(); cpu("listening and looking all the time", 6)
 # Spoken into its ears by another doll: no name, no finger, no microphone needed.
 for words in ("Open the settings.", "Please open the settings now.", "Open settings."):

@@ -530,9 +530,15 @@ class Doer(private val c: Context, private val store: Store) {
 
     // ---- Skydive Mode --------------------------------------------------------------------------------
 
-    /** The app that shows the home screen. */
-    private val launcher: String? by lazy { pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }
-    fun home(app: String?) = app != null && app == launcher
+    /** The apps that can show the home screen. The settings call themselves one as well, but only for the moment before a phone is unlocked for the first time. */
+    @Volatile private var homes = emptySet<String>(); @Volatile private var homesAt = 0L
+    fun home(app: String?): Boolean {
+        if (app == null) return false; val now = System.currentTimeMillis()
+        if (now - homesAt > if (homes.isEmpty()) 5000 else 600_000) {
+            homesAt = now; homes = runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }.filter { it.packageName != "com.android.settings" && !it.name.endsWith("FallbackHome") }.map { it.packageName }.toSet() }.getOrDefault(homes)
+        }
+        return app in homes
+    }
     private val SHELF = Regex("^(?:search|find|suche)\\b.{0,30}$", RegexOption.IGNORE_CASE)
 
     /**

@@ -42,7 +42,7 @@ class Talker(private val context: Context, private val store: Store) {
     private inner class Line : Mouth {
         /** Whoever waits for the end of this line need not wait any longer. */
         var quit: () -> Unit = {}
-        @Volatile var stopped = false; @Volatile var ended = false; @Volatile var track: AudioTrack? = null
+        @Volatile var stopped = false; @Volatile var ended = false; @Volatile var loud = false; @Volatile var track: AudioTrack? = null
         /** How far the mouth is open, sixty times a second. */
         private var shape = FloatArray(600); @Volatile private var known = 0
         fun add(pcm: ShortArray) {
@@ -83,6 +83,10 @@ class Talker(private val context: Context, private val store: Store) {
     /** Silence, now. */
     fun hush() { line?.let(::cut); line = null; quieten(false) }
     val busy get() = line != null
+    /** It can really be heard. As long as a line is only being prepared, everybody else goes on talking. */
+    val loud get() = line?.loud == true
+    /** Somebody is in the middle of a sentence. Nobody is talked over: the line waits until that has been said. */
+    @Volatile var others: () -> Boolean = { false }
     fun close() { hush(); work.post { drop() }; thread.quitSafely(); spare?.shutdown(); spare = null }
 
     // ---- Our own voice -------------------------------------------------------------------------------
@@ -119,7 +123,7 @@ class Talker(private val context: Context, private val store: Store) {
             for ((i, b) in breaths.withIndex()) {
                 if (l.stopped) return false
                 val a = v.sound(GenerationConfig(sid = sid, speed = PACE[sid], tokens = arrayOf(b.toTypedArray()))); if (a.isEmpty()) continue
-                val pcm = even(a, last = i == breaths.lastIndex); if (l.stopped) return false; l.add(pcm); written += pcm.size; ready.put(pcm)
+                val pcm = even(a, last = i == breaths.lastIndex); if (!out) { var n = 0; while (!l.stopped && others() && n++ < 100) Thread.sleep(80) }; if (l.stopped) return false; l.loud = true; l.add(pcm); written += pcm.size; ready.put(pcm)
                 if (!out) { out = true; began(); Log.i("dolls", "speaking after ${SystemClock.elapsedRealtime() - t0} ms, ${pcm.size * 10 / RATE / 10f} s of sound") }
             }
             // A little silence pushes the last word out. Then it waits until that has been heard.
@@ -141,7 +145,7 @@ class Talker(private val context: Context, private val store: Store) {
     private fun plain(text: String, l: Line, moving: (Mouth) -> Unit, done: (Boolean) -> Unit) {
         if (fit < 0) { done(false); return }
         fun go() {
-            val t = spare ?: return done(false); if (l.stopped) return done(false)
+            val t = spare ?: return done(false); if (l.stopped) return done(false); l.loud = true
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { main.post { quieten(true); moving(l) } }
                 override fun onDone(id: String?) { l.ended = true; done(true) }
