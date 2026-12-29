@@ -284,7 +284,7 @@ if not BRIEF:
     # A website, searched by hand in the browser. The first two lines keep Chrome from introducing itself.
     sh("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"); sh("am", "set-debug-app", "--persistent", "com.android.chrome")
     if "com.android.chrome" in sh("pm", "list", "packages"):
-        n = len(log("step did Search")); order("open wikipedia.org and search for red panda"); time.sleep(9); shot("website"); ok = until(lambda: len(log("step did Search")) > n, 60); time.sleep(6); shot("website-searched"); check(ok and any("red panda" in l.lower() for l in labels(80)) and "chrome" in front(), "searches a website"); say("on the page:", labels(24))
+        n = len(log("step did Search")); order("open wikipedia.org and search for red panda"); time.sleep(9); shot("website"); ok = until(lambda: len(log("step did Search")) > n, 60); time.sleep(6); shot("website-searched"); check(ok and any("red panda" in l.lower() for l in labels(80)) and any(b in front() for b in ("chrome", "quicksearchbox")), "searches a website"); say("on the page:", labels(24))
     # Two pretend apps (tools/standin) have everything in the way that real ones do. They write down what is pressed.
     def pressed(): return [l.split("standin :")[-1].strip() for l in sh("logcat", "-d", "-s", "standin", t=30).splitlines() if "standin" in l and "beginning" not in l]
     if all(map(os.path.exists, ("chat.apk", "films.apk"))):

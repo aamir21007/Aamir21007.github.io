@@ -282,6 +282,9 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** Reads the phone's apps and people again if that was longer than [age] milliseconds ago. */
     private fun fresh(age: Long) { if (System.currentTimeMillis() - read > age) scope.launch { refreshBook() } }
     private var read = 0L
+    /** An app came or went. When many do at once, one look at the end is enough. */
+    fun shelves() { shelf?.cancel(); shelf = scope.launch { delay(1200); refreshBook() } }
+    private var shelf: Job? = null
     suspend fun refreshBook() { read = System.currentTimeMillis(); val b = withContext(Dispatchers.IO) { runCatching { Phone.book(context, store) }.getOrNull() } ; if (b != null) brain.book = b; loaded.complete(Unit) }
     /** The first look at the phone's apps and people takes a moment; commands wait for it. */
     private val loaded = CompletableDeferred<Unit>()
@@ -603,6 +606,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         val idle = errand == null; thought.heard(plain(guesses[0])); thought.stop = { halt(e) }; if (idle) { asking?.cancel(); c.wait(Clip.HEARD) }; show(c, thought)
         scope.launch {
             withTimeoutOrNull(5000) { loaded.await() }
+            // Whoever speaks has been listened to, and everything was read meanwhile. Typed words come without a warning.
+            if (System.currentTimeMillis() - read > 60_000) { val j = scope.launch { refreshBook() }; withTimeoutOrNull(1200) { j.join() } }
             gate.withLock {
                 e.plan = withContext(Dispatchers.Default) { runCatching { brain.understand(e.said) }.getOrNull() }; val plan = e.plan
                 if (doubt && brain.unsure(plan)) { leave(c, thought); return@withLock }

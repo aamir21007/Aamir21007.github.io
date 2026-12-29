@@ -428,6 +428,13 @@ class BrainTest {
         assertEquals(Gap.LIST, assertIs<Act.Ask>(b.understand(listOf("make a shopping list"), now)?.steps?.single()).gap); assertEquals(Act.ListAdd(listOf("Bread", "Jam")), b.understand(listOf("bread and jam"), now)?.steps?.single())
     }
 
+    @Test fun `a film is only where it is, a song is anywhere`() {
+        for (s in listOf("play the lantern keepers on Zee5", "watch the lantern keepers on Zee5")) { val a = acts(s).single(); assertTrue(a is Act.Cannot && a.ask?.gap == Gap.SHOP && a.ask?.body == "Zee5", "$s: $a") }
+        for (s in listOf("play some jazz on gaana", "listen to some jazz on gaana")) { val a = acts(s).single(); assertTrue(a is Act.Play && a.app == null && a.what.endsWith("jazz"), "$s: $a") }
+        assertEquals(listOf(Act.Watch("the lantern keepers", app("Netflix"))), acts("play the lantern keepers on Netflix"))
+        // The question waits for its answer.
+        for ((s, a) in listOf("on the web" to Act.Site("zee5.com"), "play store" to Act.Search("Zee5", Where.STORE))) { val b = brain(); b.open = (b.understand(listOf("play the lantern keepers on Zee5"), now)!!.steps.single() as Act.Cannot).ask; assertEquals(listOf(a), b.understand(listOf(s), now)?.steps, s) }
+    }
     @Test fun `wishes that take several steps`() {
         fun say(s: String, vararg a: Act) = assertEquals(a.toList(), acts(s), s)
         say("like the first post", Act.Tap("like")); say("open the comments", Act.Tap("comments")); say("comment nice video", Act.Tap("comment"), Act.Wait(1), Act.Type("nice video"), Act.Tap("send"))

@@ -83,7 +83,7 @@ class Doer(private val c: Context, private val store: Store) {
         else -> "On it"
     }
 
-    suspend fun act(a: Act, spark: (Hands.Target) -> Unit): Outcome = carry(a, spark).also { note("${if (it.ok) "did" else if (it.stuck != null) "asks about" else "gave up on"} ${a.javaClass.simpleName}") }
+    suspend fun act(a: Act, spark: (Hands.Target) -> Unit): Outcome = carry(a, spark).also { note("${if (it.ok) "did" else if (it.stuck != null) "asks about" else "gave up on"} ${a.javaClass.name.substringAfterLast('$').substringAfterLast('.')}") }
     private suspend fun carry(a: Act, spark: (Hands.Target) -> Unit): Outcome = when (a) {
         is Act.Open -> open(a.app)
         is Act.Search -> search(a, spark)

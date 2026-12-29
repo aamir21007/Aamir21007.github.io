@@ -329,7 +329,7 @@ class Brain(var book: Book = Book()) {
             Gap.ALARM -> Grammar.alarm(p.trimmed().withoutTail().line, now, true)?.let { plan(it) }
             Gap.REMIND_WHAT -> if (fresh != null && fresh.score > 0.97f) null else if (ask.body.isBlank()) read("remind me to $raw", now, 3) else Times.moment(ask.body, now)?.let { plan(Act.Remind(it.at, Grammar.tidy(raw), it.days)) }
             // "The Play Store", "on the web", or the name again, said better.
-            Gap.SHOP -> if (SHOP.containsMatchIn(p.line) || YES.matches(p.line) || Hindi.yes(raw) == true) plan(Act.Search(ask.body, Where.STORE)) else if (WEB.containsMatchIn(p.line)) plan(Act.Search(ask.body, Where.WEB)) else one(Phrase("open " + raw.replace(AGAIN, "")), now)?.takeIf { it.steps[0] is Act.Open || it.steps[0] is Act.Site } ?: fresh?.takeIf { it.score > 0.85f && it.steps[0] !is Act.Cannot }
+            Gap.SHOP -> if (SHOP.containsMatchIn(p.line) || YES.matches(p.line) || Hindi.yes(raw) == true) plan(Act.Search(ask.body, Where.STORE)) else if (WEB.containsMatchIn(p.line)) plan(Grammar.web(ask.body)?.let { Act.Site(it) } ?: Act.Search(ask.body, Where.WEB)) else one(Phrase("open " + raw.replace(AGAIN, "")), now)?.takeIf { it.steps[0] is Act.Open || it.steps[0] is Act.Site } ?: fresh?.takeIf { it.score > 0.85f && it.steps[0] !is Act.Cannot }
             Gap.NOTE -> plan(Act.Note(Grammar.tidy(raw)))
             Gap.LIST -> read("add $raw to my list", now, 3)
             Gap.HAND -> HANDS.entries.firstOrNull { (_, w) -> w.any { it in p.line.split(' ') } }?.let { plan(Act.Duel(it.key)) }

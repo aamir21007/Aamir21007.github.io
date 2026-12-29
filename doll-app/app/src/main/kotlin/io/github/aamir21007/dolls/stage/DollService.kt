@@ -57,6 +57,8 @@ class DollService : Service() {
             stage = Show(this, store).also { it.open(); show = it }; running = true
             val f = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_BATTERY_CHANGED) }
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(phone, f, RECEIVER_EXPORTED) else registerReceiver(phone, f)
+            val p = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addAction(Intent.ACTION_PACKAGE_REMOVED); addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package") }
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(apps, p, RECEIVER_EXPORTED) else registerReceiver(apps, p)
         }
         when (i?.action) {
             TALK, HEADSET, HANDSFREE -> stage?.talk(); QUIET -> store.silent = !store.silent; STOP -> end()
@@ -109,6 +111,8 @@ class DollService : Service() {
             }
         }
     }
+    /** A new app is known at once, and one that is gone is not looked for any more. */
+    private val apps = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { stage?.shelves() } }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); stage?.turned() }
 
     /** Lets everyone say goodbye first. */
@@ -117,7 +121,7 @@ class DollService : Service() {
     /** "Close yourself": the dolls, the notification, the ears and the app's own page. It stays off until somebody opens it. */
     fun quit() { runCatching { sys<ActivityManager>().appTasks.forEach { it.finishAndRemoveTask() } }; end() }
 
-    override fun onDestroy() { runCatching { unregisterReceiver(phone) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
+    override fun onDestroy() { runCatching { unregisterReceiver(phone) }; runCatching { unregisterReceiver(apps) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
 
     companion object {
         const val TALK = "talk"; const val QUIET = "quiet"; const val STOP = "stop"; const val SAY = "say"; const val ECHO = "echo"
