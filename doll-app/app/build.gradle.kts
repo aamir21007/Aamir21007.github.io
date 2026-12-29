@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.aamir21007.dolls"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.1"
+        versionCode = 5
+        versionName = "2.2"
     }
 
     flavorDimensions += "hands"
@@ -44,13 +44,19 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1,*.version,*.kotlin_module}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1,*.version,*.kotlin_module}"
+        // The speech library travels packed, and as it came.
+        jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
     implementation("dolls:engine")
+    // Ears and voice, all on the phone. tools/parts.py fetches them.
+    implementation(files("libs/speech.jar"))
     implementation(platform("androidx.compose:compose-bom:2025.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

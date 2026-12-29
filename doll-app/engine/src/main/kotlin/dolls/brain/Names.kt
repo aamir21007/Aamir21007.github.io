@@ -28,4 +28,30 @@ object Names {
         if (loose) for ((id, names) in dolls) if (names.any { it.equals(id, true) }) for (a in alike[id].orEmpty()) { val k = at(from, a); if (k > 0) return found(id, names.first(), from, k) }
         return null
     }
+
+    /** What was said after "Hey Miso". [sure]: the recogniser has understood something like the name as well. */
+    class Call(val rest: String, val sure: Boolean)
+    private val calls = greeting + setOf("hay", "he", "eh", "ey", "a", "hae", "high", "hai", "hei")
+
+    /**
+     * The ears have noticed that [id] was called. This cuts the call off what the recogniser wrote down, however it has
+     * spelled the name, and leaves the wish.
+     */
+    fun after(said: String, id: String, names: List<String>): Call {
+        val w = said.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }; if (w.isEmpty()) return Call("", true)
+        val p = w.map { Like.plain(Hindi.roman(it)) }; val known = names.map { Like.plain(it).replace(" ", "") }.filter { it.isNotEmpty() }; val near = if (names.any { it.equals(id, true) }) alike[id].orEmpty().map { it.replace(" ", "") } else emptyList()
+        var end = 0; var best = 0f; var hey = -1
+        for (i in 0..minOf(4, p.size - 1)) {
+            val greeted = i > 0 && p[i - 1] in calls; if (hey < 0 && p[i] in calls) hey = i
+            for (k in 1..3) {
+                if (i + k > p.size) break; val t = p.subList(i, i + k).joinToString("")
+                val s = (if (t in near) 1f else known.maxOfOrNull { if (it == t) 1f else if (minOf(it.length, t.length) < 3) 0f else Like.score(t, it) } ?: 0f) + if (greeted) 0.15f else 0f
+                if (s > best && s >= if (greeted) 0.75f else 0.8f) { best = s; end = i + k }
+            }
+        }
+        if (end > 0) return Call(w.drop(end).joinToString(" "), true)
+        // "Hey" is there, and after it something that reminds of nothing: names are spelled in many ways.
+        if (hey in 0..2) return Call(w.drop(hey + 1 + (names.firstOrNull()?.trim()?.count { it == ' ' } ?: 0) + 1).joinToString(" "), false)
+        return Call(said.trim(), false)
+    }
 }

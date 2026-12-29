@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -16,7 +17,9 @@ import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import dolls.brain.Heard
+import dolls.brain.Names
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.core.Tongue
 import io.github.aamir21007.dolls.doer.Phone
@@ -28,7 +31,7 @@ import java.util.Locale
  * Turns speech into text with whatever recogniser the phone has. A recogniser stops at the first pause, so it is
  * started again and again until everything has been said; [Heard] knows when that is.
  */
-class Ear(private val context: Context, private val store: Store, private val heard: Listener, private val sense: (String) -> Heard.Sense) {
+class Ear(private val context: Context, private val store: Store, private val mic: Mic, private val heard: Listener, private val sense: (String) -> Heard.Sense) {
     interface Listener {
         fun partial(text: String)
         fun level(value: Float)
@@ -42,7 +45,7 @@ class Ear(private val context: Context, private val store: Store, private val he
     private val audio = context.sys<AudioManager>()
     private var recognizer: SpeechRecognizer? = null
     private var local = false
-    private var aside = false; private var noPack = false
+    private var noPack = false
     /** Until then the online recogniser is not worth another try. */
     private var adrift = 0L
     private var session = 0
@@ -56,6 +59,14 @@ class Ear(private val context: Context, private val store: Store, private val he
     /** Language for this one time, if another one is worth a try. */
     private var tongue: String? = null
 
+    /** A doll was called by name: the microphone stays with [mic], and the request starts there, at sample [from]. */
+    private var from = -1L; private var pour: Mic.Pour? = null; private var poured = 0L
+    /** Takes "Hey Miso" off the first words. [named]: something like the name was really among them. */
+    private var cut: ((String) -> Names.Call)? = null
+    var named = true; private set
+    /** Nobody has to say anything. */
+    private var brief = false
+
     /** The phone can turn speech into text without the internet. */
     private val offline get() = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
     private val usual get() = SpeechRecognizer.isRecognitionAvailable(context)
@@ -63,43 +74,72 @@ class Ear(private val context: Context, private val store: Store, private val he
     val allowed get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     private fun now() = SystemClock.elapsedRealtime()
 
-    /** [casual]: nobody is speaking to us yet, so stay on the phone whenever that is possible. [other]: try the other language this time. */
-    fun start(casual: Boolean = false, other: Boolean = false) {
-        aside = casual; talk = Heard(sense); ending = 0; silences = 0; stumbles = 0; began = now(); held = false; tongue = if (other && store.tongue == Tongue.BOTH && !switches) HINDI else null
+    /**
+     * [other]: try the other language this time. [since]: the request began there, in the same breath as a name; [cut]
+     * takes that name off. [brief]: it is fine if nobody says anything.
+     */
+    fun start(other: Boolean = false, since: Long = -1L, brief: Boolean = false, cut: ((String) -> Names.Call)? = null) {
+        talk = Heard(sense); ending = 0; silences = 0; stumbles = 0; began = now(); held = false; tongue = if (other && store.tongue == Tongue.BOTH && !switches) HINDI else null
+        this.cut = cut; this.brief = brief; from = if (since >= 0 && Build.VERSION.SDK_INT >= 33 && store.pipes >= 0 && mic.open) since else -1L; named = cut == null || from < 0
         // "Only on this phone" is a promise: rather no ears than online ones.
-        when { !allowed -> heard.trouble(Trouble.MIC); !possible -> heard.trouble(Trouble.NONE); store.onPhone && !offline -> heard.trouble(Trouble.OFFLINE); else -> { if (!casual) quieten(true); begin(store.onPhone || !usual || offline && !noPack && (casual || System.currentTimeMillis() < adrift || !Phone.online(context))); main.removeCallbacks(clock); main.postDelayed(clock, 200) } }
+        when {
+            !allowed -> heard.trouble(Trouble.MIC); !possible -> heard.trouble(Trouble.NONE); store.onPhone && !offline -> heard.trouble(Trouble.OFFLINE)
+            else -> {
+                val home = store.onPhone || !usual || offline && !noPack && (System.currentTimeMillis() < adrift || !Phone.online(context))
+                quieten(true); open = true; val id = ++session; if (from >= 0) begin(home) else mic.lend { if (id == session && open) begin(home) }
+                main.removeCallbacks(clock); main.postDelayed(clock, 200)
+            }
+        }
     }
 
     /** Looks at the clock a few times a second: has everything been said? */
     private val clock = object : Runnable { override fun run() {
         if (!open) return; val t = now()
+        if (from >= 0) { talk.level(mic.level, t); heard.level(mic.level); drinks(t) }
         when {
             ending > 0 -> if (t - ending > 1400) { deliver(); return }
             held -> Unit
-            // Nobody has talked to us yet: one sentence is enough to find out.
-            aside -> if (talk.empty && t - began > 25_000) { fail(Trouble.NOTHING); return } else if (talk.over(t)) wrap()
-            talk.empty -> if (t - began > 14_000) { fail(Trouble.NOTHING); return }
+            talk.empty -> if (t - began > if (brief) 7000 else if (cut != null) 9000 else 14_000) { fail(Trouble.NOTHING); return }
             talk.over(t) || t - began > 120_000 -> wrap()
         }
-        if (open) main.postDelayed(this, 120)
+        if (open) main.postDelayed(this, if (from >= 0) 70 else 120)
     } }
+    /** Some speech services do not take sound from others. This one then gets the microphone, now and every time after. */
+    private fun drinks(t: Long) {
+        val p = pour ?: return; if (p.flows) { if (store.pipes == 0 && !talk.empty) store.pipes = 1; return }; if (t - poured < 2600 || ending > 0) return
+        store.pipes = -1; from = -1; named = true; p.close(); pour = null; Log.i("dolls", "ears: takes no sound from us")
+        // Does it hear all the same? Then it has a microphone already.
+        if (talk.empty) direct()
+    }
+    /** The recogniser listens for itself, with the microphone in its own hands. */
+    private fun direct() { from = -1; named = true; drop(); val id = ++session; mic.lend { if (id == session && open) begin(local) } }
 
     /** That was all. The last words may still be getting better, so they get a moment. */
-    private fun wrap() { if (!open || ending > 0) return; if (talk.open) { ending = now(); runCatching { recognizer?.stopListening() } } else deliver() }
+    private fun wrap() { if (!open || ending > 0) return; if (talk.open) { ending = now(); pour?.end(); runCatching { recognizer?.stopListening() } } else deliver() }
     private fun deliver() { val g = talk.guesses; shut(); if (g.isEmpty()) heard.trouble(Trouble.NOTHING) else heard.done(g) }
     private fun fail(what: Trouble) { shut(); heard.trouble(what) }
 
-    /** Starts the recogniser once more, for whatever comes next. */
-    private fun next(id: Int, wait: Long = 0) { main.postDelayed({ if (id == session && open) begin(local) }, wait) }
+    /** Starts the recogniser once more, for whatever comes next. [anew]: it has not listened to anything yet. */
+    private fun next(id: Int, wait: Long = 0, anew: Boolean = false) { if (!anew) pour?.let { from = it.at }; main.postDelayed({ if (id == session && open) begin(local) }, wait) }
 
     private fun begin(onPhone: Boolean) {
         val again = recognizer; val id: Int
         // One and the same recogniser goes on without a gap; another one is only made if it has to be of another kind.
-        if (again != null && local == onPhone && open) { id = ++session; again.setRecognitionListener(Listens(again, id)); runCatching { again.startListening(request()) }.onFailure { fail(Trouble.BUSY) }; return }
+        if (again != null && local == onPhone && open) { id = ++session; again.setRecognitionListener(Listens(again, id)); runCatching { again.startListening(ask()) }.onFailure { fail(Trouble.BUSY) }; return }
         drop(); id = ++session; local = onPhone
         val r = if (onPhone && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer = r; open = true; r.setRecognitionListener(Listens(r, id)); runCatching { r.startListening(request()) }.onFailure { fail(Trouble.BUSY) }
+        recognizer = r; open = true; r.setRecognitionListener(Listens(r, id)); runCatching { r.startListening(ask()) }.onFailure { fail(Trouble.BUSY) }
     }
+
+    /** What is asked of the recogniser, along with the sound if that comes from us. */
+    private fun ask(): Intent {
+        val q = request(); pour?.close(); pour = null; if (from < 0 || Build.VERSION.SDK_INT < 33) return q
+        val p = mic.Pour(from); pour = p; poured = now()
+        Log.i("dolls", "ears: from ${(mic.now - from) * 10 / Mic.RATE / 10f} s ago"); q.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, p.source).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Mic.RATE)
+        if (!whole) q.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE); return q
+    }
+    /** The call itself is no part of the wish. */
+    private fun wish(text: String): String { val c = cut?.invoke(text) ?: return text; if (c.sure) named = true; return c.rest }
 
     private inner class Listens(val r: SpeechRecognizer, val id: Int) : RecognitionListener {
         private fun mine() = id == session && open
@@ -110,25 +150,27 @@ class Ear(private val context: Context, private val store: Store, private val he
         override fun onEndOfSpeech() {}
         override fun onEvent(type: Int, p: Bundle?) {}
         override fun onRmsChanged(db: Float) { if (mine()) { val v = ((db + 1f) / 10f).coerceIn(0f, 1f); talk.level(v, now()); heard.level(v) } }
-        override fun onPartialResults(p: Bundle?) { if (mine()) texts(p).firstOrNull()?.takeIf { it.isNotBlank() }?.let { said = true; stumbles = 0; talk.partial(it, now()); heard.partial(talk.text) } }
+        override fun onPartialResults(p: Bundle?) { if (mine()) texts(p).firstOrNull()?.let { said = true; stumbles = 0; wish(it) }?.takeIf { it.isNotBlank() }?.let { talk.partial(it, now()); heard.partial(talk.text) } }
         override fun onResults(p: Bundle?) { if (!mine()) return; stumbles = 0; segment(p); if (ending > 0) deliver() else if (talk.empty) silence() else next(id) }
         // Newer recognisers hand over one stretch after the other without ever stopping.
         override fun onSegmentResults(p: Bundle) { if (mine()) { said = false; segment(p) } }
         override fun onEndOfSegmentedSession() { if (mine()) if (ending > 0) deliver() else if (talk.empty) silence() else next(id) }
-        private fun segment(p: Bundle?) { talk.segment(texts(p), now()); if (!talk.empty) heard.partial(talk.text) }
-        private fun silence() { if (aside || ++silences > 1 && !held) fail(Trouble.NOTHING) else next(id) }
+        private fun segment(p: Bundle?) { val t = texts(p); talk.segment(t.map(::wish), now()); if (t.isNotEmpty()) cut = cut?.let { { x -> Names.Call(x, named) } }; if (!talk.empty) heard.partial(talk.text) }
+        private fun silence() { if (++silences > 1 && !held && cut == null) fail(Trouble.NOTHING) else next(id) }
         override fun onError(code: Int) {
-            if (!mine()) return
+            if (!mine()) return; Log.i("dolls", "ears: error $code, ${if (local) "offline" else "online"}${if (from >= 0) ", our sound" else ""}${if (said) ", in the middle" else ""}")
+            // It wants a microphone, not sound that somebody hands over.
+            if (code == SpeechRecognizer.ERROR_AUDIO && from >= 0 && !said) { store.pipes = -1; direct(); return }
             // One of the finer points is too much for this recogniser: then without it.
-            if ((code == 12 || code == 13 || code == 14 || code == SpeechRecognizer.ERROR_CLIENT) && !said && (switches || strings)) { if (switches) deaf = true else whole = true; next(id, 60); return }
-            if ((code == 12 || code == 13) && tongue != null) { tongue = null; next(id); return }
+            if ((code == 12 || code == 13 || code == 14 || code == SpeechRecognizer.ERROR_CLIENT) && !said && (switches || strings)) { if (switches) deaf = true else whole = true; next(id, 60, true); return }
+            if ((code == 12 || code == 13) && tongue != null) { tongue = null; next(id, anew = !said); return }
             // Not in this kind of English? Then the common one, and the better one next time if the phone can fetch it.
-            if ((code == 12 || code == 13) && !plain && language() != COMMON) { if (local && Build.VERSION.SDK_INT >= 33) runCatching { r.triggerModelDownload(request()) }; plain = true; next(id); return }
+            if ((code == 12 || code == 13) && !plain && language() != COMMON) { if (local && Build.VERSION.SDK_INT >= 33) runCatching { r.triggerModelDownload(request()) }; plain = true; next(id, anew = !said); return }
             // The offline language pack is missing: ask the phone to fetch it.
             if (local && (code == 12 || code == 13)) { if (!store.onPhone && usual) { noPack = true; main.post { if (id == session) begin(false) }; return }; if (Build.VERSION.SDK_INT >= 33) runCatching { r.triggerModelDownload(request()) }; fail(Trouble.OFFLINE); return }
             when (code) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { talk.keep(); if (ending > 0) deliver() else if (talk.empty) silence() else next(id); return }
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, 11 -> if (++stumbles <= 3) { talk.keep(); if (ending > 0) { deliver(); return }; if (stumbles > 1) { drop(); open = true }; next(session, 200L * stumbles); return }
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, 11 -> if (++stumbles <= 3) { talk.keep(); if (ending > 0) { deliver(); return }; if (stumbles > 1) { drop(); open = true }; next(session, 200L * stumbles, !said); return }
             }
             val lost = code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || code == SpeechRecognizer.ERROR_SERVER
             // No way through to the speech service on the internet: the phone's own ears take over.
@@ -152,7 +194,7 @@ class Ear(private val context: Context, private val store: Store, private val he
 
     /** The recogniser changes between English and Hindi by itself. From Android 14 on, and only if this phone's recogniser can. */
     private val switches get() = Build.VERSION.SDK_INT >= 34 && store.tongue == Tongue.BOTH && !deaf && tongue == null
-    private val strings get() = Build.VERSION.SDK_INT >= 33 && !whole && !aside
+    private val strings get() = Build.VERSION.SDK_INT >= 33 && !whole
 
     /** Music makes way while somebody speaks, and comes back by itself. */
     private var focus: AudioFocusRequest? = null
@@ -171,9 +213,9 @@ class Ear(private val context: Context, private val store: Store, private val he
     private fun texts(p: Bundle?): List<String> = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
 
     /** Enough said: work with what was heard so far. */
-    fun finish() { held = false; if (!open) return; if (talk.empty && !aside && now() - began < 600) return; if (talk.empty) { ending = now(); runCatching { recognizer?.stopListening() } } else wrap() }
-    private fun drop() { recognizer?.let { r -> runCatching { r.cancel(); r.destroy() } }; recognizer = null }
-    private fun shut() { session++; open = false; ending = 0; held = false; main.removeCallbacks(clock); drop(); quieten(false) }
+    fun finish() { held = false; if (!open) return; if (talk.empty && now() - began < 600) return; if (talk.empty) { ending = now(); pour?.end(); runCatching { recognizer?.stopListening() } } else wrap() }
+    private fun drop() { recognizer?.let { r -> runCatching { r.cancel(); r.destroy() } }; recognizer = null; pour?.close(); pour = null }
+    private fun shut() { session++; open = false; ending = 0; held = false; main.removeCallbacks(clock); drop(); from = -1; quieten(false); mic.back() }
     fun close() = shut()
 
     companion object {

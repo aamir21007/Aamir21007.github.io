@@ -37,6 +37,9 @@ import android.graphics.RenderEffect as AndroidEffect
 
 // The few things that differ between the phone and the design preview (see doll-app/preview).
 
+/** Before Android 10 nobody else can use the microphone while somebody listens. */
+val sharesMic = Build.VERSION.SDK_INT >= 29
+
 /** A picture that is redrawn from raw colours many times a second. */
 class PixelImage(val w: Int, val h: Int) {
     private val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

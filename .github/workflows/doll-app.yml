@@ -41,14 +41,22 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v5
         with: { gradle-version: 8.11.1 }
+      # Ears and voice are too big for the repository. See tools/parts.py.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/dolls
+          key: dolls-parts-${{ hashFiles('doll-app/tools/parts.py') }}
+      - name: Fetch ears and voice
+        run: python3 doll-app/tools/parts.py doll-app/app ~/.cache/dolls all
       - name: Build both editions
         run: gradle -p doll-app :app:assembleFullRelease :app:assembleLiteRelease --console=plain --stacktrace
       - name: Sizes
         run: find doll-app/app/build/outputs/apk -name '*.apk' -exec ls -l {} +
-      # A commit with [release] in its message prints both files, so that they can be signed elsewhere (tools/sign.py).
+      # A commit with [release] in its message prints both files, without ears and voice,
+      # so that they can be put together and signed elsewhere (tools/pack.py, tools/sign.py).
       - name: Hand over for signing
         if: contains(github.event.head_commit.message, '[release]')
-        run: for f in full lite; do echo "===APK $f"; base64 -w 8000 doll-app/app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk; echo "===END"; done
+        run: for f in full lite; do python3 doll-app/tools/pack.py thin doll-app/app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk $f.apk; echo "===APK $f"; base64 -w 8000 $f.apk; echo "===END"; done
       - uses: actions/upload-artifact@v6
         with:
           name: apks

@@ -7,3 +7,7 @@ local.properties
 captures/
 .idea/
 __pycache__/
+# Fetched by tools/parts.py
+app/libs/
+app/src/main/jniLibs/
+app/src/main/assets/speech/

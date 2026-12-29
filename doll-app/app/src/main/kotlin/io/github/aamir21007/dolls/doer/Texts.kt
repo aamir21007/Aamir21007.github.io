@@ -18,7 +18,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Text messages, sent straight from here. No other app opens, and it works while the phone is locked. */
 object Texts {
     fun possible(c: Context) = c.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
-    fun allowed(c: Context) = Phone.has(c, Manifest.permission.SEND_SMS)
+    /** What Android wants to have been asked for. Version 8.0 insists on one thing more. */
+    val needs = listOf(Manifest.permission.SEND_SMS) + if (Build.VERSION.SDK_INT == 26) listOf(Manifest.permission.READ_PHONE_STATE) else emptyList()
+    fun allowed(c: Context) = needs.all { Phone.has(c, it) }
 
     /** With two SIM cards: the one for messages, or else the one for calls. */
     private fun manager(c: Context): SmsManager {

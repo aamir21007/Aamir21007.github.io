@@ -211,7 +211,7 @@ class Doer(private val c: Context, private val store: Store) {
         val sent = Outcome(true, "Sent to *${a.who.name}!*", Clip.SEND)
         if (a.via == Via.SMS) {
             // Straight from here if Android allows it: nothing opens, and nobody has to press anything.
-            if (Texts.possible(c) && Blink.allow(c, Manifest.permission.SEND_SMS)) return Texts.send(c, a.who.number, a.body)?.let { why -> Outcome(false, "Not sent.| $why", stuck = "“${a.body}” didn't go out.| $why", options = if (chat() != null) listOf("Try again", "Send it on WhatsApp") else listOf("Try again")) } ?: sent
+            if (Texts.possible(c) && Texts.needs.all { Blink.allow(c, it) }) return Texts.send(c, a.who.number, a.body)?.let { why -> Outcome(false, "Not sent.| $why", stuck = "“${a.body}” didn't go out.| $why", options = if (chat() != null) listOf("Try again", "Send it on WhatsApp") else listOf("Try again")) } ?: sent
             if (!go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", a.who.number, null)).putExtra("sms_body", a.body))) return no("I couldn't find a messages app.")
         } else {
             val app = chat() ?: return Outcome(false, "WhatsApp isn't on this phone.", stuck = "WhatsApp isn't on this phone.| Send it as a *text* instead?", options = listOf("Yes, as a text"))

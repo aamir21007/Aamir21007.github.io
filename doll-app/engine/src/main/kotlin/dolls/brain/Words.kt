@@ -92,8 +92,20 @@ object Like {
         all.map { it to min(1f, score(said, name(it)) + bonus(it)) }.maxByOrNull { it.second }
 
     private fun near(a: String, b: String): Float {
-        val far = ratio(a, b); val spelled = max(far, winkler(a, b) * 0.96f); val ka = keys.keep(a, ::key)
-        return if (ka.length > 1 && ka == keys.keep(b, ::key)) max(spelled, 0.84f + 0.1f * far) else spelled
+        val ka = keys.keep(a, ::key); val same = ka.length > 1 && ka == keys.keep(b, ::key)
+        // Hardly a letter in common: no need to look any closer. That is most of an address book.
+        if (!same) { val most = most(a, b); if (most < 0.5f) return most }
+        val far = ratio(a, b); val spelled = max(far, winkler(a, b) * 0.96f)
+        return if (same) max(spelled, 0.84f + 0.1f * far) else spelled
+    }
+
+    /** More than this the two can never have in common, however their letters are arranged. */
+    private fun most(a: String, b: String): Float {
+        val n = a.length; val m = b.length; if (n == 0 || m == 0) return 0f
+        var taken = 0L; var hit = 0
+        if (m < 64) for (x in a) { for (j in 0 until m) if (taken ushr j and 1L == 0L && b[j] == x) { taken = taken or (1L shl j); hit++; break } } else hit = min(n, m)
+        val j = (hit / n.toFloat() + hit / m.toFloat() + 1f) / 3f
+        return if (hit == 0) 0f else max(hit / max(n, m).toFloat(), (if (a[0] == b[0]) j + 0.4f * (1 - j) else j) * 0.96f)
     }
 
     private fun ratio(a: String, b: String): Float {

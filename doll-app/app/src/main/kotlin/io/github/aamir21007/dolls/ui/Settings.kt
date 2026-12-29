@@ -49,10 +49,15 @@ fun Settings() {
             Switch("Pixel letters", "In their bubbles", "text", t.moss, store.pixelType) { store.pixelType = it }
         }
         Clever()
+        Section("Hey, ${store.doll(store.lead).name}!", "The dolls wait for “hey” and their name by themselves, on this phone alone. Nothing is recorded. The microphone stays on for it, so newer phones show a green dot.") {
+            Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Txt("Answer to their names", Type.BODY); Choice(listOf(2, 1, 0), store.answers, { listOf("Never", "Screen on", "Always")[it] }) { store.answers = it }; Txt(when (store.answers) { 0 -> "They only listen when you hold them."; 1 -> "While the screen is on, or with earphones in."; else -> "Even while the screen is off. Takes a little battery." } + if (o.sharesMic || store.answers == 0) "" else " On this Android version no other app can use the microphone meanwhile.", Type.NOTE, t.soft) }; Rule()
+            Switch("Through your earphones", if (store.afar) "Bluetooth ones listen when the phone is out of reach. They go into call mode for it, except while music plays" else "Only the phone itself and earphones with a cable listen", "sound", teal, store.afar) { store.afar = it }; Rule()
+            Switch("Chat with earphones in", if (store.pals) "They talk like a friend, and you can answer without saying “hey” again" else "Off: they only speak up when something is unclear", "chat", rose, store.pals) { store.pals = it }; Rule()
+            Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt("Speaking voice", Type.BODY); Knob("Listen", icon = "sound", small = true) { o.sample() } }; Box(Modifier.fadeSides(12.dp).horizontalScroll(rememberScrollState())) { Choice((-1..7).toList(), store.speaker, { if (it < 0) "Their own" else "${it + 1}" }, Modifier.width(520.dp)) { store.speaker = it; o.sample() } }; Txt("For questions, and for chats through earphones. Everything else stays mumbled. It lives on your phone and needs no internet.", Type.NOTE, t.soft) }
+        }
         Section("Listening", "Your phone’s own speech service turns what you say into text. What it means is worked out right here on the phone.") {
             Column(Modifier.padding(vertical = 11.dp), Arrangement.spacedBy(9.dp)) { Txt("You speak", Type.BODY); Choice(Tongue.values().toList(), store.tongue, { it.label }) { store.tongue = it }; Txt("They always answer in English.", Type.NOTE, t.soft) }; Rule()
             Switch("Tap to talk", if (store.tapListens) "A tap listens, holding gets a chat" else "Now: a tap gets a chat, holding listens", "mic", t.persimmon, store.tapListens) { store.tapListens = it }; Rule()
-            Switch("Keep listening", "Say a name first: “${store.doll(store.lead).name}, open the camera.” Uses more battery.", "sound", teal, store.keepListening) { store.keepListening = it }; Rule()
             Line("Without internet", when (o.ears) { Ears.READY -> "English is on this phone, so they understand you offline too"; Ears.MISSING -> "Your phone still has to fetch its English for that"; Ears.COMING -> "The English language pack is on its way"; Ears.NONE -> "This phone can’t turn speech into text. Typing always works"; Ears.UNSURE -> "Works once English is downloaded in your phone’s own speech settings. Typing always works" }, "globe", clay) { if (o.ears == Ears.READY) Glyph("check", 22.dp, t.moss) else if (o.ears == Ears.MISSING) Knob("Fetch it", style = Look2.FILLED, small = true) { o.fetchEars() } }; Rule()
             Switch("Only on this phone", "Never send what you say to an online speech service", "shield", olive, store.onPhone) { store.onPhone = it }
         }
@@ -70,7 +75,7 @@ fun Settings() {
         Section("About") {
             Line("Version ${o.version}", "Made for you. No account, no ads, no tracking.", "heart", rose); Rule()
             Line("Where answers come from", "Weather, money, news and facts", "globe", teal, onTap = { way.sheet = { Sources() } }) { Glyph("next", 18.dp, t.faint) }; Rule()
-            Line("Typefaces", "Onest and Jersey 10, both under the SIL Open Font License", "text", teal, onTap = { way.sheet = { Licence() } }) { Glyph("next", 18.dp, t.faint) }
+            Line("Made with", "Typefaces, ears and voice from open projects", "text", teal, onTap = { way.sheet = { Licence() } }) { Glyph("next", 18.dp, t.faint) }
             if (o.trouble != null) { Rule(); Line("Something went wrong last time", "Tap to copy the details", "bell", t.persimmon, onTap = { o.trouble?.let(o::copy) }) { Knob("Clear", style = Look2.QUIET, small = true) { o.forgetTrouble() } } }
         }
     }
@@ -125,7 +130,7 @@ fun ColumnScope.Permits() {
         if (!last) Rule()
     }
     one(Need.OVERLAY, a.overlay, "Walk over other apps", "Without it they stay in here", "home", t.moss)
-    one(Need.MIC, a.mic, "Microphone", "To hear you, only while a doll is listening", "mic", t.persimmon)
+    one(Need.MIC, a.mic, "Microphone", "To hear their names, and what you want from them", "mic", t.persimmon)
     if (!a.popup) one(Need.POPUP, false, "Open other apps", "This phone calls it “Display pop-up windows while running in the background”", "next", clay)
     one(Need.NOTES, a.notes, "Notifications", "For the quick buttons, and for bells when nobody is out", "bell", t.sun)
     if (o.canPress) one(Need.HANDS, a.hands, "Hands", "To press the buttons you ask for in other apps", "hand", clay)
@@ -173,9 +178,10 @@ fun GreyedOut(open: Boolean) {
 private fun Licence() {
     val t = LocalTones.current
     Column(Modifier.fillMaxWidth().scrolls(520.dp), Arrangement.spacedBy(10.dp)) {
-        Txt("Typefaces", Type.TITLE)
+        Txt("Made with", Type.TITLE)
         Txt("Onest: Copyright 2021 The Onest Project Authors (github.com/googlefonts/onest).", Type.NOTE, t.soft); Txt("Jersey 10: Copyright 2023 The Soft Type Project Authors (github.com/scfried/soft-type-jersey).", Type.NOTE, t.soft)
         Txt("Both are licensed under the SIL Open Font License, version 1.1, which is available with a FAQ at openfontlicense.org. They are included unchanged.", Type.NOTE, t.soft)
+        Txt("Listening for names and speaking happen on this phone with sherpa-onnx and its models (github.com/k2-fsa/sherpa-onnx) and the KittenTTS voices (github.com/KittenML/KittenTTS), both under the Apache License 2.0, and with ONNX Runtime by Microsoft under the MIT License.", Type.NOTE, t.soft)
         Txt("The app is built with Kotlin and Jetpack Compose, both under the Apache License 2.0. The dolls, their sounds, their lines and the meadow were made for this app.", Type.NOTE, t.soft)
     }
 }

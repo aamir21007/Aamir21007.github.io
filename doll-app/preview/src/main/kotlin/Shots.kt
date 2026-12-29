@@ -25,7 +25,7 @@ class Pretend(private val store: Store) : Outside {
     override fun mumble(c: Critter, s: Sound, words: Int, question: Boolean, pitch: Float) {}; override fun mumble(id: String, s: Sound, words: Int, question: Boolean) {}; override fun muffled(): String? = null; override fun ledge(px: Int?) {}; override fun shade(dark: Boolean) {}
     override fun mouth(id: String) = 0f
     override fun wear(name: String, icon: String) {}; override fun pin(label: String, art: IntArray) {}; override suspend fun understands(text: String) = true; override fun clock(at: Long) = "Tomorrow at 9:00"; override fun copy(text: String) {}; override fun forgetTrouble() {}; override fun cancel(later: Int) {}; override fun open(link: String) {}
-    override val guess = "Karachi"; override var ears = Ears.MISSING; override fun fetchEars() {}
+    override val guess = "Karachi"; override var ears = Ears.MISSING; override fun fetchEars() {}; override fun sample() {}
 }
 
 /** Runs every coroutine on this one thread, on a clock that only moves when a frame is drawn. */
@@ -108,7 +108,7 @@ fun main(args: Array<String>) {
     app("sheet-hindi", true, old(), 90) { w, _ -> w.to(2); w.sheet = { Says(Examples.subjects.first { it.title == "Hindi, too" }) } }
     // A phone with large letters.
     app("big-home", false, old(), letters = 1.3f) { _, o -> o.access = o.access.copy(popup = false) }; app("big-dolls", true, old(), letters = 1.3f) { w, _ -> w.to(1) }; app("big-tricks", false, old(), letters = 1.3f) { w, _ -> w.to(2) }; app("big-settings", true, old(), letters = 1.3f) { w, o -> w.to(3); o.access = o.access.copy(popup = false) }; app("big-dress", false, old(), letters = 1.3f) { w, _ -> w.to(1); w.dressing = "pom" }; app("big-name", false, old(), letters = 1.3f) { w, _ -> w.to(3); w.naming = true }; app("big-welcome", false, store(), letters = 1.3f)
-    app("settings-end", false, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-end-night", true, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-mid", false, old(), wheel = 1.2f) { w, _ -> w.to(3) }; app("tricks-end", true, old(), wheel = 60f) { w, _ -> w.to(2) }
+    app("settings-end", false, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-end-night", true, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-mid", false, old(), wheel = 1.2f) { w, _ -> w.to(3) }; app("settings-hey", false, old(), wheel = 6.6f) { w, _ -> w.to(3) }; app("settings-hey-night", true, old(), wheel = 9f) { w, _ -> w.to(3) }; app("tricks-end", true, old(), wheel = 60f) { w, _ -> w.to(2) }
     val soon = System.currentTimeMillis() + 252_000L; val planned = listOf(io.github.aamir21007.dolls.core.Later(1, soon, "Pasta", true), io.github.aamir21007.dolls.core.Later(2, soon + 9_000_000, "Water the plants", false), io.github.aamir21007.dolls.core.Later(3, soon + 60_000_000, "Text Mom good morning", false, (1..7).toSet(), order = true))
     app("tricks-later", false, old().also { it.later = planned }, wheel = 60f) { w, _ -> w.to(2) }
     app("settings-day", false, old()) { w, _ -> w.to(3) }; app("settings-night", true, old()) { w, _ -> w.to(3) }

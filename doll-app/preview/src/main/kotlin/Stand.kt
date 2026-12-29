@@ -40,6 +40,8 @@ import java.io.File
 
 // Desktop stand-ins for platform/Platform.kt.
 
+val sharesMic = true
+
 class PixelImage(val w: Int, val h: Int) {
     private val bitmap = Bitmap().apply { allocPixels(ImageInfo.makeN32(w, h, ColorAlphaType.PREMUL)) }
     private val bytes = ByteArray(w * h * 4)

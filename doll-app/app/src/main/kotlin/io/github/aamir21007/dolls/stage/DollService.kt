@@ -2,6 +2,7 @@ package io.github.aamir21007.dolls.stage
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,8 +19,10 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +34,7 @@ import io.github.aamir21007.dolls.doer.Laters
 import io.github.aamir21007.dolls.doer.Phone
 import io.github.aamir21007.dolls.sys
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
 
@@ -55,8 +59,8 @@ class DollService : Service() {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(phone, f, RECEIVER_EXPORTED) else registerReceiver(phone, f)
         }
         when (i?.action) {
-            TALK -> stage?.talk(); QUIET -> store.silent = !store.silent; STOP -> end()
-            SAY -> i.getStringExtra("text")?.let { stage?.order(it) }
+            TALK, HEADSET, HANDSFREE -> stage?.talk(); QUIET -> store.silent = !store.silent; STOP -> end()
+            SAY -> i.getStringExtra("text")?.let { stage?.order(it) }; ECHO -> stage?.echo(i.getStringExtra("text").orEmpty(), i.getBooleanExtra("earphones", false))
         }
         waiting?.let { waiting = null; if (canHear()) it() }
         return START_STICKY
@@ -85,14 +89,14 @@ class DollService : Service() {
         fun act(a: String, n: Int) = PendingIntent.getService(this, n, Intent(this, DollService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
         fun button(label: String, a: String, n: Int) = Notification.Action.Builder(null, label, act(a, n)).build()
         val names = store.out.map { it.name }; val who = when (names.size) { 0 -> "Nobody is out"; 1 -> "${names[0]} is out"; else -> names.dropLast(1).joinToString(", ") + " and ${names.last()} are out" }
-        return Notification.Builder(this, "out").setSmallIcon(R.drawable.stat_doll).setContentTitle(who).setContentText(if (store.silent) "Silent Mode: listening and doing, no chatter" else "Tap for a chat, hold to give a command")
+        return Notification.Builder(this, "out").setSmallIcon(R.drawable.stat_doll).setContentTitle(who).setContentText(if (store.silent) "Silent Mode: listening and doing, no chatter" else if (store.answers > 0 && canHear()) "Say “Hey ${store.doll(store.lead).takeIf { it.out }?.name ?: names.firstOrNull() ?: "Pom"}” and what you want" else "Tap for a chat, hold to give a command")
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false)
             .addAction(button("Talk", TALK, 1)).addAction(button(if (store.silent) "Unmute" else "Silent", QUIET, 2)).addAction(button("Send home", STOP, 3))
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }.build()
     }
     private var said = ""
     fun refresh() {
-        val s = "${store.out.map { it.name }}${store.silent}"; if (s == said || stage == null && said.isNotEmpty()) return; said = s
+        val s = "${store.out.map { it.name }}${store.silent}${store.answers}${store.lead}${canHear()}"; if (s == said || stage == null && said.isNotEmpty()) return; said = s
         runCatching { sys<NotificationManager>().notify(1, note()) }
         runCatching { TileService.requestListeningState(this, android.content.ComponentName(this, OutTile::class.java)); TileService.requestListeningState(this, android.content.ComponentName(this, SilentTile::class.java)) }
     }
@@ -116,7 +120,9 @@ class DollService : Service() {
     override fun onDestroy() { runCatching { unregisterReceiver(phone) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
 
     companion object {
-        const val TALK = "talk"; const val QUIET = "quiet"; const val STOP = "stop"; const val SAY = "say"
+        const val TALK = "talk"; const val QUIET = "quiet"; const val STOP = "stop"; const val SAY = "say"; const val ECHO = "echo"
+        /** The long press on a headset that asks for an assistant. */
+        private const val HEADSET = Intent.ACTION_VOICE_COMMAND; private const val HANDSFREE = android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE
         /** The running show, if the dolls are out. */
         var show: Show? = null; private set
         var running by mutableStateOf(false); private set
@@ -138,9 +144,20 @@ class Blink : Activity() {
     override fun onRequestPermissionsResult(code: Int, asked: Array<out String>, answers: IntArray) { super.onRequestPermissionsResult(code, asked, answers); answer?.complete(answers.firstOrNull() == PackageManager.PERMISSION_GRANTED); leave() }
     override fun onDestroy() { super.onDestroy(); if (isFinishing) answer?.complete(false) }
     private fun leave() { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; done = false }
+    override fun onCreate(b: Bundle?) { super.onCreate(b); if (intent.hasExtra("wake")) shine() }
+    /** Turns the screen on, and asks for whatever it takes to unlock it. */
+    private fun shine() {
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) } else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        sys<KeyguardManager>().requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() { answer?.complete(true); leave() }
+            override fun onDismissCancelled() { answer?.complete(false); leave() }
+            override fun onDismissError() { answer?.complete(!sys<KeyguardManager>().isKeyguardLocked); leave() }
+        })
+    }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; done = false; if (i.hasExtra("wake")) shine() }
     override fun onResume() {
-        super.onResume(); if (done) return; done = true; val s = DollApp.store
+        super.onResume(); if (done || intent.hasExtra("wake")) return; done = true; val s = DollApp.store
         intent.getStringExtra("allow")?.let { requestPermissions(arrayOf(it), 7); return }
         // The shortcut for Silent Mode works without calling anybody out.
         if (intent.action == DollService.QUIET && !DollService.running) { s.silent = !s.silent; Toast.makeText(this, if (s.silent) "Silent Mode is on" else "Silent Mode is off", Toast.LENGTH_SHORT).show() }
@@ -156,6 +173,14 @@ class Blink : Activity() {
             val a = CompletableDeferred<Boolean>(); answer = a
             if (!Phone.open(c, Intent(c, Blink::class.java).putExtra("allow", permission).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))) return false
             withTimeoutOrNull(60_000) { a.await() }; return Phone.has(c, permission)
+        }
+        /** Wakes the phone up and unlocks it, together with the person if it takes a finger or a code. */
+        suspend fun wake(c: Context): Boolean {
+            val guard = c.sys<KeyguardManager>(); if (!guard.isKeyguardLocked && c.sys<PowerManager>().isInteractive) return true
+            val a = CompletableDeferred<Boolean>(); answer = a
+            if (!Phone.open(c, Intent(c, Blink::class.java).putExtra("wake", true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))) return false
+            // Some phones never say how it went, so have a look as well.
+            withTimeoutOrNull(90_000) { while (!a.isCompleted && (guard.isKeyguardLocked || !c.sys<PowerManager>().isInteractive)) delay(300); if (a.isCompleted) a.await() }; return !guard.isKeyguardLocked
         }
     }
 }

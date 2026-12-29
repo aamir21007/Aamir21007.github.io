@@ -55,6 +55,10 @@ interface Outside {
 
     // Ears and places
     val ears: Ears
+    /** Other apps can use the microphone while the dolls listen for their names. */
+    val sharesMic: Boolean get() = true
+    /** Lets the lead doll say something in real words. */
+    fun sample()
     /** Has the phone fetch its English language pack. */
     fun fetchEars()
     /** The town a clock like this one belongs to. */

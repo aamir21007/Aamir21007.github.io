@@ -189,7 +189,11 @@ b = doll()
 if check(b is not None, "a doll is standing on the home screen"):
     strip("tap", 6, 0.35, first=f"input tap {int((b[0] + b[2]) / 2)} {int(b[3] - (b[3] - b[1]) * 0.3)}"); say("windows", windows()); time.sleep(5)
     # Put down in mid-air, it stays exactly there.
-    b = doll() or b; x, y = feet(b); strip("put", 5, 0.4, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 700", lead=0.9); time.sleep(1.5); a = doll()
+    # Somebody who is on the move can be missed; the swipe then opens the launcher's drawer, which goes away again.
+    for k in range(3):
+        b = still() or doll() or b; x, y = feet(b); strip("put", 5, 0.4, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 700", lead=0.9); time.sleep(1.5); a = doll()
+        if a is None or a[3] < H * 0.55: break
+        sh("input", "keyevent", "3"); time.sleep(2)
     if check(a is not None and a[3] < H * 0.55, "it is where the finger let go"):
         time.sleep(9); c = doll(); say("put down at", spot(a), "and later at", c and spot(c)); check(c is not None and abs(spot(c)[0] - spot(a)[0]) < 5 and abs(spot(c)[1] - spot(a)[1]) < 5, "it stays exactly where it was put"); shot("after-put")
     # With doll physics it falls, gets hurt and cries; bothered too often, somebody else takes over.
@@ -226,15 +230,33 @@ sh("input", "keyevent", "3"); time.sleep(2.5); order("flurble the wotsit"); time
 # A message goes out from here, without opening anything. Android asks once whether that is all right.
 def texts(): return sh("content", "query", "--uri", "content://sms", "--projection", "address:type:body").strip()
 sh("input", "keyevent", "3"); time.sleep(1.5); order("text 5551234 I am running late"); time.sleep(4); shot("text-asks"); b = find("Allow", exact=True)
-if check(b is not None, "Android asks whether texts may be sent"): tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+# The brief test installs the app with everything allowed, so there is nothing left to ask.
+if BRIEF: check(b is None, "Android does not ask again for what is allowed")
+elif check(b is not None, "Android asks whether texts may be sent"): tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 time.sleep(5); shot("text-sent"); say("messages on the phone:", texts()[-300:]); check(until(lambda: re.search(r"5551234, type=2, body=I am running late", texts())), "the message is sent"); check("messaging" not in front(), "no other app opens for it")
 order("message 5551234 that dinner is ready and then go home"); time.sleep(5); say("messages on the phone:", texts()[-300:]); check("Dinner is ready" in texts(), "the next one goes out without a question")
+
+# ---- Ears and voice --------------------------------------------------------------------------------------
+def log(what): return [l for l in sh("logcat", "-d", "-s", "dolls", t=30).splitlines() if what in l]
+check(bool(log("speaking after")), "what is unclear is asked in real words"); say("voice:", *[l.split("dolls   :")[-1].strip() for l in log("voice ready")[-1:] + log("speaking after")[-3:]])
+# One doll calls another with the speaking voice, and the ears have to notice it. No microphone is needed for that.
+def echo(text, more=""): return sh(f"am start-foreground-service -n {PKG}/.stage.DollService -a echo --ez seen true --es text {shlex.quote(text)} {more}")
+sh("input", "keyevent", "3"); time.sleep(1.5); name = re.split(r", | and ", out())[0]; say("calling", name)
+# Before Android 10 it is off until somebody switches it on, because no other app could use the microphone then.
+for k in range(3 if SDK >= 29 else 0):
+    echo(f"Hey {name}!")
+    if until(lambda: log(": called "), 14): break
+time.sleep(1); shot("called"); check(bool(log(": called ")) or SDK < 29, "“Hey …” and its name wakes a doll"); say("ears:", *[l.split(":", 3)[-1].strip() for l in log("ears:") + log("called")][-14:]); time.sleep(10); shot("called-after")
+# With earphones in they chat.
+n = len(log("speaking after")); echo("", "--ez earphones true"); time.sleep(8); shot("earphones"); order("I am so hungry"); time.sleep(3.5); shot("chat"); check(until(lambda: len(log("speaking after")) > n, 15), "with earphones in it talks"); time.sleep(5)
+n = len(log("speaking after")); order("what time is it"); time.sleep(3); shot("chat-time"); check(until(lambda: len(log("speaking after")) > n, 12), "and says its answers aloud"); echo(""); time.sleep(4)
+say("not well:", *[l for l in log("no ears") + log("no voice") + log("talking")][:3]); cpu("waiting for its name")
 
 # ---- Hands -----------------------------------------------------------------------------------------------
 if not BRIEF:
     sh("settings", "put", "secure", "enabled_accessibility_services", f"{PKG}/{PKG}.hands.HandsService"); sh("settings", "put", "secure", "accessibility_enabled", "1"); time.sleep(3)
     check("HandsService" in sh("dumpsys", "accessibility"), "the hands service runs")
-    order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.6, first=ordering("tap display")); time.sleep(4); shot("hands-tapped"); check(find("Brightness level") is not None, "“tap display” opens the display page")
+    order("open settings"); time.sleep(3.5); order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.6, first=ordering("tap display")); time.sleep(4); shot("hands-tapped"); check(find("Brightness level") is not None, "“tap display” opens the display page")
     order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
     check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
     # Several things in one breath, and a word to stop halfway.

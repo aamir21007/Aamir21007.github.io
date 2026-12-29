@@ -14,6 +14,9 @@ import dolls.voice.Wave
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.sys
 
+/** Something that is being said: how far the mouth is open right now, and whether that was all. */
+interface Mouth { val over: Boolean; val mouth: Float }
+
 /** Plays mumbles and moves the mouths along with them. */
 class Voice(context: Context, private val store: Store) {
     private val audio = context.sys<AudioManager>()
@@ -23,11 +26,11 @@ class Voice(context: Context, private val store: Store) {
     private val ready = HashMap<String, Playing>()
 
     /** One mumble in progress; [mouth] gives the opening for right now. */
-    class Playing internal constructor(private val wave: Wave, private val track: AudioTrack?) {
+    class Playing internal constructor(private val wave: Wave, private val track: AudioTrack?) : Mouth {
         private val began = System.nanoTime()
         private val now get() = (System.nanoTime() - began) / 1e9f - 0.03f
-        val over get() = now > wave.seconds
-        val mouth: Float get() = wave.mouth.getOrElse((now * 60).toInt()) { 0f }
+        override val over get() = now > wave.seconds
+        override val mouth: Float get() = wave.mouth.getOrElse((now * 60).toInt()) { 0f }
         internal fun stop() { runCatching { track?.pause(); track?.release() } }
     }
 
@@ -57,7 +60,7 @@ class Voice(context: Context, private val store: Store) {
 
     private fun track(w: Wave, volume: Float, alarm: Boolean): AudioTrack {
         val t = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else Phones.usage(AudioAttributes.USAGE_GAME)).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Wave.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(w.pcm.size * 2).build()
         t.write(w.pcm, 0, w.pcm.size); t.setVolume(volume.coerceIn(0f, 1f)); t.play(); return t

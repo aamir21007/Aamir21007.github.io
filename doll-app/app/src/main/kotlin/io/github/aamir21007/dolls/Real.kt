@@ -27,12 +27,16 @@ import io.github.aamir21007.dolls.doer.Texts
 import io.github.aamir21007.dolls.stage.Buzz
 import io.github.aamir21007.dolls.stage.DollService
 import io.github.aamir21007.dolls.stage.Ear
+import io.github.aamir21007.dolls.stage.Talker
 import io.github.aamir21007.dolls.stage.Voice
 import io.github.aamir21007.dolls.ui.Access
 import io.github.aamir21007.dolls.ui.Ears
 import io.github.aamir21007.dolls.ui.Need
 import io.github.aamir21007.dolls.ui.Outside
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -42,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Connects the app's screens with the phone they run on. */
 class Real(private val a: MainActivity) : Outside {
     private val store = DollApp.store
-    private val main = Handler(Looper.getMainLooper())
+    private val main = Handler(Looper.getMainLooper()); private val scope = MainScope()
     private val voice = Voice(a, store); private val sounds = ConcurrentHashMap<String, Voice.Playing>()
 
     // ---- What the phone allows -----------------------------------------------------------------------
@@ -72,7 +76,7 @@ class Real(private val a: MainActivity) : Outside {
             Need.MIC -> a.ask(Manifest.permission.RECORD_AUDIO)
             Need.PEOPLE -> a.ask(Manifest.permission.READ_CONTACTS)
             Need.CALLS -> a.ask(Manifest.permission.CALL_PHONE)
-            Need.TEXTS -> a.ask(Manifest.permission.SEND_SMS)
+            Need.TEXTS -> a.ask(Texts.needs.firstOrNull { !Phone.has(a, it) } ?: Manifest.permission.SEND_SMS)
             Need.NOTES -> if (Build.VERSION.SDK_INT >= 33) a.ask(Manifest.permission.POST_NOTIFICATIONS) else away(n) { Phone.askNotes(a) }
             Need.OVERLAY -> away(n) { Phone.askOverlay(a) }
             Need.HANDS -> away(n) { Phone.askHands(a) }
@@ -138,6 +142,9 @@ class Real(private val a: MainActivity) : Outside {
 
     override fun copy(text: String) { a.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Details", text)); if (Build.VERSION.SDK_INT < 33) Toast.makeText(a, "Copied", Toast.LENGTH_SHORT).show() }
     override var ears by mutableStateOf(Ears.UNSURE); private set
+    private var talker: Talker? = null
+    override val sharesMic get() = Build.VERSION.SDK_INT >= 29
+    override fun sample() { DollService.show?.let { it.sample(); return }; val d = store.doll(store.lead); val t = talker ?: Talker(a, store).also { talker = it }; scope.launch { t.say("Hi, I'm ${d.name}.| Is this how you *imagined* me?", d.id) } }
     override fun fetchEars() { Ear.fetch(a); ears = Ears.COMING; main.postDelayed({ Ear.support(a) { ears = it } }, 20_000) }
     override val guess get() = ZoneId.systemDefault().id.let { if ('/' !in it || it.startsWith("Etc")) "" else it.substringAfterLast('/').replace('_', ' ') }
     override fun forgetTrouble() { DollApp.trouble.edit().clear().apply(); trouble = null }
@@ -145,5 +152,5 @@ class Real(private val a: MainActivity) : Outside {
     override fun clock(at: Long): String { val t = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()); return Times.day(t.toLocalDate(), LocalDate.now()).replaceFirstChar { it.uppercase() } + " at " + Times.clock(t.toLocalTime(), DateFormat.is24HourFormat(a)) }
     override fun shade(dark: Boolean) = a.shade(dark)
 
-    fun close() { main.removeCallbacksAndMessages(null); voice.close() }
+    fun close() { main.removeCallbacksAndMessages(null); scope.cancel(); voice.close(); talker?.close() }
 }
