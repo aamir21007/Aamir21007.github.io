@@ -242,6 +242,11 @@ time.sleep(5); shot("text-sent"); say("messages on the phone:", texts()[-300:]);
 order("message 5551234 that dinner is ready and then go home"); time.sleep(5); say("messages on the phone:", texts()[-300:]); check("Dinner is ready" in texts(), "the next one goes out without a question")
 
 # ---- Ears and voice --------------------------------------------------------------------------------------
+# People talk to a doll, and while they do its voice gets ready. Orders sent from here skip that, and on a slow emulator
+# the answer was there before the voice was. Then it is asked once more, and this time it has to be heard.
+if not log("speaking after"):
+    say("the voice was late, asking again"); until(lambda: log("voice ready") or log("no voice"), 60, 2); free()
+    order("flurble the gizmo"); until(lambda: log("speaking after"), 30); until(lambda: log(" heard "), 20); shot("asks-late"); order("never mind"); time.sleep(3)
 check(bool(log("speaking after")), "what is unclear is asked in real words"); check(bool([l for l in log(" heard ") if not l.split(" heard ")[1].startswith("0.0")]), "and it really comes out of the loudspeaker"); say(*[l.split("dolls   :")[-1].strip() for l in log(" heard ")[-4:]]); say("voice:", *[l.split("dolls   :")[-1].strip() for l in log("voice ready")[-1:] + log("speaking after")[-3:]])
 # One doll calls another with the speaking voice, and the ears have to notice it. No microphone is needed for that.
 def echo(text, more=""): return sh(f"am start-foreground-service -n {PKG}/.stage.DollService -a echo --ez seen true --es text {shlex.quote(text)} {more}")
