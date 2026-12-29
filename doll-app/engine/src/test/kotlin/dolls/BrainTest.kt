@@ -108,17 +108,17 @@ class BrainTest {
 
     @Test fun `help, diaries and voice notes`() {
         for (s in listOf("call the police", "call an ambulance", "I need an ambulance", "call 112", "dial 911", "phone the fire brigade")) assertEquals("112", (act(s) as? Act.Call)?.who?.number, s)
-        assertEquals(Act.Agenda(LocalDate.of(2026, 3, 12)), act("what's on my calendar tomorrow")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 13)), act("do I have anything on Friday")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 11)), act("what's my schedule")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 12)), act("am I free tomorrow")); brain().understand(listOf("show me my calendar for tomorrow"), now)!!.let { assertTrue(brain().puzzling(it, "show me my calendar for tomorrow")) }
+        assertEquals(Act.Agenda(LocalDate.of(2026, 3, 12)), act("what's on my calendar tomorrow")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 13)), act("do I have anything on Friday")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 11)), act("what's my schedule")); assertEquals(Act.Agenda(LocalDate.of(2026, 3, 12)), act("am I free tomorrow"));
         assertEquals(Act.Shoot("voice"), act("record a voice note")); assertEquals(Act.Shoot("video"), act("record a video")); assertEquals(Act.Volume(Level.SET, 80), act("increase volume to 80 percent")); assertEquals(Act.Bright(Level.SET, 20), act("lower the brightness to 20 percent")); assertEquals(Act.Volume(Level.UP), act("increase the volume"))
         assertEquals(Act.Unset(Due.ALARM), act("delete my last alarm")); assertEquals(Act.Unset(Due.ALARM), act("cancel the alarm")); assertEquals(Act.Unset(Due.TIMER), act("stop the timer"))
-        // Reading something out begins in its app. The AI may do better, if there is one.
+        // Reading something out begins in its app.
         for (s in listOf("what are my notifications", "read my notifications", "read me my latest emails", "read out my whatsapp messages", "do I have any new messages", "what's in my inbox", "tell me my messages")) assertEquals(Act.Hand(Press.READ), brain().understand(listOf(s), now)!!.steps.last(), s)
         for (s in listOf("show notifications", "show me my notifications", "open my messages")) assertEquals(1, brain().understand(listOf(s), now)!!.steps.size, s)
-        val p = brain().understand(listOf("read my new messages"), now)!!; assertEquals(listOf("Open", "Wait", "Hand"), p.steps.map { it::class.simpleName }); assertTrue(brain().puzzling(p, "read my new messages")); assertEquals(Act.Hand(Press.READ), act("read the screen")); assertEquals(Act.Hand(Press.READ), act("read this message"))
+        val p = brain().understand(listOf("read my new messages"), now)!!; assertEquals(listOf("Open", "Wait", "Hand"), p.steps.map { it::class.simpleName }); assertEquals(Act.Hand(Press.READ), act("read the screen")); assertEquals(Act.Hand(Press.READ), act("read this message"))
     }
 
     @Test fun `only words are sent as a message`() {
-        for (s in listOf("send my location to Sam", "send a photo to Sam", "send it to Sam", "text Sam this photo", "send Sam a message saying this", "send this link to Sam on WhatsApp", "take a screenshot and send it to Sam")) { val p = brain().understand(listOf(s), now)!!; assertTrue(p.steps.none { it is Act.Send }, "$s → ${p.steps}"); assertTrue(brain().puzzling(p, s), s) }
+        for (s in listOf("send my location to Sam", "send a photo to Sam", "send it to Sam", "text Sam this photo", "send Sam a message saying this", "send this link to Sam on WhatsApp", "take a screenshot and send it to Sam")) { val p = brain().understand(listOf(s), now)!!; assertTrue(p.steps.none { it is Act.Send }, "$s → ${p.steps}") }
         for (s in listOf("text Sam it is late", "tell Sam this photo is great", "text Sam send me the photo", "text Sam that I love it")) assertTrue(act(s) is Act.Send, "$s → ${act(s)}")
     }
 
@@ -195,7 +195,7 @@ class BrainTest {
     @Test fun `ways, meetings and orders`() {
         assertEquals(Act.Go("the airport"), act("how long does it take to get to the airport")); assertEquals(Act.Go("Oxford"), act("how far is it to Oxford")); assertTrue(act("how long does it take to get to the moon") is Act.Look); assertTrue(act("how far is the moon") is Act.Look)
         assertEquals(Act.Agenda(LocalDate.of(2026, 3, 11)), act("when is my next appointment"))
-        for (s in listOf("order a pizza", "book a table for two", "reserve a hotel in Rome")) { val p = brain().understand(listOf(s), now)!!; assertEquals(Where.WEB, (p.steps.single() as Act.Search).where, s); assertTrue(brain().puzzling(p, s), s) }
+        for (s in listOf("order a pizza", "book a table for two", "reserve a hotel in Rome")) { val p = brain().understand(listOf(s), now)!!; assertEquals(Where.WEB, (p.steps.single() as Act.Search).where, s) }
     }
 
     @Test fun `calling dolls by name`() {
@@ -265,10 +265,9 @@ class BrainTest {
         val wrong = ArrayList<String>()
         for (g in Examples.subjects) for (s in g.says) {
             val p = brain().understand(listOf(s), now); val a = p?.steps
-            if (g.ai) { if (!brain().puzzling(p, s)) wrong += "the AI never sees “$s” → $a (${p?.score})"; continue }
             val fine = a != null && (p.score >= 0.85f || a.single() is Act.Look) && a.none { it is Act.Cannot || it is Act.Ask && it.gap != Gap.HAND }
-            // Only the first group may call or write to somebody.
-            if (!fine || g !== Examples.subjects[0] && a!!.any { it.careful }) wrong += "“$s” → $a (${p?.score})"
+            // Only groups that are marked for it may call or write to somebody.
+            if (!fine || !g.people && a!!.any { it.careful }) wrong += "“$s” → $a (${p?.score})"
         }
         for (s in Examples.ideas) { val p = brain().understand(listOf(s), now); if (p == null || p.score < 0.85f || p.steps.any { it.careful || it is Act.Cannot || it is Act.Ask }) wrong += "idea “$s” → ${p?.steps}" }
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
@@ -277,7 +276,7 @@ class BrainTest {
     @Test fun `talking to all of them at once`() = check(
         "everyone come out" to Act.AllDolls(true), "party time" to Act.AllDolls(true), "everyone go home" to Act.AllDolls(false),
         "change your clothes" to Act.Page("dress"), "dress up" to Act.Page("dress"), "dress up as a wizard" to Act.Wear("hat", "WIZARD"), "change the app icon" to Act.Page("name"), "open your settings" to Act.Page("settings"), "open settings" to Act.Panel(Sheet.SETTINGS), "open the app" to Act.Page("home"),
-        "make yourself bigger" to Act.Size(Level.UP), "you're too big" to Act.Size(Level.DOWN), "make the text bigger" to Act.Letters(Level.UP), "turn yourself off" to Act.AllDolls(false), "be quiet for a while" to Act.Silent(true), "close the app" to Act.Hand(Press.CLOSE), "close all apps" to Act.Hand(Press.RECENTS),
+        "make yourself bigger" to Act.Size(Level.UP), "you're too big" to Act.Size(Level.DOWN), "make the text bigger" to Act.Letters(Level.UP), "turn yourself off" to Act.Quit, "be quiet for a while" to Act.Silent(true), "close the app" to Act.Hand(Press.CLOSE), "close all apps" to Act.Hand(Press.RECENTS),
         "everybody go to sleep" to Act.Nap(true), "wake up everyone" to Act.Nap(false), "go to sleep" to Act.Nap(true),
     )
 
@@ -328,10 +327,13 @@ class BrainTest {
         "tell mom stay there" to Act.Send(mom, "Stay there", Via.SMS), "stop" to Act.Cancel, "move" to Act.Hide(), "go to the left" to Act.Walk(0f),
     )
 
-    @Test fun `the AI is only asked when it is needed`() {
-        val b = brain(); fun puzzling(s: String) = b.puzzling(b.understand(listOf(s), now).also { b.open = null }, s)
-        for (s in listOf("text mom I'm running late", "set a timer for ten minutes", "turn on the torch and open maps", "dance", "tell sam I'll be there at five and don't wait", "remind me to buy bread and milk at six", "add milk and eggs to my list", "play some jazz", "open whatsapp", "scroll down")) assertTrue(!puzzling(s), s)
-        for (s in listOf("why is the sky blue", "let mom know I'm late and put on something calm", "make it cosy in here for the evening", "find a pasta recipe and add what I need to my list", "I want the thing with the red arrow", "text mom I'm late and call dad", "write to sam that I'm late and then find me a taxi")) assertTrue(puzzling(s), s)
+    @Test fun `what makes no sense is asked about, not guessed`() {
+        val b = brain(); fun unsure(s: String) = b.unsure(b.understand(listOf(s), now).also { b.open = null })
+        for (s in listOf("text mom I'm running late", "set a timer for ten minutes", "turn on the torch and open maps", "dance", "tell sam I'll be there at five and don't wait", "remind me to buy bread and milk at six", "play some jazz", "open whatsapp", "scroll down", "why is the sky blue")) assertTrue(!unsure(s), s)
+        for (s in listOf("make it cosy in here for the evening", "I want the thing with the red arrow", "flurble the wotsit", "the usual one")) assertTrue(unsure(s), "$s → ${acts(s)}")
+        // The second half is meant for the phone, not for Mom.
+        assertEquals(listOf(Act.Send(mom, "I'm late", Via.SMS), Act.Call(dad)), acts("text mom I'm late and call dad")); assertEquals(listOf(Act.Send(mom, "I'm late", Via.SMS), Act.Play("something calm")), acts("let mom know I'm late and put on something calm"))
+        assertEquals(listOf<Act>(Act.Send(mom, "Dinner is ready and call me", Via.SMS)), acts("text mom dinner is ready and call me")); assertEquals(listOf<Act>(Act.Send(mom, "I'm late and turn off the stove", Via.SMS)), acts("text mom I'm late and turn off the stove"))
     }
 
     @Test fun `questions are looked up, searches are opened`() = check(

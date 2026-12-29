@@ -54,6 +54,8 @@ internal object Grammar {
         val found = people(said, book)
         if (found.isEmpty()) { fit = 0.9f; return Act.Cannot("I can’t find “$said” in your contacts.") }
         val top = found[0]; fit = top.second
+        // Only half a match: better to ask than to reach the wrong person.
+        if (top.second < 0.85f) { fit = 0.95f; return Act.Ask("*${top.first.name}?*| Is that who you mean?", Gap.SURE, listOf("Yes", "No"), listOf(top.first), via, body, call, video) }
         val same = found.filter { it.second >= top.second - 0.02f }.map { it.first }.distinctBy { it.number.filter(Char::isDigit).takeLast(9) }
         if (same.size > 1) {
             val names = same.map { it.name }.distinct()
@@ -73,9 +75,18 @@ internal object Grammar {
         else -> r as Act
     }
 
+    /** A search inside [app], by its own front door where that is known. */
+    fun inside(app: App, what: String): Act.Search {
+        fun like(n: String) = Like.score(n, app.label) > 0.93f
+        return when { like("youtube") -> Act.Search(what, Where.YOUTUBE); like("maps") || like("google maps") -> Act.Search(what, Where.MAPS); like("play store") || like("google play store") -> Act.Search(what, Where.STORE); like("spotify") -> Act.Search(what, Where.SPOTIFY); like("chrome") || like("google") || like("firefox") || like("browser") -> Act.Search(what, Where.WEB); else -> Act.Search(what, Where.APP, app) }
+    }
+    /** Whether songs and films live in [app]. */
+    fun plays(app: App) = PLAYERS.any { it in app.label.lowercase() }
+    private val PLAYERS = listOf("youtube", "music", "spotify", "netflix", "hotstar", "prime video", "gaana", "saavn", "wynk", "vlc", "mx player", "soundcloud", "deezer", "tidal", "video", "tv", "zee5", "sonyliv", "sony liv", "voot", "hulu", "disney", "plex", "crunchyroll", "podcast", "audible", "player")
+
     fun tidy(s: String) = s.trim().replaceFirstChar { it.uppercase() }
 
-    private val glue = listOf("on whatsapp", "via whatsapp", "over whatsapp", "through whatsapp", "in whatsapp", "saying that", "that says", "and tell them that", "and tell them", "and say that", "and say", "to say that", "to say", "saying", "says", "that", "the message", "a message", "message", "by text", "by sms")
+    private val glue = listOf("on whatsapp", "via whatsapp", "over whatsapp", "through whatsapp", "in whatsapp", "saying that", "that says", "and tell them that", "and tell them", "and say that", "and say", "to say that", "to say", "saying", "says", "that", "the message", "a message", "message", "by text", "by sms", "ki")
 
     /** "mom i'm running late": who comes first, then the words. Tries the longest name first. */
     private fun Context.split(rest: Phrase, via0: Via, strict: Float): Act? {
@@ -86,12 +97,12 @@ internal object Grammar {
             val n = g.split(' ').size
             for (i in 1..p.size - n) if (p.part(i, i + n).line == g && i <= 5) { var who = p.part(0, i); if (who.line.endsWith(" on whatsapp")) { via = Via.WHATSAPP; who = who.part(0, who.size - 2) }; return send(who.line, via, if (g in TELLS) tell(who.line, p.part(i + n).text) else p.part(i + n).text) }
         }
-        var best: Triple<Int, Float, Int>? = null
+        var best: Triple<Int, Float, Int>? = null; var raw = 0f
         for (n in 1..minOf(4, p.size)) {
             val said = p.part(0, n).line
             val s = if (Numbers.phone(said) != null && said.count { it.isDigit() } >= 3) 1f else people(said, book).firstOrNull()?.second ?: 0f
             // Longer names are better evidence, but only if they really fit.
-            if (s >= strict && (best == null || s + 0.02f * n > best.second)) best = Triple(n, s + 0.02f * n, n)
+            if (s >= strict && (best == null || s + 0.02f * n > best.second && s > raw - 0.02f)) { best = Triple(n, s + 0.02f * n, n); raw = s }
         }
         if (best == null) return null
         var rest2 = p.part(best.first)
@@ -160,7 +171,7 @@ internal object Grammar {
         fixed(Act.Page("home"), "(open|show|show me) (your|the|this|the doll|the dolls|my dolls) app", "open (yourself|up)")
         fixed(Act.Size(Level.UP), "make $self [a (bit|little)] (bigger|larger|taller)", "(get|be|become|grow) (bigger|larger|taller)", "(grow|grow up|bigger dolls)", "(youre|you are) (too|so) (small|tiny|little)")
         fixed(Act.Size(Level.DOWN), "make $self [a (bit|little)] (smaller|tinier|shorter)", "(get|be|become|grow) (smaller|tinier|shorter)", "(shrink|smaller dolls)", "(youre|you are) too (big|large|tall)")
-        fixed(Act.AllDolls(false), "(turn|switch) $self off", "(turn|switch) off (yourself|yourselves)", "close (yourself|yourselves)")
+        fixed(Act.Quit, "(turn|switch|shut|power) $self (off|down)", "(turn|switch|shut|power) (off|down) (yourself|yourselves)", "(close|exit|quit|shut|end|terminate|kill) (yourself|yourselves) [down|off|completely|fully|now|up]", "(shutdown|shut down|shut it down) [completely|fully|now]", "(close|exit|quit|stop|end) [the|this|your] (doll|dolls) app", "(quit|exit)", "you can (close|quit|shut down|turn off) [yourself] [now]", "(close|stop|quit) [yourself] completely")
         fixed(Act.Silent(true), "(be quiet|be silent|quiet|silence|hush|stop talking) for (now|a while|a bit|a moment|today|tonight)")
         fixed(Act.Ring, "(find|ring|locate) (my|the) (phone|mobile|cell|cellphone)", "(wheres|where is) my (phone|mobile|cell|cellphone)", "i (cant find|lost|cannot find) my (phone|mobile|cell|cellphone)", "(where are you|wheres the phone|make a noise)")
         fixed(Act.Ask("*Rock, paper or scissors?*", Gap.HAND, listOf("Rock", "Paper", "Scissors")), "(lets|can we|shall we|do you want to|wanna|want to|i want to) play [with (me|you)|together|again]", "play with me", "[lets|can we|shall we|do you want to|wanna|want to|i want to] play [a (game|round) of] (a game|some games|games|a round|rock paper scissors|rock paper scissor|scissors paper rock) [with (me|you)|together|again]", "(rock paper scissors|rock paper scissor|scissors paper rock|a game|games)", "[lets] (play|have) (a|another) (game|round|match) [with (me|you)]", sure = 1f)
@@ -313,6 +324,8 @@ internal object Grammar {
         fixed(Act.Media(Key.PAUSE), "(pause|pause (it|this|that|[the|my] (music|song|video|playback|podcast)))", "stop [playing] [the|my] (music|song|video|playback|podcast)", "stop playing"); fixed(Act.Media(Key.PLAY), "(resume|unpause|continue|play) [it|that|this|[the|my|some] (music|song|video|playback|podcast)]", "(continue playing|keep playing|press play)")
         fixed(Act.Media(Key.NEXT), "(next|skip) [the|this|that] [song|track|one|tune]", "(play|go to) [the] next [song|track|one]", "(skip it|change the song|change song|i dont like this song)"); fixed(Act.Media(Key.PREVIOUS), "[play|go to|go back to] [the] (previous|last) [song|track|one]", "(replay|play (it|that) again|start the song (again|over))")
         rule("play {what} (on|in|with|using|from) {app}", "(open|launch|go to|start) {app} and play [me|some] {what}", free = true) { m -> app(m["app"], book)?.takeIf { it.second > 0.78f }?.let { fit = it.second; val y = Like.score("youtube", it.first.label) > 0.97f; if (y) Act.Search(clean(m.raw("what")), Where.YOUTUBE) else Act.Play(clean(m.raw("what")), it.first) } }
+        rule("[i want to|i wanna|i would like to|let me|lets|can we|can i] (watch|stream|see the movie|see the film|play the movie|play the film|put on the movie|put on the film|play the video|start the movie) [the (movie|film|video|show|series)] {what} (on|in|with|using) {app}", sure = 0.985f, free = true) { m -> app(m["app"], book)?.takeIf { it.second > 0.78f }?.let { fit = it.second; Act.Watch(clean(m.raw("what")), it.first) } }
+        rule("[i want to|i wanna|i would like to|let me|lets|can we|can i] (watch|stream|see the movie|see the film|play the movie|play the film|put on the movie|put on the film|play the video|start the movie) [the (movie|film|video|show|series)] {what}", sure = 0.96f, free = true) { m -> Act.Watch(clean(m.raw("what"))) }
         rule("(play|put on|listen to|i want to hear) [me|some|the song|the video] {what}", sure = 0.90f, free = true) { m -> Act.Play(clean(m.raw("what"))) }
 
         // ---- People ----------------------------------------------------------------------------------
@@ -397,7 +410,7 @@ internal object Grammar {
         rule("{app}", sure = 0.90f) { m -> app(m["app"], book)?.takeIf { it.second > 0.9f }?.let { fit = it.second; Act.Open(it.first) } }
         rule("(open|launch) {app}", sure = 0.76f) { m -> Act.Cannot("I can’t find an app called “${tidy(m.raw("app").removePrefix("the ").removeSuffix(" app"))}”.") }
 
-        // Shopping needs a shop and a few decisions: the AI's work if there is one, otherwise a place to start.
+        // Shopping needs a shop and a few decisions: this is a place to start.
         rule("(order|reserve) [me|us] {rest}", "book [me|us] [a|an] {rest}", sure = 0.70f, free = true) { m -> Act.Search(clean(m.whole), Where.WEB) }
         rule("(search|google|look up|search for|search the web for|search google for|find|look for|google for) {what}", sure = 0.90f, free = true) { m -> Act.Search(clean(m.raw("what")), Where.WEB) }
         rule("(what|whats|who|whos|when|where|wheres|why|how|is|are|does|do|did|can|which|will|should|whose|was|were) {rest}", sure = 0.70f, free = true) { m -> Act.Look("") }

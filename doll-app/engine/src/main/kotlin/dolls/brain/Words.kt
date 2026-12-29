@@ -4,7 +4,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Something a person said: the words as heard, and a plain line to match commands against. */
-class Phrase private constructor(private val heard: List<String>, private val plain: List<String>) {
+class Phrase internal constructor(private val heard: List<String>, private val plain: List<String>) {
     constructor(raw: String) : this(split(raw), split(raw).map(::clean))
 
     val size get() = plain.size
@@ -42,7 +42,7 @@ class Phrase private constructor(private val heard: List<String>, private val pl
             "hey", "hi", "hello", "ok", "okay", "yo", "um", "uh", "so", "please", "now", "well", "just", "then", "and", "also", "kindly", "quickly", "alright",
             "can you please", "could you please", "can you", "could you", "would you", "will you", "can i", "i want you to", "i want to", "i would like to", "id like to", "i need you to", "i need to", "lets", "let us", "go ahead and", "you should", "you can", "try to",
         ).sortedByDescending { it.length }
-        private val TAIL = listOf("a bit", "a little", "a little bit", "a bit more", "a little more", "a tad", "slightly", "some more", "a lot", "please", "for me", "thanks", "thank you", "right now", "now", "ok", "okay", "real quick", "quickly", "will you", "would you", "can you", "buddy").sortedByDescending { it.length }
+        private val TAIL = listOf("a bit", "a little", "a little bit", "a bit more", "a little more", "a tad", "slightly", "some more", "a lot", "please", "for me", "thanks", "thank you", "right now", "now", "ok", "okay", "real quick", "quickly", "will you", "would you", "can you", "buddy", "when you can", "when you get a chance", "when you get the chance", "when you have time", "when youre free", "if you can", "if possible", "as soon as possible", "asap", "right away", "immediately", "straight away", "at once").sortedByDescending { it.length }
 
         private fun split(raw: String) = raw.replace('’', '\'').replace("×", " x ").replace("÷", " divided by ").replace(Regex("(?<=\\d)\\s*\\+\\s*(?=\\d)"), " plus ")
             .replace(Regex("(?<=\\d)\\s*[*]\\s*(?=\\d)"), " times ").replace(Regex("(?<=[0-9])\\s+[-−]\\s+(?=[0-9])"), " minus ").replace(Regex("(?<=[0-9])\\s+/\\s+(?=[0-9])"), " divided by ")
@@ -78,7 +78,7 @@ object Like {
         return best
     }
 
-    fun plain(s: String) = s.lowercase().replace('’', '\'').replace("'", "").replace(Regex("[^\\p{L}\\p{N}%°]+"), " ").trim()
+    fun plain(s: String) = Hindi.roman(s).lowercase().replace('’', '\'').replace("'", "").replace(Regex("[^\\p{L}\\p{N}%°]+"), " ").trim()
 
     /** Best match and its score; [bonus] lets the caller favour some entries. */
     fun <T> best(said: String, all: Collection<T>, bonus: (T) -> Float = { 0f }, name: (T) -> String): Pair<T, Float>? =

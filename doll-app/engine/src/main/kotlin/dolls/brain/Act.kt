@@ -44,6 +44,8 @@ sealed interface Act {
     data class Look(val what: String) : Act
     data class Go(val place: String, val near: Boolean = false) : Act
     data class Play(val what: String, val app: App? = null) : Act
+    /** A film, a show or a video: found, opened and started. */
+    data class Watch(val what: String, val app: App? = null) : Act
     data class Media(val key: Key) : Act
     data class Call(val who: Person, val via: Via = Via.SMS, val video: Boolean = false) : Act { override val careful get() = true }
     data class Send(val who: Person, val body: String, val via: Via) : Act { override val careful get() = true }
@@ -99,6 +101,8 @@ sealed interface Act {
     data class Walk(val place: Float) : Act
     data class Doll(val id: String, val on: Boolean) : Act
     data class AllDolls(val on: Boolean) : Act
+    /** "Close yourself": everything off, until the app is opened again. */
+    data object Quit : Act
     data class Nap(val on: Boolean) : Act
     /** Stay on this very spot, or walk about freely again. */
     data class Stay(val on: Boolean) : Act
@@ -123,12 +127,14 @@ sealed interface Act {
     data object Again : Act
     data object Cancel : Act
     data object Help : Act
+    /** The part of a longer request that made no sense: it is asked about when its turn comes. */
+    data class Huh(val said: String) : Act
     /** Not possible, and why. */
     data class Cannot(val why: String) : Act
 }
 
 /** What a question is waiting for. */
-enum class Gap { PERSON, BODY, WHICH, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST }
+enum class Gap { PERSON, BODY, WHICH, SURE, TIMER, REMIND_WHAT, REMIND_WHEN, ALARM, HAND, NOTE, LIST }
 
 /** What a phrase came to mean. */
 class Plan(val steps: List<Act>, val score: Float, val heard: String)

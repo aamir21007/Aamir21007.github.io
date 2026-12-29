@@ -69,7 +69,7 @@ private fun SheetTitle(title: String, note: String? = null) { val t = LocalTones
 /** What to say about one subject. Tapping a line does it, unless it would reach another person. */
 @Composable
 internal fun Says(s: Subject) {
-    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val people = s === Examples.subjects[0]; val store = LocalStore.current; val scope = rememberCoroutineScope(); val lost = s.ai && !(o.keyed && store.smart); val handless = s.hands && !o.access.hands
+    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val people = s.people; val store = LocalStore.current; val scope = rememberCoroutineScope(); val lost = s.ai && !(o.keyed && store.smart); val handless = s.hands && !o.access.hands
     SheetTitle(s.title, when {
         people -> "Tap one to put in a name from your contacts. " + if (store.pause) "You have a few seconds to stop it." else "It goes out right away; say “stop” to call it off."
         handless -> "They need their hands for this. You can switch them on in the settings."

@@ -130,7 +130,7 @@ private fun Hint(idea: String, n: Animatable<Float, *>) {
 /** A handful of things to try, one tap each. */
 @Composable
 private fun Ideas() {
-    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val eyes = LocalFocusManager.current; val some = remember { (Examples.ideas.shuffled().take(5) + (if (o.keyed) Examples.subjects.first { it.ai }.says.shuffled().take(1) else emptyList())).sortedBy { it.length } }
+    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val eyes = LocalFocusManager.current; val some = remember { Examples.ideas.shuffled().take(6).sortedBy { it.length } }
     Row(Modifier.fillMaxWidth().fadeSides(10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         for (x in some) Box(Modifier.press(x, give = 0.94f) { way.draft = TextFieldValue(""); eyes.clearFocus(); o.say(x) }.height(38.dp).pill(19.dp, 0f).padding(horizontal = 14.dp), Alignment.Center) { Txt(x, Type.NOTE, t.ink, lines = 1) }
     }
