@@ -298,11 +298,15 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     // ---- What dolls ask for --------------------------------------------------------------------------
 
     private fun mine(c: Critter) = store.doll(c.model.id)
-    override fun sound(doll: Critter, sound: Sound) { hum(doll, sound) }
+    /** When somebody last touched a doll. */
+    private var petted = 0L
+    private fun pet() { petted = SystemClock.elapsedRealtime() }
+    // With a rocket on, the ears are always open. Whoever only mumbles to itself then gets in the way of what somebody says.
+    override fun sound(doll: Critter, sound: Sound) { if (sound.moves && ear.follows && !phones.on && SystemClock.elapsedRealtime() - petted > 4000) return; hum(doll, sound) }
     private fun hum(c: Critter, s: Sound, words: Int = 5, question: Boolean = false, alarm: Boolean = false) {
         if (!alarm && (!reachable || store.silent || panes[c.model.id]?.shy == true)) return
-        // Ears that never close must not have to listen to mumbling while somebody speaks.
-        if (!alarm && s.moves && ear.busy) return
+        // Nobody mumbles while somebody speaks, and with ears that never close nobody whistles then either.
+        if (!alarm && s != Sound.LISTEN && (s.moves || ear.follows) && (ear.busy || ear.taken || ear.open)) return
         voice.play(c.model.id, s, c.soul, words, question, mine(c).pitch, alarm) { if (s.moves) playing[c.model.id] = it }
     }
 
@@ -338,7 +342,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
 
     /** Says a line: mumbles it and writes it out. */
     fun speak(c: Critter, text: String, brief: Boolean = false, chips: List<Chip> = emptyList(), hold: Float = 0f) {
-        val words = Marks.words(text); hum(c, Sound.CHAT, words.coerceIn(2, 11), text.trimEnd().trimEnd('*', '~', '^', '_').endsWith('?'))
+        val words = Marks.words(text); hum(c, Sound.CHAT, words.coerceIn(2, if (ear.follows && !phones.on) 5 else 11), text.trimEnd().trimEnd('*', '~', '^', '_').endsWith('?'))
         show(c, Speech.Line(text, chips), if (hold > 0f) hold else (if (brief) 1.6f else 2.4f) + words * 0.36f)
     }
     private fun tapBubble(c: Critter) { val s = balloons[c.model.id]?.state?.speech; if (s is Speech.Line && s.chips.isEmpty()) hush(c) else if (s is Speech.Thought && !s.heard) ear.finish() }
@@ -401,7 +405,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private var finger: Critter? = null
 
     override fun tap(p: Pane) {
-        menu?.close()
+        menu?.close(); pet()
         if (ringing != null) { stopRinging(); return }
         if (refuse()) return
         if (listener === p.doll && ear.open) { ear.finish(); return }
@@ -411,17 +415,17 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         // At work for you: a tap shows how far it has got, and disturbs nothing.
         val e = errand; if (e != null && e.c === p.doll) { haptic(p.doll, 0.2f); show(e.c, e.thought) } else p.doll.poke()
     }
-    override fun doubleTap(p: Pane) { learned(2, 12); refuse(); hush(p.doll); voice.hush(); talker.hush(); openMenu(p) }
-    override fun hold(p: Pane) { menu?.close(); if (ringing != null) { stopRinging(); return }; if (store.tapListens && refuse()) return; haptic(p.doll, 0.6f); sinceTap = System.currentTimeMillis(); finger = p.doll; if (store.tapListens) { learned(0, 7); p.doll.poke() } else listen(p.doll, true) }
+    override fun doubleTap(p: Pane) { pet(); learned(2, 12); refuse(); hush(p.doll); voice.hush(); talker.hush(); openMenu(p) }
+    override fun hold(p: Pane) { menu?.close(); pet(); if (ringing != null) { stopRinging(); return }; if (store.tapListens && refuse()) return; haptic(p.doll, 0.6f); sinceTap = System.currentTimeMillis(); finger = p.doll; if (store.tapListens) { learned(0, 7); p.doll.poke() } else listen(p.doll, true) }
     override fun letGo(p: Pane) {
         finger = null; if (listener !== p.doll) return
         // A short hold means "listen", a long one works like a walkie-talkie.
         hearing?.held = false; ear.held = false; if (!ear.open) return
         if (System.currentTimeMillis() - sinceTap > 1400) ear.finish()
     }
-    override fun grab(p: Pane, rawX: Float, rawY: Float) { finger = null; learned(3, 0); refuse(); menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
+    override fun grab(p: Pane, rawX: Float, rawY: Float) { finger = null; pet(); learned(3, 0); refuse(); menu?.close(); stopListening(); hush(p.doll); val (x, y) = toWorld(rawX, rawY); p.doll.grab(x, y) }
     override fun drag(p: Pane, rawX: Float, rawY: Float) { val (x, y) = toWorld(rawX, rawY); p.doll.dragTo(x, y) }
-    override fun drop(p: Pane) { p.doll.drop(); remember(p.doll); val d = mine(p.doll); if (d.home != p.doll.home) d.home = p.doll.home; errand?.let { e -> if (e.c === p.doll && !taken(e.c)) main.postDelayed({ if (errand === e) show(e.c, e.thought) }, 900) } }
+    override fun drop(p: Pane) { pet(); p.doll.drop(); remember(p.doll); val d = mine(p.doll); if (d.home != p.doll.home) d.home = p.doll.home; errand?.let { e -> if (e.c === p.doll && !taken(e.c)) main.postDelayed({ if (errand === e) show(e.c, e.thought) }, 900) } }
 
     private var menu: MenuWindow? = null
     private fun openMenu(p: Pane) {
@@ -522,7 +526,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override fun partial(text: String) { val c = listener ?: return murmur(text); hearing?.let { it.hear(text); if (balloons[c.model.id]?.state?.speech !== it) show(c, it) } }
     override fun level(value: Float) { if (diving) bar.state.level = value; val t = hearing ?: return; listener?.puppet?.level = value; t.level = value }
     override fun done(guesses: List<String>, sound: Ear.Sound?) { val c = listener ?: return; val t = hearing; listener = null; hearing = null; c.puppet.level = 0f; hear(c, guesses, t ?: Speech.Thought(), doubt = !ear.named, spoken = true, sound = sound) }
-    override fun lost() { val c = listener ?: return; hum(c, Sound.HUH) }
+    override fun lost() { val c = listener ?: return; hum(c, Sound.LISTEN) }
     override fun trouble(what: Ear.Trouble) {
         val c = listener ?: return; val t = hearing
         // The line went dead in the middle of a sentence: what has arrived is worth trying.
@@ -967,7 +971,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     /** Puts the rockets on or takes them off, whenever something about that has changed. */
     private fun dive() {
         val h = Hands.now; val on = store.skydive && h != null && panes.isNotEmpty(); val fresh = on != diving; val lead = leader()
-        if (fresh) { diving = on; android.util.Log.i("dolls", if (on) "rockets on" else "rockets off"); doer.swift = on; plugs = false; bar.state.ears = true; bar.state.thought = null; habits.thinksAloud = store.thinksAloud && !store.silent && !on; idea = null; ignored = 0; divedAt = SystemClock.elapsedRealtime(); nextIdea = divedAt + 7500; greeted = false; grand = on && (panes[lead?.model?.id]?.age ?: 0f) > 2f }
+        if (fresh) { diving = on; pet(); android.util.Log.i("dolls", if (on) "rockets on" else "rockets off"); doer.swift = on; plugs = false; bar.state.ears = true; bar.state.thought = null; habits.thinksAloud = store.thinksAloud && !store.silent && !on; idea = null; ignored = 0; divedAt = SystemClock.elapsedRealtime(); nextIdea = divedAt + 7500; greeted = false; grand = on && (panes[lead?.model?.id]?.age ?: 0f) > 2f }
         if (h !== eyes || fresh) { if (eyes !== h) runCatching { eyes?.watch(false) }; eyes = h; Hands.seen = if (on) ::seen else null; runCatching { h?.watch(on) }; if (!on) brain.scene = null }
         for (p in panes.values) { val c = p.doll; if (c.rocket == on || c.state == Critter.State.LEAVING || c.state == Critter.State.HELD) continue
             if (!on) c.suitDown(fresh && visible) else if (c !== lead || !grand) c.suitUp(false) else if (visible && !p.shy && errand?.said?.size != 0) { grand = false; c.suitUp(true) } }
@@ -984,6 +988,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     }
     private fun bars() { if (diving && visible && !asleep) bar.show(screenW, screenH, roof, area) else if (bar.open) bar.hide() }
     override val deaf get() = talker.loud && !phones.on
+    override val uttered get() = if (phones.on) 0L else maxOf(voice.until, talker.ended)
+    override fun own(at: Long, tone: Boolean) = !phones.on && voice.heard(at, !tone)
 
     /** A new page has been read: what stands on it can be asked for by name, and an app that was opened is remembered for later. */
     private fun seen(p: Hands.Page) {

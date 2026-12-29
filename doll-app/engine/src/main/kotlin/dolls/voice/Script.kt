@@ -8,7 +8,26 @@ object Script {
     /** Sounds people make while they think. A fan makes them too, as far as a recogniser is concerned. "Uh-huh" is an answer, though. */
     private val HUM = Regex("(?i)(?<![\\w'-])(?:um+|uhm+|erm|hm+|mm+|uh+(?![ -]*(?:huh|uh)\\b)(?<!(?:uh|huh)[ -]{0,3}uh{1,4}))(?![\\w'-])")
     /** "OPEN MY CAMERA" as people write it. */
-    fun tidy(text: String): String = text.replace(MARK, " ").replace(HUM, " ").replace(GAP, " ").trim().lowercase().replace(ME, "I").replaceFirstChar { it.uppercase() }
+    fun tidy(text: String): String = text.replace(MARK, " ").replace(HUM, " ").replace(GAP, " ").trim().lowercase().replace(ME, "I").replace(OLD, "to$1").replaceFirstChar { it.uppercase() }
+    /** It has learned from old books: "to-day", "to-morrow". */
+    private val OLD = Regex("\\bto-(day|morrow|night)\\b")
+
+    /**
+     * Where in [words] an order begins, or -1. That is what a doll's own sounds never look like: to a scribe a mumble is
+     * "so", "who", "seven" or "true", a signal tone is always the same little word, and of eight hundred sounds none was an order.
+     */
+    fun order(words: List<String>): Int {
+        val w = words.map { it.lowercase().trim('.', ',', '!', '?') }
+        return w.indices.firstOrNull { i -> w[i] in ALONE || w.getOrNull(i + 1).let { it != null && w[i] + " " + it in PAIRS } || w[i] in VERBS && (i + 1 until w.size).any { w[it].length > 2 && w[it] !in FILL } } ?: -1
+    }
+    private val ALONE = "stop cancel quiet enough pause resume continue next back skip scroll".split(' ').toSet()
+    private val PAIRS = setOf("shut up", "never mind", "go back", "go home", "go to", "go up", "go down", "set alarm", "set timer", "set an", "set the", "set my", "set volume", "set brightness")
+    private val VERBS = "open close launch call send text message whatsapp reply ask tell play watch tap click press select type write add search google look find scroll swipe turn switch start mute unmute increase decrease raise lower take record show read make put remind lock unlock".split(' ').toSet()
+    private val FILL = "and the this that ooh ohh oops who how why for but huh hey you her him out off too two through".split(' ').toSet()
+    /** With these a question begins. */
+    private val ASKING = "what what's whats how how's when where who's which is are will can could do does did".split(' ').toSet()
+    /** What the signal tones are written down as. */
+    private val TONES = "so hey why right wish fresh wow question oh ooh who what".split(' ').toSet()
 
     /** Little words that a scribe makes out in a hum or a rattle. Nobody says only that. */
     fun slip(text: String) = SLIP.matches(text)
@@ -20,6 +39,21 @@ object Script {
         val first get() = at.firstOrNull() ?: 0f
         /** Only the words from that moment on, or all of them if nobody knows. */
         fun since(second: Float): String { val w = text.split(' '); if (at.size != w.size) return text; val n = at.indexOfFirst { it >= second }; return if (n < 0) "" else w.drop(n).joinToString(" ") }
+        private fun from(n: Int): Line = if (n == 0) this else Line(text.split(' ').drop(n).joinToString(" ").replaceFirstChar { it.uppercase() }, at.copyOfRange(n, at.size), last)
+        /**
+         * What somebody may have said, the likeliest first, if a doll could be heard at the same time: [own] holds for
+         * every moment at which one was mumbling, [tone] for the signal tones. Their sounds look like a little word or
+         * two at the beginning. Where the first real word comes after that, only the meaning can tell, and that is up to
+         * the brain. Empty: this was nobody but a doll.
+         */
+        fun ways(own: (Float) -> Boolean, tone: (Float) -> Boolean = { false }): List<Line> {
+            val w = text.split(' '); if (text.isBlank() || at.size != w.size) return listOf(this)
+            fun mine(i: Int) = own(at[i]) || w[i].lowercase() in TONES && tone(at[i])
+            val lead = w.indices.firstOrNull { !own(at[it]) && !tone(at[it]) } ?: w.size; if (lead == 0) return listOf(this)
+            val o = order(w); val sure = w.indices.firstOrNull { !mine(it) } ?: w.size; if (o < 0 && sure == w.size) return emptyList()
+            val cuts = LinkedHashSet<Int>(); if (o in 0..lead) cuts += o; cuts += sure; for (n in 1..3) { cuts += sure - n; if (w.getOrNull(sure + n)?.lowercase() in ASKING) cuts += sure + n }
+            return (cuts.filter { it in 1..minOf(lead, w.size - 1) || it == 0 && it == o }.take(5) + 0).distinct().map(::from)
+        }
     }
     /** Puts the [pieces] a recogniser writes in together again. A new word begins with a space. */
     fun line(pieces: Array<String>, times: FloatArray): Line {

@@ -72,6 +72,31 @@ class ScriptTest {
         for (t in listOf("Oh", "So", "The", "Oh so", "And the", "Oh, the")) assertTrue(Script.slip(t), t)
         for (t in listOf("Yes", "No", "Stop", "Go", "Go back", "OK", "Yeah", "The first one", "So open the camera", "Theatre", "Android", "")) assertTrue(!Script.slip(t), t)
     }
+    @Test fun `what a doll mumbled itself is taken out, and in doubt the brain gets every way to read it`() {
+        fun Script.Line.all(own: (Float) -> Boolean, tone: (Float) -> Boolean = { false }) = ways(own, tone).map { it.text }
+        val l = Script.line(arrayOf("▁SO", "▁O", "PEN", "▁THE", "▁CAME", "RA"), floatArrayOf(0.2f, 1.5f, 1.6f, 1.8f, 2.0f, 2.3f)); assertEquals("So open the camera", l.text)
+        assertEquals(listOf("Open the camera", "So open the camera"), l.all({ it < 1f })); assertEquals(listOf(l.text), l.all({ false }))
+        val w = l.ways({ it < 1f })[0]; assertEquals(1.5f, w.first); assertEquals(2.3f, w.last); assertEquals("the camera", w.since(1.7f))
+        // Even somebody who has not waited for the end of a mumble gets what they asked for.
+        assertEquals("Open the camera", l.all({ true })[0]); assertEquals(listOf("Open camera"), Script.Line("Open camera").all({ true }))
+        // The first word of a question may have been taken for the end of the mumble.
+        val q = Script.line(arrayOf("▁WHO", "A", "▁IS", "▁IT", "▁GOING", "▁TO", "▁RAIN"), floatArrayOf(0f, 0.1f, 0.9f, 1.1f, 1.3f, 1.5f, 1.7f)); assertEquals(listOf("It going to rain", "Is it going to rain", "Whoa is it going to rain"), q.all({ it < 1f }))
+        val m = Script.line(arrayOf("▁SO", "▁THIRD", "▁MY", "▁MOM"), floatArrayOf(0.2f, 0.6f, 1.5f, 1.8f)); assertEquals("My mom", m.all({ it < 1f })[0]); assertEquals(emptyList(), m.all({ true }))
+        // A signal tone is always the same little word. Everything else at that moment was said by somebody.
+        val t = Script.line(arrayOf("▁SO", "▁YES"), floatArrayOf(0.1f, 0.4f)); assertEquals(listOf("Yes", "So yes"), t.all({ false }, { it < 0.6f })); assertEquals(listOf("So yes"), t.all({ false }, { false }))
+        assertEquals(emptyList(), Script.line(arrayOf("▁SO"), floatArrayOf(0.1f)).all({ false }, { true })); assertEquals(listOf("Yes"), Script.line(arrayOf("▁YES"), floatArrayOf(0.1f)).all({ false }, { true }))
+        val g = Script.line(arrayOf("▁GREAT", "▁ADD", "▁MILK"), floatArrayOf(0.1f, 0.6f, 0.9f)); assertEquals("Add milk", g.all({ false }, { it < 0.5f })[0])
+        // Never cut any further than to a question or an order: "cute the phone" is not about calling somebody.
+        assertEquals(listOf("Cute the phone"), Script.line(arrayOf("▁CUTE", "▁THE", "▁PHONE"), floatArrayOf(0.1f, 0.3f, 0.5f)).all({ false }, { true })); assertEquals("What's the time", Script.line(arrayOf("▁WISH", "▁WHAT'S", "▁THE", "▁TIME"), floatArrayOf(0.1f, 0.4f, 0.8f, 1f)).all({ false }, { it < 0.5f })[0])
+        assertEquals("What's the weather like today", Script.tidy("WHAT'S THE WEATHER LIKE TO-DAY"))
+    }
+    @Test fun `an order is never taken for a mumble, and a mumble never for an order`() {
+        for (t in listOf("Stop", "So stop it", "Never mind", "Be quiet", "Go back", "Open the camera", "So open YouTube", "Send hello to mom", "Call mom", "Text Sam I am late", "Pause", "Set an alarm for seven", "Turn on the torch", "Play some music", "Scroll down")) assertTrue(Script.order(t.split(' ')) >= 0, t)
+        assertEquals(1, Script.order("So open the camera".split(' ')))
+        // This is what the scribe has really written down for the sounds of our dolls.
+        for (t in listOf("So", "Ah", "Who", "Oh", "I", "True", "Hey", "But", "How", "Hello", "Oops", "Ooh", "Why", "X", "The", "Seven", "Set", "Two", "Right", "Shoo", "Move", "Whoop", "Yes", "What", "Long", "Through the", "Fifth", "Sure", "Third", "First", "Flip", "Set up and", "Set of moves", "Seven moved", "So approved",
+            "Send and ooh", "So that move", "So they won't", "So for a long long", "Close", "Room", "Senators", "Favorites", "Question", "Set of since", "So thanks", "That oops", "Yeah and", "So that's")) assertEquals(-1, Script.order(t.split(' ')), t)
+    }
     @Test fun `hints are plain words, the first ones first`() {
         assertEquals("SARA KHAN/WHATSAPP/MUMMY/OK'S", dolls.voice.Script.hints(sequenceOf("Sara Khan", "WhatsApp", "Mummy ❤️", "9:41", "X", "Room 101", "sara khan", "Ok’s", "This is a whole long sentence on a button")))
         assertEquals(2, dolls.voice.Script.hints(sequenceOf("Anna", "Berta", "Carla"), 2).split('/').size)

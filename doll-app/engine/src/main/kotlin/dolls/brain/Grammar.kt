@@ -103,7 +103,7 @@ internal object Grammar {
     private val VERB = Regex("\\b(?:is|are|was|were|will|can|could|would|should|has|have|had|do|does|did|i|im|ive|ill|we|you|he|she|they|please|lets|need|needs|got|get|gets|came|come|comes|went|go|goes|left|starts|started|ended|ends|arrived|works|worked|broke|died|won|lost|looks|looked|said|called|sent|wants|made|opened|closed|moved|changed|cancelled|canceled|finished|failed|hurts|smells|tastes)\\b")
 
     private fun Context.send(said: String, via: Via, body: String): Act = when (val r = resolve(said, via, body, false)) {
-        is Person -> if (THINGS.matches(Phrase(body).line)) Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.") else if (body.isBlank()) Act.Ask("What should I tell ${r.name}?", Gap.BODY, people = listOf(r), via = via) else Act.Send(r, tidy(body), via)
+        is Person -> if (THINGS.matches(Phrase(body).line)) Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.") else if (body.isBlank()) Act.Ask("What should I tell ${r.name}?", Gap.BODY, people = listOf(r), via = via) else Act.Send(r, tidy(Post.heard(body)), via)
         else -> r as Act
     }
 
@@ -163,7 +163,8 @@ internal object Grammar {
         for (n in 1..minOf(4, p.size)) {
             val said = p.part(0, n).line
             val s = if (Numbers.phone(said) != null && said.count { it.isDigit() } >= 3 || said in THEM && them != null) 1f else people(said, book).firstOrNull()?.second ?: 0f
-            // Longer names are better evidence, but only if they really fit.
+            // Longer names are better evidence, but only if they really fit. "Ollie I" for Ali does not: that is where the message begins.
+            if (best != null && s < 0.93f && p.word(n - 1) in Post.STARTERS) continue
             if (s >= strict && (best == null || s + 0.02f * n > best.second && s > raw - 0.02f)) { best = Triple(n, s + 0.02f * n, n); raw = s }
         }
         if (best == null) return null
@@ -175,6 +176,8 @@ internal object Grammar {
         if (THING.matches(rest2.line) && rest2.size < 4 && !VERB.containsMatchIn(rest2.line)) return Act.Cannot("I can only send *words* by myself.| Tell me the exact ones?")
         return send(who, via, Relay.order(rest2.text) ?: rest2.text)
     }
+    /** Here a name is over and the question begins. */
+    private val ASKING = setOf("if", "whether", "what", "whats", "when", "where", "why", "how", "who")
     private val EVERY = Regex("^(?:them all|all of them|everyone|everybody|all my (?:friends|contacts|family))\\b")
     private val TELLS = listOf("him", "her", "them").flatMap { listOf("and tell $it that", "and let $it know that", "to let $it know that", "to tell $it that", "and tell $it", "and let $it know", "to let $it know", "to tell $it") }
     private val DIVIDE = listOf("saying that", "saying", "that says", "and say", "to say") + TELLS
@@ -372,7 +375,7 @@ internal object Grammar {
         fixed(Act.Panel(Sheet.DARK, false), "(turn off|switch off|disable|stop|exit|leave) [the|my] $dark $whole", "[turn|switch] [the] $dark off $whole", "[turn on|switch to|enable|use|go to|activate] [the] (light|white) (mode|theme) [on] $whole", "[open] [the] settings and (turn off|switch off|disable) [the] (dark|night) (mode|theme)", "(make|turn|put|switch|set) [my|the|this] [whole] (phone|mobile|system) (light|bright again|(to|in|into|on) (light|day) (mode|theme))")
         for ((s, w) in listOf(Sheet.BATTERY to "battery", Sheet.DISPLAY to "(display|screen|brightness)", Sheet.SOUND to "(sound|volume|audio|ringtone)", Sheet.APPS to "(app|apps|application)", Sheet.STORAGE to "storage", Sheet.LANGUAGE to "(language|keyboard)", Sheet.ACCESSIBILITY to "accessibility", Sheet.PRIVACY to "(privacy|security|permission|permissions)", Sheet.DATE to "(date|time|date and time)", Sheet.UPDATE to "(system update|software update|update|system updates)", Sheet.WALLPAPER to "(wallpaper|wall paper|background)")) rule("[open|show|go to] [the|my] $w settings", "(change|set) [the|my] $w", sure = 0.96f) { Act.Panel(s) }
         fixed(Act.Shoot("voice"), "(record|make|take|start|do) [a|an|another|my] (voice note|voice memo|voice recording|audio recording|audio note|audio|recording)", "record (something|sound|this|my voice)", "(open|start) [the|a|my] (voice recorder|sound recorder|audio recorder|recorder)")
-        fixed(Act.Shoot("photo"), "(take|snap|capture|click) [a|an|another|the|my] (photo|picture|pic|photograph)", "open [the] camera [app]", "camera"); fixed(Act.Shoot("selfie"), "(take|snap|capture|click) [a|another|my] selfie", "open [the] (front|selfie) camera", "selfie"); fixed(Act.Shoot("video"), "(record|take|shoot|film|make) [a|another] (video|clip|movie)", "start recording [a video]")
+        fixed(Act.Shoot("camera"), "open [up] [the|my] camera [app]", "camera"); fixed(Act.Shoot("camera"), "(start|launch|show|go to) [up] [the|my] camera [app]", sure = 0.9f); fixed(Act.Shoot("photo"), "(take|snap|capture|click) [a|an|another|the|my] (photo|picture|pic|photograph)"); fixed(Act.Shoot("selfie"), "(take|snap|capture|click) [a|another|my] selfie", "open [the] (front|selfie) camera", "selfie"); fixed(Act.Shoot("video"), "(record|take|shoot|film|make) [a|another] (video|clip|movie)", "start recording [a video]")
 
         // ---- Hands on the screen ---------------------------------------------------------------------
         fixed(Act.Hand(Press.BACK), "(go|move|take me|head) back [a page|one page]", "back", "previous (page|screen)"); fixed(Act.Hand(Press.HOME), "(go|back|return) [to] [the] home [screen|page]", "take me to the home (screen|page)", "home [screen]", "(go to|show) [the|my] home screen", "show me the (desktop|home screen)")
@@ -444,7 +447,7 @@ internal object Grammar {
         // "Send Mom happy birthday".
         rule("send {rest}", sure = 0.92f, free = true) { m -> val p = m.phrase("rest"); val n = name(p, 0, book); val s = if (n in 1 until p.size) p.part(n).line else ""; if (s.isEmpty() || s.startsWith("a ") || s.startsWith("to ")) null else split(p, Via.SMS, 0.915f)?.let { a -> if (a is Act.Send && THING.matches(s) && !VERB.containsMatchIn(s)) Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.") else a } }
         // "Ask Ali if he is coming" → "Are you coming?"
-        rule("ask {rest}", sure = 0.97f, free = true) { m -> var p = m.phrase("rest"); var via = Via.SMS; if (p.line.endsWith(" on whatsapp")) { via = Via.WHATSAPP; p = p.part(0, p.size - 2) }; val n = if (them != null && p.word(0) in THEM) 1 else name(p, 0, book); if (n == 0 || n >= p.size) null else { var q = p.part(n); if (q.line.startsWith("on whatsapp ")) { via = Via.WHATSAPP; q = q.part(2) }; Relay.question(q.text)?.let { send(p.part(0, n).line, via, it) } } }
+        rule("ask {rest}", sure = 0.97f, free = true) { m -> var p = m.phrase("rest"); var via = Via.SMS; if (p.line.endsWith(" on whatsapp")) { via = Via.WHATSAPP; p = p.part(0, p.size - 2) }; val n = if (them != null && p.word(0) in THEM) 1 else name(p, 0, book).let { k -> if (k > 0) k else (1 until minOf(4, p.size)).firstOrNull { p.word(it) in ASKING }?.takeIf { (people(p.part(0, it).line, book).firstOrNull()?.second ?: 0f) > 0.84f } ?: 0 }; if (n == 0 || n >= p.size) null else { var q = p.part(n); if (q.line.startsWith("on whatsapp ")) { via = Via.WHATSAPP; q = q.part(2) }; Relay.question(q.text)?.let { send(p.part(0, n).line, via, it) } } }
         rule("(call|phone|ring) {who} (and|to) (tell|say|ask|let) {rest}", sure = 0.70f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.9f }?.let { Act.Call(it.first) } }
         rule("(send|write|drop|shoot) {who} [a|an] (whatsapp|whats app) [message|text] [saying that|saying|that says|to say|that] {text}", sure = 0.992f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second.coerceAtLeast(0.97f); send(m["who"], Via.WHATSAPP, m.raw("text")) } }
         rule("(send|write|drop|shoot) {who} [a|an] [text|quick|short] (message|text|sms|note) [saying that|saying|that says|to say|that] {text}", sure = 0.991f, free = true) { m -> people(m["who"], book).firstOrNull()?.takeIf { it.second > 0.8f }?.let { fit = it.second.coerceAtLeast(0.97f); send(m["who"], Via.SMS, m.raw("text")) } }

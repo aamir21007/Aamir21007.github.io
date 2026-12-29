@@ -29,7 +29,9 @@ No AI service is involved. What the dolls understand, they understand on the pho
    somebody has finished: a complete command needs a short pause, a sentence that ends in "and" or "aur" a long one, a
    message that is being dictated something in between. "That's all" ends it at once. A pause is a moment without new
    words, not without sound: a fan, a television or a machine in the background would otherwise never let a sentence end
-   (`end` in `voice/Breaths.kt`). What the dolls hear appears in a thought cloud while it is being said.
+   (`end` in `voice/Breaths.kt`). What the dolls hear appears in a thought cloud while it is being said. To a scribe
+   every sound a doll makes looks like a little word, "so" or "who". `Voice` remembers when there was one, and `ways` in
+   `voice/Script.kt` hands the brain every way to read the sentence without it.
 2. **Understanding** (`brain/Brain.kt`, `brain/Grammar.kt`). A sentence may hold several wishes: "first do this, and
    while you're at it play some music, then ...". The border between two wishes is also found when no word marks it
    ("turn off the wifi open YouTube"). Hindi is turned into the same steps (`brain/Hindi.kt`); the dolls
@@ -77,8 +79,10 @@ described above. On, with the full edition and its hands:
 * **Rockets.** Every doll gets one strapped on (`art/Rocket.kt`, `suitUp` in `mind/Critter.kt`) and flies to whatever is
   about to be pressed (`press`, and `aim` in `stage/Show.kt`): 0.2 to 0.45 seconds from anywhere. Android does not let
   touches through another app's window, so while a doll is in the air it is drawn on the sheet of the hands.
-* **Ears that never close.** No "hey" is needed. One second of quiet ends a command (`Heard(brisk = true)`). What makes no
+* **Ears that never close.** No "hey" is needed. Dolls only mumble then when somebody talks to them or touches them. One second of quiet ends a command (`Heard(brisk = true)`). What makes no
   sense as a command is left alone (`Brain.overhear`, `judge` in `stage/Show.kt`): people also talk to each other.
+* **Apps are opened from their own picture**, on the home screen or in the list of all apps (`launch` in
+  `doer/Doer.kt`). To recognise the home screen on Android 11 and later, the manifest has to ask for it in `<queries>`.
 * **Eyes on the screen.** The page is read again whenever something on it changes (`watch` in `HandsService.kt`), so the
   next command starts from what is there now.
 * **Suggestions.** "Shall we fly to YouTube?" A yes is enough. They go by which apps are opened when (`brain/Hunch.kt`),

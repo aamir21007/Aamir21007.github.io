@@ -70,7 +70,7 @@ class Talker(private val context: Context, private val store: Store) {
      * there is no voice; the bubble with the words is there in any case.
      */
     suspend fun say(text: String, doll: String, moving: (Mouth) -> Unit = {}): Boolean = suspendCancellableCoroutine { c ->
-        val l = Line(); line?.let(::cut); line = l; words = text; fun done(ok: Boolean) { main.post { if (line === l) { line = null; until = SystemClock.elapsedRealtime() + 1500; quieten(false) }; if (c.isActive) c.resume(ok) } }
+        val l = Line(); line?.let(::cut); line = l; words = text; fun done(ok: Boolean) { main.post { if (line === l) { still(); line = null; until = SystemClock.elapsedRealtime() + 1500; quieten(false) }; if (c.isActive) c.resume(ok) } }
         l.quit = { if (c.isActive) c.resume(false) }
         c.invokeOnCancellation { cut(l); main.post { if (line === l) { line = null; quieten(false) } } }
         work.post {
@@ -81,7 +81,10 @@ class Talker(private val context: Context, private val store: Store) {
     }
 
     /** Silence, now. */
-    fun hush() { line?.let(::cut); line = null; quieten(false) }
+    fun hush() { still(); line?.let(::cut); line = null; quieten(false) }
+    /** Until when the last line can be heard in the room, by the clock that counts since the phone was started. */
+    var ended = 0L; private set
+    private fun still() { if (loud) ended = SystemClock.elapsedRealtime() + Voice.ROOM }
     val busy get() = line != null
     /** It can really be heard. As long as a line is only being prepared, everybody else goes on talking. */
     val loud get() = line?.loud == true

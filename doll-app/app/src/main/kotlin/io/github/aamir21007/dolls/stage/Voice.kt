@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import dolls.mind.Sound
 import dolls.motion.Soul
 import dolls.voice.Mumble
@@ -24,6 +25,13 @@ class Voice(context: Context, private val store: Store) {
     private val work = Handler(thread.looper)
     private val main = Handler(context.mainLooper)
     private val ready = HashMap<String, Playing>()
+    /** What could be heard in the room lately, by the clock that counts since the phone was started. */
+    private class Span(val from: Long, var to: Long, val mumble: Boolean)
+    private val spans = ArrayDeque<Span>()
+    /** Whether there was a [mumble] or else a signal tone at the moment [at]. */
+    fun heard(at: Long, mumble: Boolean) = synchronized(spans) { spans.any { it.mumble == mumble && at in it.from..it.to } }
+    /** Until when the last mumble can be heard. */
+    val until get() = synchronized(spans) { spans.filter { it.mumble }.maxOfOrNull { it.to } ?: 0L }
 
     /** One mumble in progress; [mouth] gives the opening for right now. */
     class Playing internal constructor(private val wave: Wave, private val track: AudioTrack?) : Mouth {
@@ -52,7 +60,7 @@ class Voice(context: Context, private val store: Store) {
         work.post {
             val wave = Mumble.make(sound, soul, words = words, question = question, shift = shift)
             val track = runCatching { track(wave, if (alarm) maxOf(loud, 0.6f) else loud, alarm) }.getOrNull()
-            val p = Playing(wave, track)
+            val p = Playing(wave, track); if (track != null) { val t = SystemClock.elapsedRealtime(); synchronized(spans) { spans.addLast(Span(t - EARLY, t + (wave.seconds * 1000).toLong() + ROOM, sound.moves)); while (spans.size > 24) spans.removeFirst() } }
             main.post { ready.put(who, p)?.stop(); moving(p) }
             work.postDelayed({ main.post { if (ready[who] === p) { ready.remove(who); p.stop() } } }, (wave.seconds * 1000).toLong() + 250)
         }
@@ -66,6 +74,13 @@ class Voice(context: Context, private val store: Store) {
         t.write(w.pcm, 0, w.pcm.size); t.setVolume(volume.coerceIn(0f, 1f)); t.play(); return t
     }
 
-    fun hush() { ready.values.forEach { it.stop() }; ready.clear() }
+    fun hush() { ready.values.forEach { it.stop() }; ready.clear(); val t = SystemClock.elapsedRealtime() + ROOM; synchronized(spans) { spans.forEach { it.to = minOf(it.to, t) } } }
     fun close() { hush(); thread.quitSafely() }
+
+    companion object {
+        /** So long a sound is still in the loudspeaker and in the room after it has been played. */
+        const val ROOM = 300L
+        /** So much too early our scribe may date the first word it hears. */
+        private const val EARLY = 400L
+    }
 }

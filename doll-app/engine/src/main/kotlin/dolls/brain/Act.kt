@@ -87,6 +87,7 @@ sealed interface Act {
     /** An app's page in the phone's settings, where it can be removed. */
     data class About(val app: App) : Act
     data class Panel(val sheet: Sheet, val on: Boolean? = null) : Act
+    /** [kind]: "photo", "selfie", "video" or "voice". "camera" only opens it: nobody wants to be photographed for that. */
     data class Shoot(val kind: String) : Act
     data class Hand(val press: Press) : Act
     data class Tap(val label: String, val long: Boolean = false) : Act

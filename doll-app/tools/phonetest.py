@@ -343,9 +343,10 @@ if check(until(lambda: log("suggests an app"), 40), "it comes up with an app"):
     time.sleep(1); n = len(log("step did Open")); shot("rocket-suggests"); order("yes"); check(until(lambda: len(log("step did Open")) > n, 25), "a yes is enough to open it"); time.sleep(2.5); shot("rocket-suggested")
 film()
 # Every phone has another home screen. The doll has to recognise it, find the app's own picture there or among all apps, and press that.
-for app in ("YouTube", "Settings"):
+for app in ("YouTube", "Settings", "Camera"):
     sh("input", "keyevent", "3"); time.sleep(2); free(); n = len(log("its picture is")); film = strip("rocket-opens-" + app.lower(), 8, 0.35, first=ordering("open " + app), later=True)
-    check(until(lambda: app.lower() in front(), 15) and len(log("its picture is")) > n, f"it flies to the picture of {app} and presses it"); say(app + ":", *last("its picture is"), *last("flight:")); film(); free()
+    # An app that is opened for the first time may have a question of Android's in front of it.
+    check(until(lambda: len(log("its picture is")) > n, 15) and until(lambda: any(w in front() for w in (app.lower(), "permission")), 10), f"it flies to the picture of {app} and presses it"); say(app + ":", *last("its picture is"), *last("flight:"), front()); film(); free()
 check(until(lambda: said("Skydive Mode:"), 15), "the note says that they listen"); shot("rocket-ready"); say("windows", windows())
 sh("input", "keyevent", "3"); time.sleep(2); free(); cpu("listening and looking all the time", 6)
 # Spoken into its ears by another doll: no name, no finger, no microphone needed.

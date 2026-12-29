@@ -44,6 +44,8 @@ class Mic(private val context: Context, /** Somebody has called [id]: the senten
     val oldest: Long get() = synchronized(lock) { (total - ring.size + BLOCK).coerceAtLeast(0) }
     /** When sample [n] was heard, on the clock that counts since the phone was started. */
     fun time(n: Long): Long = synchronized(lock) { stamp - (total - n) * 1000 / RATE }
+    /** The number of the sample that belongs to the moment [time]. That may still be to come. */
+    fun at(time: Long): Long = now + (time - SystemClock.elapsedRealtime()) * RATE / 1000
     /** Waits until all samples before [to] are there, but not longer than [ms]. */
     fun wait(to: Long, ms: Long): Boolean = synchronized(lock) { if (total < to && !over) lock.wait(ms); total >= to }
     /** Copies samples from [at] on. False if some of them are not there yet, or not any more. */

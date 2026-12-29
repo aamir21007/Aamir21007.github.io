@@ -15,6 +15,24 @@ class PostTest {
     private fun act(s: String, scene: Scene? = null) = acts(s, scene).singleOrNull()
     private val chat = Scene("WhatsApp", listOf("Back", "Ali", "Video call", "Voice call", "More options", "Message", "Attach", "Camera", "Voice message"), chat = true)
 
+    @Test fun `a name that was written down the way it sounds is still that person`() {
+        for (n in listOf("ollie", "ally", "allie", "aly")) {
+            assertEquals(Act.Send(ali, "Are you home?", Via.SMS), act("ask $n if he is home"), n); assertEquals(Act.Call(ali), act("call $n"), n)
+            // "I" belongs to the message, not to the name.
+            for (s in listOf("text $n I am late", "message $n that I am late", "tell $n I am late", "send a message to $n that I am late")) assertEquals(Act.Send(ali, "I am late", Via.SMS), act(s), s)
+        }
+        for (s in listOf("send a message to Ali that in running late", "text Ali in running late", "tell Ali that in running late")) assertEquals("I'm running late", (act(s) as Act.Send).body, s)
+        assertEquals("In the car", (act("text Ali saying in the car") as Act.Send).body); assertEquals(Act.Here("I'm running late"), act("send in running late", chat))
+        for (s in listOf("ask", "ask Ali", "ask if", "ask Ali if", "ask zoya if", "ask the teacher if he is home", "text Ali I", "text I")) act(s)
+        assertNull(brain().overhear(listOf("ask the teacher if he is home"), true, now))
+    }
+    @Test fun `a little word at the beginning gets in nobody's way`() {
+        for (w in listOf("huh", "ooh", "oh", "ah", "right", "okay so", "yeah", "well", "hey", "great", "oh wow,", "and then")) {
+            assertEquals(Act.Open(app("YouTube")), brain().overhear(listOf("$w open youtube"), true, now)?.steps?.singleOrNull(), w); assertEquals(Act.Send(ali, "Hello", Via.SMS), brain().overhear(listOf("$w text Ali hello"), true, now)?.steps?.singleOrNull(), w)
+        }
+        // What people say to each other is still nobody's business here.
+        for (t in listOf("yeah we should open a window", "oh I called him yesterday", "right so you never call me", "well did you see the match", "okay I will text you later", "so that was a nice song", "you could literally do anything", "and then she closed the door")) assertNull(brain().overhear(listOf(t), true, now), t)
+    }
     @Test fun `a message is sent and never written down as the word message`() {
         val send = Act.Send(ali, "Hello", Via.SMS); val wa = Act.Send(ali, "Hello", Via.WHATSAPP)
         for (s in listOf("write a message to Ali saying hello", "write a message to Ali hello", "type a message to Ali saying hello", "write message to Ali hello", "send a message to Ali saying hello", "send Ali a message saying hello", "send a text to Ali that says hello", "message to Ali hello", "a message to Ali saying hello", "send hello to Ali", "say hello to Ali", "send Ali hello", "type hello to Ali", "write hello to Ali", "write hello and send it to Ali", "drop a message to Ali saying hello", "compose a message to Ali saying hello", "send a message saying hello to Ali", "text Ali hello", "message Ali hello", "Ali ko message bhejo ki hello", "Ali ko hello bhejo")) assertEquals(send, act(s), s)

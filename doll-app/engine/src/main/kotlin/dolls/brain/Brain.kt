@@ -31,9 +31,12 @@ class Brain(var book: Book = Book()) {
         var plan = best(guesses.take(7), 1f)
         // Nothing sensible? Then words were lost, misheard or wrapped into many others.
         if (vain(plan)) (best(guesses.take(3).flatMap(Mend::ways).distinct().take(9), 0.97f) ?: best(guesses.take(2).map(Mend::clean).filter { it !in guesses }, 0.97f))?.takeIf { !vain(it) }?.let { plan = it }
+        if (vain(plan)) best(guesses.take(4).mapNotNull { g -> LEAD.find(g)?.let { g.substring(it.value.length) } }, 0.96f)?.takeIf { !vain(it) }?.let { plan = it }
         if (loose && vain(plan)) guesses.take(3).firstNotNullOfOrNull { within(Mend.clean(it), now) }?.let { plan = it }
         return plan?.let { finish(it, now) }
     }
+    /** What people say before they come to the point. */
+    private val LEAD = Regex("^(?:(?:oh|ooh|ah|uh|um|huh|hmm|so|well|right|okay|ok|alright|hey|yeah|yes|yep|great|cool|nice|good|perfect|now|then|and|wow|whoa|thanks|thank you)\\b[ ,.!¦]*)+(?=\\S)", RegexOption.IGNORE_CASE)
     /** Better than nothing at the most. */
     private fun vain(p: Plan?) = p == null || p.steps.all { it is Act.Cannot && it.ask?.gap == Gap.SHOP || it is Act.Huh } || p.score < 0.8f && p.steps.size == 1
     /** Somewhere in all of this is a command: "so I was wondering if you could maybe open WhatsApp". */
@@ -109,7 +112,7 @@ class Brain(var book: Book = Book()) {
                 if (who.isNotBlank() && body.isNotBlank() && who.lowercase() !in NOBODY) { out.removeAt(out.size - 1); out += write(o, who, Grammar.tidy(body)); continue }
             }
             // "Open the camera and take a selfie" is one picture.
-            if (a is Act.Shoot && out.lastOrNull() == Act.Shoot(PHOTO) && CAMERA.containsMatchIn(said)) { out[out.size - 1] = a; continue }
+            if (a is Act.Shoot && out.lastOrNull() == Act.Shoot("camera")) { out[out.size - 1] = a; continue }
             // The button for it takes a moment to appear.
             if (a == Act.Tap("speaker") && out.lastOrNull() is Act.Call) { out += Act.Wait(2); out += a; continue }
             // "Open Instagram and go to my messages" means the ones in there.
@@ -235,7 +238,7 @@ class Brain(var book: Book = Book()) {
         for ((r, who, app, body) in DMS) r.matchEntire(p.line)?.let { m -> if (m.groupValues[who] in NOBODY || m.groupValues[who].startsWith("me ")) return@let; return when (val o = one(Phrase("open " + m.groupValues[app].replace(Regex("^insta$"), "instagram").replace(Regex("^snap$"), "snapchat")), now)?.steps?.single()) { is Act.Open -> write(o.app, raw(m, who), raw(m, body)); null -> null; else -> listOf(o) } }
         COMMENT.matchEntire(p.line)?.let { m -> return listOf(Act.Here(Grammar.tidy(raw(m, 1)), true)) }
         Post.typed(p.trimmed(book.names))?.let { return listOf(Act.Type(it)) }
-        (Post.here(p.trimmed(book.names), book, chat) as? Post.Here)?.let { w -> return listOf(Act.Here(Grammar.tidy(w.text), w.comment)) }
+        (Post.here(p.trimmed(book.names), book, chat) as? Post.Here)?.let { w -> return listOf(Act.Here(Grammar.tidy(Post.heard(w.text)), w.comment)) }
         // "Type John in the name field": first the field, then the words.
         IN_SEARCH.matchEntire(p.line)?.let { m -> return listOf(Act.Search(raw(m, 1), Where.APP)) }
         FIELD.matchEntire(p.line)?.let { m -> val f = m.groupValues[2]; return if (f in setOf("search", "google search")) listOf(Act.Search(raw(m, 1), Where.APP)) else listOf(Act.Tap(f), Act.Type(raw(m, 1))) }
@@ -248,11 +251,11 @@ class Brain(var book: Book = Book()) {
     }
     private fun post(w: Post.Said, sure: Float, now: LocalDateTime, raw: String): Plan? = when (w) {
         is Post.Reads -> read(w.text, now, 6)?.let { Plan(it.steps, it.score, raw) }; is Post.Asks -> Plan(listOf(ask(w)), sure, raw)
-        is Post.Here -> Plan(listOf(Act.Here(Grammar.tidy(w.text), w.comment)), sure, raw); is Post.What -> Plan(listOf(Act.Ask("What should I *write?*", Gap.HERE)), sure, raw); is Post.Things -> Plan(listOf(Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.")), sure, raw)
+        is Post.Here -> Plan(listOf(Act.Here(Grammar.tidy(Post.heard(w.text)), w.comment)), sure, raw); is Post.What -> Plan(listOf(Act.Ask("What should I *write?*", Gap.HERE)), sure, raw); is Post.Things -> Plan(listOf(Act.Cannot("I can only send *words* by myself.| Photos, places and files need your hand.")), sure, raw)
         is Post.Group -> book.apps.firstOrNull { it.label.equals("whatsapp", true) }?.let { Plan(listOf(Act.Search(w.name, Where.APP, it), Act.Pick(w.name), Act.Here(Grammar.tidy(w.body))), 0.93f, raw) }
     }
     /** With a chat open, words are all that is missing. */
-    private fun ask(w: Post.Asks): Act = if (chat && w.via == Via.SMS && w.body.isEmpty()) Act.Ask("What should I *write?*", Gap.HERE) else if (chat && w.via == Via.SMS) Act.Here(Grammar.tidy(w.body)) else Act.Ask("Who is it for?", Gap.PERSON, via = w.via, body = Grammar.tidy(w.body))
+    private fun ask(w: Post.Asks): Act = if (chat && w.via == Via.SMS && w.body.isEmpty()) Act.Ask("What should I *write?*", Gap.HERE) else if (chat && w.via == Via.SMS) Act.Here(Grammar.tidy(Post.heard(w.body))) else Act.Ask("Who is it for?", Gap.PERSON, via = w.via, body = Grammar.tidy(w.body))
 
     /** Other messengers have no door for this: find the person, write, press send. In some of them the chats have a place of their own. */
     private fun write(app: App, who: String, body: String): List<Act> = (if (INBOX.containsMatchIn(app.label.lowercase())) listOf(Act.Part(app, "messages"), Act.Search(who, Where.APP)) else listOf(Act.Search(who, Where.APP, app))) + listOf(Act.Pick(who), Act.Type(body), Act.Tap("send"))
@@ -436,8 +439,8 @@ class Brain(var book: Book = Book()) {
         /** "I need you to open WhatsApp" is a wish, "I was going to call Mom" is none. */
         private val WISHES = "you want like need love wish have".split(' ').toSet()
         private val FACTS = setOf(Fact.TIME, Fact.DATE, Fact.BATTERY, Fact.STORAGE, Fact.JOKE, Fact.FACT)
-        private val AGREES = Regex("(?:oh |well |um |uh )*(?:yes|yeah|yep|yup|ya|yah|sure|okay|ok|alright|right|go|go ahead|go for it|do it|open it|please|please do|yes please|of course|definitely|absolutely|lets go|lets do it|why not|perfect|great|fine|correct|exactly|good idea|sounds good|fly|take off|you can|lets fly)(?: (?:please|do it|go ahead|open it|sure|go|fly|that one|thats it|do that|lets go))*")
-        private val REFUSES = Regex("(?:oh |well |um |uh )*(?:no|nope|nah|not now|no thanks|no thank you|dont|do not|later|maybe later|not that|not that one|something else|another one|a different one|none|nothing|leave it|never mind|nevermind|cancel|stop)(?: (?:thanks|thank you|now|please|dont|not now|later))*")
+        private val AGREES = Regex("(?:oh |so |well |um |uh )*(?:yes|yeah|yep|yup|ya|yah|sure|okay|ok|alright|right|go|go ahead|go for it|do it|open it|please|please do|yes please|of course|definitely|absolutely|lets go|lets do it|why not|perfect|great|fine|correct|exactly|good idea|sounds good|fly|take off|you can|lets fly)(?: (?:please|do it|go ahead|open it|sure|go|fly|that one|thats it|do that|lets go))*")
+        private val REFUSES = Regex("(?:oh |so |well |um |uh )*(?:no|nope|nah|not now|no thanks|no thank you|dont|do not|later|maybe later|not that|not that one|something else|another one|a different one|none|nothing|leave it|never mind|nevermind|cancel|stop)(?: (?:thanks|thank you|now|please|dont|not now|later))*")
         private val VERBLESS = Regex("(?:(?:a|the) )?(?:new|another|next)? ?(?:message|chat|text|comment|post|reply|email|mail|note)")
         private val TOUCH = Regex("((?:(?:open|tap|press|click|hit|select|choose|push|touch|go to|show|show me|pick|switch to|enter|use|start|check|see|view|take me to|go into|jump to|find|turn to|move to)(?: up)?(?: on| to| in| into)? )?)(?:(?:the|my|this|that|your|a|an) )*(.+?)( (?:button|icon|tab|option|section|link|field|logo))?")
         /** Said to other people all day long. Only with "tap" or "open" in front do they mean a button. */
@@ -466,7 +469,7 @@ class Brain(var book: Book = Book()) {
         private val TITLED = setOf("play", "sing", "watch", "search", "search for", "google", "find", "play the song", "play some", "put on", "stream", "please play", "look up")
         private val ALONE = setOf("stop", "pause", "resume", "mute", "unmute", "skip", "shuffle")
         private val SAME = listOf(Regex("(?:(?:also|then|please|now|and) )*(?:send|text|whatsapp|forward|tell|message|write|say) (?:the )?same(?: (?:thing|message|text))?(?: too| also| as well)? to (.+?)(?: too| also| as well)?"), Regex("(?:(?:also|then|please|now|and) )*(?:text|tell|message|whatsapp|send) (.+?) (?:the )?same(?: (?:thing|message|text))?(?: too| also| as well)?"), Regex("(?:and )?(?:the )?same (?:thing |message )?(?:to|for) (.+?)(?: too| also| as well)?"))
-        private const val PHOTO = "photo"; private val CAMERA = Regex("\\b(?:open|start|launch) (?:up )?(?:the |my )?camera\\b")
+        
         private const val CHAT = "telegram|instagram|insta|facebook messenger|messenger|facebook|signal|snapchat|snap|discord|teams|slack|skype|viber|linkedin|twitter|sharechat|google chat|imo"
         private val INBOX = Regex("instagram|snapchat|facebook|twitter|linkedin"); private val NOBODY = setOf("me", "us", "it", "this", "that", "a", "something", "message")
         private class Dm(val r: Regex, val who: Int, val app: Int, val body: Int) { operator fun component1() = r; operator fun component2() = who; operator fun component3() = app; operator fun component4() = body }

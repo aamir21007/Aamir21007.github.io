@@ -278,7 +278,7 @@ class BrainTest {
     }
 
     @Test fun `several things in one breath`() = check(
-        "turn on the torch and set the volume to 50 percent" to listOf(Act.Torch(true), Act.Volume(Level.SET, 50)), "open spotify and then turn the volume up" to listOf(Act.Open(app("Spotify")), Act.Volume(Level.UP)), "go home then open camera then take a screenshot" to listOf(Act.Hand(Press.HOME), Act.Shoot("photo"), Act.Hand(Press.SHOT)),
+        "turn on the torch and set the volume to 50 percent" to listOf(Act.Torch(true), Act.Volume(Level.SET, 50)), "open spotify and then turn the volume up" to listOf(Act.Open(app("Spotify")), Act.Volume(Level.UP)), "go home then open camera then take a screenshot" to listOf(Act.Hand(Press.HOME), Act.Shoot("camera"), Act.Hand(Press.SHOT)),
         "text mom I'm late and then open maps" to listOf(Act.Send(mom, "I'm late", Via.SMS), Act.Open(app("Google Maps"))), "text mom I'm late and will call you" to Act.Send(mom, "I'm late and will call you", Via.SMS), "bedtime" to listOf(Act.Bright(Level.SET, 10), Act.Quiet(true), Act.Nap(true)), "hey pom time to wind down please" to listOf(Act.Bright(Level.SET, 10), Act.Quiet(true), Act.Nap(true)),
     )
 
@@ -457,7 +457,7 @@ class BrainTest {
         val wifi = Act.Panel(Sheet.WIFI, false); val torch = Act.Torch(true); val youtube = app("YouTube"); val spotify = app("Spotify"); val insta = app("Instagram")
         fun say(s: String, vararg a: Act) = assertEquals(a.toList(), acts(s), s)
         say("turn off the wifi turn on bluetooth and put the phone on silent", wifi, Act.Panel(Sheet.BLUETOOTH, true), Act.Ringer(0))
-        say("turn the torch on open the camera", torch, Act.Shoot("photo")); say("open the camera and take a selfie", Act.Shoot("selfie")); say("take a photo and then record a video", Act.Shoot("photo"), Act.Shoot("video"))
+        say("turn the torch on open the camera", torch, Act.Shoot("camera")); say("open the camera", Act.Shoot("camera")); say("take a picture", Act.Shoot("photo")); say("open the camera and take a selfie", Act.Shoot("selfie")); say("take a photo and then record a video", Act.Shoot("photo"), Act.Shoot("video"))
         say("open youtube search for lofi music play the first video and then make it full screen", Act.Search("lofi music", Where.YOUTUBE), Act.Pick("", 1), Act.Tap("full screen"))
         say("open spotify play shape of you turn up the volume", Act.Play("shape of you", spotify), Act.Volume(Level.UP)); say("play rewrite the stars open instagram", Act.Play("rewrite the stars"), Act.Open(insta))
         say("set an alarm for 6 set an alarm for 7 am", acts("set an alarm for 6")!!.single(), Act.Alarm(7, 0, emptySet(), "")); say("remind me to buy milk at 5 open youtube", acts("remind me to buy milk at 5")!!.single(), Act.Open(youtube))

@@ -70,7 +70,10 @@ internal object Post {
     private val PHONE = Regex("(?:the |my |this )?(?:phone|call|phone call|door)")
 
     private fun MatchResult.raw(p: Phrase, g: Int): String = groups[g]?.range?.let { p.slice(it).text }.orEmpty().trim()
-    private fun strip(s: String) = s.replace(Regex("^(?:$SAY) (?=\\S)", RegexOption.IGNORE_CASE), "").trim()
+    private fun strip(s: String) = heard(s.replace(Regex("^(?:$SAY) (?=\\S)", RegexOption.IGNORE_CASE), "").trim())
+    /** "In running late" is what "I'm running late" sounds like when it is said quickly. Nobody writes that to anybody. */
+    fun heard(body: String) = body.replace(IM, "I'm ")
+    private val IM = Regex("^in (?=(?:(?:just|still|almost|already|now|not|really|so) )?(?:running|going|coming|leaving|getting|working|driving|waiting|sleeping|eating|trying|looking|doing|sitting|standing|walking|having|feeling|thinking|calling|studying|cooking|late|sorry|fine|busy|ready|tired|sick|hungry|outside)\\b)", RegexOption.IGNORE_CASE)
     private fun person(who: String, book: Book) = Grammar.people(who, book).firstOrNull()?.second ?: 0f
     private fun known(p: Phrase, book: Book) = p.size > 0 && Grammar.name(p, 0, book) > 0
 

@@ -80,7 +80,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Open -> "Opening ${a.app.label}"; is Act.Agenda -> "Opening your calendar"; is Act.Snooze -> "Snoozing"; is Act.Search -> if (a.what.startsWith("site:")) "Looking for “${a.what.substringAfter(' ')}” on ${a.what.substring(5).substringBefore(' ')}" else "Looking for “${a.what}”" + (a.app?.let { " in ${it.label}" } ?: ""); is Act.Go -> "Finding the way"; is Act.Play -> if (a.what.isBlank()) "Music!" else "Playing ${a.what}"; is Act.Watch -> "Finding “${a.what}”"; is Act.Media -> "On it"
         is Act.Call -> "Calling ${a.who.name}"; is Act.About -> "Finding ${a.app.label}"; is Act.Send -> "Writing to ${a.who.name}"; is Act.Mail -> "Writing an email"; is Act.Tap, is Act.TapNumber -> "Pressing it"; is Act.Pick -> if (a.what.isBlank()) "Picking that one" else "Picking the right one"; is Act.Start -> "Pressing play"; is Act.Part -> "Opening ${a.name.removePrefix("my ")}" + (a.app?.let { " in ${it.label}" } ?: ""); is Act.Talk -> "Opening the chat with ${a.who.name}"; is Act.Skip -> "Getting that out of the way"; is Act.Site -> "Opening ${a.address}"; is Act.Type -> "Typing"; is Act.Scroll, is Act.Swipe -> "Scrolling"; is Act.Panel -> "Finding ${a.sheet.label}"
         is Act.Wait -> "Waiting ${Times.show(a.seconds)}"; is Act.Here -> if (a.text.isEmpty()) "Sending it" else if (a.comment) "Writing a comment" else "Writing it here"; is Act.Show -> "Looking for “${a.what}”"; is Act.Each -> if (a.what.isBlank()) "Picking them all" else "Picking “${a.what}”"
-        is Act.Shoot -> if (a.kind == "photo") "Taking a picture" else "Opening the camera"
+        is Act.Shoot -> when (a.kind) { "photo" -> "Taking a picture"; "voice" -> "Opening the recorder"; else -> "Opening the camera" }
         else -> "On it"
     }
 
@@ -124,7 +124,7 @@ class Doer(private val c: Context, private val store: Store) {
         is Act.Bright -> bright(a)
         is Act.Ringer -> ringer(a.mode)
         is Act.Quiet -> { val n = c.sys<NotificationManager>(); if (!n.isNotificationPolicyAccessGranted) { Phone.askQuiet(c); no("Flip the switch next to my name,| then ask me again.") } else { n.setInterruptionFilter(if (a.on) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL); ok(if (a.on) "_Do not disturb._| Shh." else "The world may call again!") } }
-        is Act.Panel -> panel(a)
+        is Act.Panel -> (if (swift && a.sheet == Sheet.SETTINGS) entry(Intent(Settings.ACTION_SETTINGS))?.takeIf { hands?.front != it.id.substringBefore('/') } else null)?.let { launch(it, spark) } ?: panel(a)
         is Act.Shoot -> shoot(a.kind, spark)
         is Act.Hand -> hand(a.press)
         is Act.Tap -> tap(a, spark)
@@ -172,6 +172,11 @@ class Doer(private val c: Context, private val store: Store) {
         return if (go(*tries.toTypedArray())) done else no("This phone can't make calls.")
     }
 
+    /** Whoever answers to [i], as the app it is on the home screen. With a rocket on, that is where the way leads. */
+    private fun entry(i: Intent): App? = if (!swift) null else runCatching {
+        val pack = pm.resolveActivity(i, 0)?.activityInfo?.packageName; val e = pack?.let(pm::getLaunchIntentForPackage)?.component
+        e?.let { App(pm.getActivityInfo(it, 0).loadLabel(pm).toString(), it.flattenToString()) }
+    }.getOrNull()
     private fun open(a: App): Outcome {
         val (pack, cls) = a.id.split('/', limit = 2).let { it[0] to it.getOrNull(1) }
         val tries = listOfNotNull(cls?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName(pack, it)).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) }, pm.getLaunchIntentForPackage(pack))
@@ -472,7 +477,8 @@ class Doer(private val c: Context, private val store: Store) {
         // With the camera open already, or as soon as it is: that is a job for a finger.
         suspend fun snap(ms: Long): Boolean { val t = if (h == null) null else within(ms) { quick { SHUTTER.firstNotNullOfOrNull { n -> h.find(n)?.takeIf { it.label.length < 40 } } } }; return t != null && press(h!!, t, spark) }
         if (kind == "photo" && h != null && camera(quick { h.front }) && snap(900)) return Outcome(true, clip = Clip.SELFIE)
-        if (kind == "voice") return if (go(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION))) done else no("I couldn't find a *recorder* app.")
+        if (kind == "voice") { val i = Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION); return entry(i)?.let { launch(it, spark) } ?: if (go(i)) done else no("I couldn't find a *recorder* app.") }
+        if (kind == "camera") entry(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))?.let { return launch(it, spark) }
         val i = if (kind == "video") Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA) else Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         if (kind == "selfie") i.putExtra("android.intent.extras.CAMERA_FACING", 1).putExtra("android.intent.extras.LENS_FACING_FRONT", 1).putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
         if (!go(i)) return no("I couldn't find a camera app.")
