@@ -3,6 +3,7 @@ package dolls.art
 import dolls.core.Hue
 import dolls.core.Xf
 import dolls.core.wave
+import java.util.concurrent.ConcurrentHashMap
 
 /** OWN is the doll's signature piece, if it has one. */
 enum class Hat(val label: String) {
@@ -23,8 +24,6 @@ enum class Backwear(val label: String) { OWN("Own"), NONE("None"), CAPE("Cape"),
 
 /** Clothes any doll can wear. Everything is sized from the doll's own head and body. */
 internal object Wardrobe {
-    private val t = Xf()
-    private val high = Xf()
     private const val H = DollPainter.HAT; private const val H2 = DollPainter.HAT2
     private const val S = DollPainter.SPECS
     private const val N = DollPainter.NECK; private const val N2 = DollPainter.NECK2
@@ -57,12 +56,13 @@ internal object Wardrobe {
         val sockTip = Shape(6.6f, 9.5f, 6.0f, 2, 2, -0.45f)
     }
 
-    private val fits = HashMap<DollModel, Fit>()
+    // Shared by all dolls on all threads.
+    private val fits = ConcurrentHashMap<DollModel, Fit>()
     private fun fit(m: DollModel) = fits.getOrPut(m) { val k = if (m.skull.n > 2) 1.05f else 1f; Fit(m.skull.a * k, m.skull.c * k) }
 
-    private val scarf = HashMap<DollModel, Shape>()
+    private val scarf = ConcurrentHashMap<DollModel, Shape>()
     private val tailShape = Shape(3.0f, 6.0f, 1.6f, 2, 4, -0.12f)
-    private val capeShape = HashMap<DollModel, Shape>()
+    private val capeShape = ConcurrentHashMap<DollModel, Shape>()
     private val pack = Shape(8.5f, 9f, 4.2f, 4, 4)
     private val strap = Shape(1.7f, 5.6f, 2.2f, 2, 4)
     private val pocket = Shape(5.4f, 3.4f, 1.8f, 4, 4)
@@ -77,7 +77,7 @@ internal object Wardrobe {
 
     private fun put(c: Canvas, s: Shape, slot: Int, team: Int, x: Float, y: Float, z: Float, pitch: Float = 0f, roll: Float = 0f,
                     line: Byte = Ink.SOFT, fur: Float = 0f, paint: Array<Paint>? = null, gloss: Float = 0f, base: Xf, yaw: Float = 0f) {
-        t.set(base).move(x, y, z)
+        val t = c.spare.set(base).move(x, y, z)
         if (yaw != 0f) t.yaw(yaw)
         if (pitch != 0f) t.pitch(pitch)
         if (roll != 0f) t.roll(roll)
@@ -87,7 +87,7 @@ internal object Wardrobe {
     fun solids(c: Canvas, d: DollPainter, look: Look, p: Pose, time: Float) {
         val m = d.model
         // Hats cannot be pulled down over a square head; there they sit on top.
-        val h = if (m.skull.n > 2 && look.hat.snug) high.set(d.bone(Bone.HAT)).move(0f, 4.6f, 0f) else d.bone(Bone.HAT)
+        val h = if (m.skull.n > 2 && look.hat.snug) c.spare2.set(d.bone(Bone.HAT)).move(0f, 4.6f, 0f) else d.bone(Bone.HAT)
         val b = d.bone(Bone.BODY)
         val f = fit(m)
         val f0 = m.frame

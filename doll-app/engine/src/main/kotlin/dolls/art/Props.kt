@@ -28,11 +28,11 @@ internal object Props {
     private const val GLASS = DollPainter.P_GLASS
     private const val DARK = DollPainter.DARK
 
-    private val t = Xf()
     private fun put(
         c: Canvas, s: Shape, slot: Int, x: Float, y: Float, z: Float, roll: Float = 0f, pitch: Float = 0f, yaw: Float = 0f,
         base: Xf? = null, team: Int = Team.PROP, line: Byte = Ink.FULL, paint: Array<Paint>? = null, gloss: Float = 0f,
     ) {
+        val t = c.spare
         if (base != null) t.set(base).move(x, y, z) else { t.identity(); t.x = x; t.y = y; t.z = z }
         if (yaw != 0f) t.yaw(yaw)
         if (pitch != 0f) t.pitch(pitch)
@@ -121,7 +121,7 @@ internal object Props {
             Prop.GUM -> if (arg > 0.02f) {
                 val y = nap + d.model.face.mouthY
                 val s = 1.4f + arg * 8.4f
-                t.set(head).move(0f, y, d.model.skull.c + s * 0.7f)
+                val t = c.spare; t.set(head).move(0f, y, d.model.skull.c + s * 0.7f)
                 c.solid(gum(s), t, PINK, Team.PROP, Ink.FULL, 0f, null, 0.7f)
             }
             Prop.UKULELE -> {
@@ -156,7 +156,7 @@ internal object Props {
                 val sw = sin(time * 2.1f) * 0.10f
                 val top = maxOf(uy + 18f, d.crownY() + 7f)
                 val pole = top - uy
-                t.identity(); t.x = ux + sw * pole * 0.5f; t.y = uy + pole * 0.5f; t.z = r[2]; t.roll(sw).scale(1f, pole / 22f + 0.12f, 1f)
+                val t = c.spare; t.identity(); t.x = ux + sw * pole * 0.5f; t.y = uy + pole * 0.5f; t.z = r[2]; t.roll(sw).scale(1f, pole / 22f + 0.12f, 1f)
                 c.solid(Shape12, t, WOOD, Team.PROP, Ink.FULL)
                 put(c, canopy, BLUE, ux + sw * pole - 5f, top, r[2] - 1f, roll = sw, paint = canopyPaint)
             }
@@ -182,7 +182,7 @@ internal object Props {
             Prop.SNOOZE -> if (arg > 0.03f) {
                 // Sleep bubble at the nose.
                 val s = 0.8f + arg * 4.6f
-                t.set(head).move(4.4f + s * 0.7f, nap + d.model.face.mouthY + 3.4f, d.model.skull.c + 1f)
+                val t = c.spare; t.set(head).move(4.4f + s * 0.7f, nap + d.model.face.mouthY + 3.4f, d.model.skull.c + 1f)
                 c.solid(gum(s), t, GLASS, Team.PROP, Ink.SOFT, 0f, null, 0.9f)
             }
             Prop.FLY -> {

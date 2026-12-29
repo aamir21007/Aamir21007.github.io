@@ -47,4 +47,12 @@ class WearTest {
             for (y in 0 until top) for (x in 0 until 110) assertEquals(a[y * 110 + x], b[y * 110 + x], "$h: hair at $x,$y")
         }
     }
+
+    @Test fun dollsDrawnAtTheSameTimeDoNotDisturbEachOther() {
+        // The dress-up page draws all its pictures at once, on several threads, while the big doll moves on another one.
+        fun one(m: DollModel, h: Hat, p: Prop): Int { val c = Canvas(110, 150); c.clear(); DollPainter(m, Look(hat = h, neck = Neckwear.SCARF, back = Backwear.WINGS)).draw(c, Pose(), Mood(), prop = p); return c.argb.contentHashCode() }
+        val all = Cast.all.flatMap { m -> Hat.values().mapIndexed { i, h -> Triple(m, h, Prop.values()[i % Prop.values().size]) } }
+        val alone = all.map { (m, h, p) -> synchronized(this) { one(m, h, p) } }
+        repeat(4) { val together = all.parallelStream().map { (m, h, p) -> one(m, h, p) }.toList(); for (i in all.indices) assertEquals(alone[i], together[i], "${all[i].first.id} with ${all[i].second} came out differently") }
+    }
 }

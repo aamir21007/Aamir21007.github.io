@@ -81,6 +81,9 @@ class Canvas(@JvmField val w: Int, @JvmField val h: Int, @JvmField var ox: Int =
     private val flat = IntArray(w * h)
     private val dither = ByteArray(w * h)
 
+    /** Working space for whoever draws here. It belongs to the canvas because several dolls are drawn at the same time, on different threads. */
+    internal val spare = Xf(); internal val spare2 = Xf()
+
     /** Rim light colour (0 = none) used for "listening" and "working" glows. */
     @JvmField var rim = 0
     @JvmField var rimPower = 0f

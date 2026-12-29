@@ -50,6 +50,8 @@ class DollService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         // Android starts it again after a crash. If that keeps happening, stay away until somebody opens the app.
         if (i == null && DollApp.shaky) { store.on = false; stopSelf(); return START_NOT_STICKY }
+        // Before the note is made, so that it says how things are now.
+        if (i?.action == QUIET) store.silent = !store.silent
         if (!front(i?.getBooleanExtra("seen", false) == true)) { stopSelf(); return START_NOT_STICKY }
         if (!Phone.overlay(this)) { store.on = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         ending = false
@@ -61,10 +63,12 @@ class DollService : Service() {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(apps, p, RECEIVER_EXPORTED) else registerReceiver(apps, p)
         }
         when (i?.action) {
-            TALK, HEADSET, HANDSFREE -> stage?.talk(); QUIET -> store.silent = !store.silent; STOP -> end()
+            TALK, HEADSET, HANDSFREE -> stage?.talk(); STOP -> end()
             SAY -> i.getStringExtra("text")?.let { stage?.order(it) }; ECHO -> stage?.echo(i.getStringExtra("text").orEmpty(), i.getBooleanExtra("earphones", false))
         }
         waiting?.let { waiting = null; if (canHear()) it() }
+        // Android posts the note of a starting service in its own time, sometimes over a newer one. A moment later the right one is put up again.
+        late.removeCallbacksAndMessages(null); late.postDelayed({ if (stage != null) { said = ""; refresh() } }, 1500)
         return START_STICKY
     }
 
@@ -97,6 +101,7 @@ class DollService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }.build()
     }
     private var said = ""
+    private val late = android.os.Handler(android.os.Looper.getMainLooper())
     fun refresh() {
         val s = "${store.out.map { it.name }}${store.silent}${store.answers}${store.lead}${canHear()}"; if (s == said || stage == null && said.isNotEmpty()) return; said = s
         runCatching { sys<NotificationManager>().notify(1, note()) }
@@ -121,7 +126,7 @@ class DollService : Service() {
     /** "Close yourself": the dolls, the notification, the ears and the app's own page. It stays off until somebody opens it. */
     fun quit() { runCatching { sys<ActivityManager>().appTasks.forEach { it.finishAndRemoveTask() } }; end() }
 
-    override fun onDestroy() { runCatching { unregisterReceiver(phone) }; runCatching { unregisterReceiver(apps) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
+    override fun onDestroy() { late.removeCallbacksAndMessages(null); runCatching { unregisterReceiver(phone) }; runCatching { unregisterReceiver(apps) }; stage?.close(); stage = null; show = null; running = false; super.onDestroy() }
 
     companion object {
         const val TALK = "talk"; const val QUIET = "quiet"; const val STOP = "stop"; const val SAY = "say"; const val ECHO = "echo"
