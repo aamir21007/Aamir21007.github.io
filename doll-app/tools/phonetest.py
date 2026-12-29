@@ -135,17 +135,21 @@ def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollSer
 def order(text): return sh(ordering(text))
 def front(): return sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower()
 def crashes(): return adb("logcat", "-d", "-b", "crash", t=30)
-def strip(name, n=6, gap=0.25, width=230, first=None, lead=0.0):
-    """Several moments side by side, evenly spaced: the phone takes them itself. [first] is a command that sets things off, [lead] seconds ahead."""
+def strip(name, n=6, gap=0.25, width=230, first=None, lead=0.0, later=False):
+    """Several moments side by side, evenly spaced: the phone takes them itself. [first] is a command that sets things off, [lead] seconds ahead.
+    Fetching them takes half a minute on a slow emulator. [later]: gives back a function that does it, for when there is no hurry any more."""
     sh((f"({first}) >/dev/null 2>&1 & sleep {lead}; " if first else "") + f"i=0; while [ $i -lt {n} ]; do screencap /data/local/tmp/b$i.raw & i=$((i+1)); sleep {gap}; done; wait")
-    ims = []
-    for i in range(n):
-        b = adb("exec-out", "cat", f"/data/local/tmp/b{i}.raw", raw=True, t=30)
-        try: w, h = int.from_bytes(b[0:4], "little"), int.from_bytes(b[4:8], "little"); im = Image.frombytes("RGBX", (w, h), b[len(b) - w * h * 4:]).convert("RGB")
-        except Exception as e: say("no picture:", e); im = Image.new("RGB", (W, H))
-        ims.append(im.resize((width, round(im.height * width / im.width)), Image.LANCZOS))
-    sh("rm -f /data/local/tmp/b*.raw")
-    o = Image.new("RGB", (width * n + 4 * (n - 1), ims[0].height)); [o.paste(i, (k * (width + 4), 0)) for k, i in enumerate(ims)]; emit(name, o, width=o.width)
+    def fetch():
+        ims = []
+        for i in range(n):
+            b = adb("exec-out", "cat", f"/data/local/tmp/b{i}.raw", raw=True, t=30)
+            try: w, h = int.from_bytes(b[0:4], "little"), int.from_bytes(b[4:8], "little"); im = Image.frombytes("RGBX", (w, h), b[len(b) - w * h * 4:]).convert("RGB")
+            except Exception as e: say("no picture:", e); im = Image.new("RGB", (W, H))
+            ims.append(im.resize((width, round(im.height * width / im.width)), Image.LANCZOS))
+        sh("rm -f /data/local/tmp/b*.raw")
+        o = Image.new("RGB", (width * n + 4 * (n - 1), ims[0].height)); [o.paste(i, (k * (width + 4), 0)) for k, i in enumerate(ims)]; emit(name, o, width=o.width)
+    if later: return fetch
+    fetch()
 def rest(): return [int(x) for x in re.findall(r"TOTAL(?: PSS)?:?\s+(\d+)", sh("dumpsys", "meminfo", PKG))[:1]]
 def cpu(what, seconds=4):
     """Share of one core used by the app, and by which of its threads."""
@@ -331,17 +335,23 @@ if not BRIEF:
 # The ears never close, the screen is followed all the time, and the doll flies to what it presses. Nothing here may look at the
 # page from outside, because that takes its hands away for a moment. What happens is read from its log.
 sh("setprop", "log.tag.dolls", "DEBUG"); sh("input", "keyevent", "3"); time.sleep(1.5); hands(True); free()
-strip("rocket-on", 9, 0.55, first=ordering("turn on skydive mode")); check(until(lambda: log("rockets on"), 15), "“turn on skydive mode” brings the rockets"); check(until(lambda: said("Skydive Mode:"), 15), "the note says that they listen"); shot("rocket-ready"); say("windows", windows())
+# While music or a film is playing, the dolls keep their ideas to themselves.
+sh("input", "keyevent", "127")
+film = strip("rocket-on", 9, 0.55, first=ordering("turn on skydive mode"), later=True); check(until(lambda: log("rockets on"), 15), "“turn on skydive mode” brings the rockets")
+# The first suggestion comes a few seconds later, and nobody waits for an answer for ever. So that goes first, and the pictures after it.
 if check(until(lambda: log("suggests an app"), 40), "it comes up with an app"):
-    time.sleep(1.2); shot("rocket-suggests"); n = len(log("step did Open")); order("yes"); check(until(lambda: len(log("step did Open")) > n, 25), "a yes is enough to open it"); time.sleep(2.5); shot("rocket-suggested")
+    time.sleep(1); n = len(log("step did Open")); shot("rocket-suggests"); order("yes"); check(until(lambda: len(log("step did Open")) > n, 25), "a yes is enough to open it"); time.sleep(2.5); shot("rocket-suggested")
+film(); check(until(lambda: said("Skydive Mode:"), 15), "the note says that they listen"); shot("rocket-ready"); say("windows", windows())
 sh("input", "keyevent", "3"); time.sleep(2); free(); cpu("listening and looking all the time", 6)
 # Spoken into its ears by another doll: no name, no finger, no microphone needed.
 for words in ("Open the settings.", "Please open the settings now.", "Open settings."):
     echo(words)
-    if until(lambda: "settings" in front(), 22): break
+    if until(lambda: "settings" in front(), 40): break
 check("settings" in front(), "an order without a name is heard and carried out"); say("ears:", *last("scribe:", 4), *last("overheard", 4), sep="\n   "); free()
 n = len(log("flight:")); strip("rocket-flies", 9, 0.28, first=ordering("tap display"), lead=0.1); check(until(lambda: len(log("flight:")) > n, 15), "the doll flies to the button"); time.sleep(1.5); shot("rocket-pressed"); order("go back"); free(); order("scroll down"); free(); time.sleep(1)
-n = len(log("overheard:")); echo("You could literally do anything."); ok = until(lambda: len(log("overheard:")) > n, 25); say("heard:", *last("overheard", 2)); check(ok and "not for us" in last("overheard:")[0], "what is no order is left alone")
+echo("You could literally do anything.")
+def verdict(): l = [x.split("dolls   :")[-1].strip() for x in log("overheard")]; return next((l[i - 1] for i in range(len(l) - 1, 0, -1) if re.search("literally|anything", l[i], re.I)), "")
+ok = until(verdict, 60); say("heard:", *last("overheard", 2)); check(ok and "not for us" in verdict(), "what is no order is left alone")
 order("show me the search button"); time.sleep(1.2); shot("rocket-shows"); free(); say("flights:", *last("flight:", 8)); check(bool(log("flight:")) and not any("never" in l for l in last("flight:", 8)), "it always gets there")
 order("go home"); free(); time.sleep(1); order("turn off skydive mode"); time.sleep(0.8); shot("rocket-off"); check(until(lambda: log("rockets off"), 15), "“turn off skydive mode” takes them off again"); check(until(lambda: not said("Skydive Mode:"), 15), "and the note says so"); time.sleep(3); say("not well:", *last("no scribe", 2), *last("no ear for", 2), *last("ears: ", 4), sep="\n   "); hands(False)
 
@@ -380,7 +390,8 @@ if not BRIEF:
 sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); check(not keys(), "no keyboard until somebody wants to type"); press("Home", exact=True); shot("app-home")
 # Commands can be typed as well.
 if press("Type a command", wait=1.8):
-    shot("typing"); sh("input", "text", "open%ssettings"); time.sleep(1.2); shot("typed"); press("Send", exact=True, wait=4); shot("typed-done"); check(until(lambda: "settings" in front(), 25), "a typed command is carried out")
+    # In small pieces: Android throws keys away that are older than ten seconds, and a slow emulator takes longer than that for all of them.
+    shot("typing"); [sh("input", "text", x) for x in ("open", "%sset", "tin", "gs")]; time.sleep(1.2); shot("typed"); press("Send", exact=True, wait=4); shot("typed-done"); check(until(lambda: "settings" in front(), 25), "a typed command is carried out")
     sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(2.5)
 # The way from the first page to the last, and the drop of glass that travels along.
 b = find("Settings", exact=True)

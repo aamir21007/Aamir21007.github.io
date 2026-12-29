@@ -235,17 +235,17 @@ class Doer(private val c: Context, private val store: Store) {
 
     /** Searches inside an app: by the front door if it has one, by hand if not. Without an app, on the page that is open. */
     private suspend fun inside(a: Act.Search, spark: suspend (Hands.Target) -> Unit): Outcome {
-        val app = a.app
+        val app = a.app; val pack = app?.id?.substringBefore('/')
         if (app != null) {
-            val pack = app.id.substringBefore('/'); val i = Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(SearchManager.QUERY, a.what).putExtra("query", a.what)
+            val i = Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(SearchManager.QUERY, a.what).putExtra("query", a.what)
             if (pm.queryIntentActivities(i, 0).isNotEmpty() && go(i)) { sought(a.what); return done }
             val opened = open(app); if (!opened.ok) return opened; val h = hands ?: return ok("Here's ${app.label}.| The searching is up to you!", quiet = false)
             waitFor(7000) { h.front == pack }; rest(700)
         }
         // The browser can search a single website just as well.
         suspend fun web() = search(Act.Search((if (place.isEmpty()) "" else "site:$place ") + a.what, Where.WEB), spark)
-        val h = hands ?: return web(); var tries = 0
-        val end = System.currentTimeMillis() + 9000; var round = -1
+        val h = hands ?: return web(); var tries = 0; var back = 0
+        val begun = System.currentTimeMillis(); val end = begun + 9000; var round = -1
         while (++round < 5 || System.currentTimeMillis() < end) {
             val p = see(h); val all = p.things()
             Pick.family(p.text, all).takeIf { it.isNotEmpty() }?.let { return Outcome(false, "Who's watching?", stuck = "*Who's watching?*", options = it, then = listOf(Act.Wait(2), a.copy(app = null))) }
@@ -253,7 +253,16 @@ class Doer(private val c: Context, private val store: Store) {
             // The cursor is waiting already, or here is a line to write in.
             if (t?.field == true || tries > 0 && h.cursor) { if (t?.field == true) press(h, t, spark); rest(250); if (h.fill(t?.takeIf { it.field }, a.what)) { note("wrote ${a.what}"); rest(450); enter(h, a.what, spark); sought(a.what); return done } }
             if (t != null && !t.field && tries < 3) { tries++; press(h, t, spark); waitFor(2200) { h.cursor } }
-            else { Pick.away(all)?.let { press(h, p.items[it], spark) }; if (app == null && round >= 2 && Pick.web(all)) return web(); rest(900) }
+            else {
+                val off = Pick.away(all)
+                if (off != null) press(h, p.items[off], spark)
+                // Apps come back on the page they were left on, and that may be deep inside. From there it goes back step by step, until the search is in sight.
+                else if (app != null && t == null && back < 4 && all.size > 3 && h.front == pack && (round > 0 && Pick.deep(all) || System.currentTimeMillis() - begun > 3500)) {
+                    back++; h.press(Press.BACK); rest(700); note("one page back")
+                    if (home(h.front)) { back = 4; open(app); waitFor(4000) { h.front == pack } }
+                }
+                if (app == null && round >= 2 && Pick.web(all)) return web(); rest(900)
+            }
             rest(300)
         }
         h.numbers(true); return Outcome(false, "I can't find the *search* here.", stuck = "I can't find the *search* here.| Which *number* is it?", options = listOf("Skip it"), then = listOf(Act.Wait(1), Act.Type(a.what), Act.Hand(Press.ENTER)))

@@ -48,7 +48,9 @@ sealed interface Speech {
         private var began = System.currentTimeMillis(); private var kept = 0L
         var going by mutableStateOf(true); private set
         val millis: Long get() = if (until != null) (until - System.currentTimeMillis()).coerceAtLeast(0) else if (going) kept + System.currentTimeMillis() - began else kept
-        fun stop() { kept = millis; going = false }
+        /** When it was stopped. */
+        var halted = 0L; private set
+        fun stop() { kept = millis; going = false; halted = System.currentTimeMillis() }
         fun go() { began = System.currentTimeMillis(); going = true }
         val text: String get() { val m = millis; val s = (if (until != null) m + 999 else m) / 1000; val two = { n: Long -> n.toString().padStart(2, '0') }
             return (if (s >= 3600) "${s / 3600}:${two(s / 60 % 60)}" else "${s / 60}") + ":" + two(s % 60) + if (until == null) ".${m / 100 % 10}" else "" }

@@ -113,6 +113,10 @@ object Pick {
     /** The search has come up empty, and the page says so. */
     fun nothing(text: String): Boolean = NOTHING.containsMatchIn(text.replace('’', '\''))
 
+    private val UP = Regex("^(?:navigate up|(?:go )?back|(?:go )?up|return|previous(?: page| screen)?|back (?:button|arrow)|arrow back)$", RegexOption.IGNORE_CASE)
+    /** The page lies somewhere inside an app: at the top there is an arrow that leads back. */
+    fun deep(all: List<Thing>): Boolean = all.any { !it.field && it.top < 0.16f && it.left < 0.2f && UP.matches(it.label.trim()) }
+
     private val AWAY = Regex("^(?:no,? thanks?|not now|not interested|maybe later|later|skip|skip for now|skip this|dismiss|got it|close|close (?:ad|ads|sheet|dialog|popup|pop-up|banner|offer)|remind me later|ask me later|no thank you|i'll do (?:it|this) later|don't show (?:this )?again|×|✕|✖|x)$", RegexOption.IGNORE_CASE)
     /** Gets rid of an offer, a question or a notice that is in the way. */
     fun away(all: List<Thing>): Int? = all.indices.filter { !all[it].field && AWAY.matches(all[it].label.trim().replace('’', '\'').trimEnd('.', '!')) }.minByOrNull { val l = all[it].label.lowercase(); (if (l.startsWith("no") || "later" in l) 0f else if (l.startsWith("skip") || l.startsWith("dismiss")) 1f else 2f) + all[it].top }

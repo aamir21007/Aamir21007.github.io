@@ -267,7 +267,11 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
             val hour = LocalDateTime.now().hour; senses.night = hour >= 22 || hour < 6
             senses.music = audio.isMusicActive; thrifty = power.isPowerSaveMode
             val h = Hands.now; keys = h?.keyboard; lift(); dive(); teach(); suggest(); relieve(); panes.values.forEach { remember(it.doll) }
-            watch?.let { w -> if (visible && listener == null && ringing == null && menu == null && errand == null && balloons.values.none { it.open }) leader()?.let { show(it, w) } }
+            // A stopwatch stays in sight as long as it runs. Once it has been stopped, a minute is enough to read it.
+            watch?.let { w ->
+                if (!w.going && System.currentTimeMillis() - w.halted > 60_000) { watch = null; balloons.values.forEach { if (it.state.speech === w) it.hide() } }
+                else if (visible && listener == null && ringing == null && menu == null && errand == null && balloons.values.none { it.open }) leader()?.let { show(it, w) }
+            }
             fresh(900_000)
             main.postDelayed(this, if (h != null) 400 else 1500)
         }
@@ -637,7 +641,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
                 e.plan = ready ?: withContext(Dispatchers.Default) { runCatching { brain.understand(e.said) }.getOrNull() }
                 if (ready == null) reconsider(e, sound)
                 // "No, thanks": then it keeps its ideas to itself for a good while.
-                if (offered && e.plan?.steps?.firstOrNull() is Act.Say) nextIdea = SystemClock.elapsedRealtime() + 1_500_000
+                if ((offered || late != null) && e.plan?.steps?.firstOrNull() is Act.Say) nextIdea = SystemClock.elapsedRealtime() + 1_500_000
+                if (brain.open !== late) late = null
                 // "Stop", while nothing is going on but a song: then the song is meant.
                 if (idle && !offered && songOnly(e.plan)) e.plan = Plan(listOf(Act.Media(Key.PAUSE)), 1f, e.said[0])
                 val plan = e.plan
@@ -846,8 +851,8 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         if (t.at.isEmpty) return; val x = t.at.exactCenterX(); val y = t.at.exactCenterY(); val p = panes[c.model.id]
         if (diving && c.rocket && visible && p != null && c.state != Critter.State.HELD) {
             val there = CompletableDeferred<Unit>(); val (wx, wy) = toWorld(x, y); val t0 = SystemClock.elapsedRealtime(); balloons[c.model.id]?.hide(); c.press(wx, wy) { there.complete(Unit) }
-            // Whatever keeps it from getting there, the button does not wait for it.
-            val well = withTimeoutOrNull(900) { there.await() } != null; android.util.Log.i("dolls", "flight: ${SystemClock.elapsedRealtime() - t0} ms${if (well) "" else ", never arrived"}"); return
+            // Whatever keeps it from getting there, the button does not wait for it. It only gets a little longer while it is really on its way: a slow phone needs that.
+            val well = withTimeoutOrNull(900) { there.await() } != null || c.state == Critter.State.SERVING && withTimeoutOrNull(800) { there.await() } != null; android.util.Log.i("dolls", "flight: ${SystemClock.elapsedRealtime() - t0} ms${if (well) "" else ", never arrived"}"); return
         }
         c.point(x / scale); if (p == null || !visible) return
         Hands.now?.spark(p.screenX, (p.headY + p.screenY) / 2, t); delay(300)
@@ -1053,11 +1058,15 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     private fun hunch(): Hunch { if (store.uses != learnt) { learnt = store.uses; hunch = Hunch(learnt) }; return hunch }
     /** The app it has just suggested, and when. */
     private var idea: App? = null; private var ideaAt = 0L; private var nextIdea = 0L; private var ignored = 0; private var greeted = false; private var homeAt = 0L; private var divedAt = 0L
+    /** The question whose bubble has closed without an answer. */
+    private var late: Act.Ask? = null
     private val offeredApps = ArrayDeque<String>()
     /** "Shall we fly to YouTube?" Once right after the start, later only on the home screen, when nothing else is going on. */
     private fun suggest() {
         val now = SystemClock.elapsedRealtime()
-        idea?.let { if (now - ideaAt > 14_000 && !ear.busy) { idea = null; brain.open = null; ignored++; nextIdea = now + 180_000L * (1 shl minOf(ignored, 4)); leader()?.let { c -> hush(c); if (c.state == Critter.State.SERVING && errand == null) c.release() } }; return }
+        idea?.let { if (now - ideaAt > 20_000 && !ear.busy) { idea = null; late = brain.open; ignored++; nextIdea = now + 180_000L * (1 shl minOf(ignored, 4)); leader()?.let { c -> hush(c); if (c.state == Critter.State.SERVING && errand == null) c.release() } }; return }
+        // Somebody who had to think about it can still say yes for a while after the bubble has gone.
+        if (late != null && now - ideaAt > 40_000) { if (brain.open === late) brain.open = null; late = null }
         if (!diving || store.silent || !store.ideas || now < nextIdea || !visible || asleep || errand != null || listener != null || awaited != null || ringing != null || menu != null || pricked != null || ear.busy || talker.busy || brain.open != null || balloons.values.any { it.open } || audio.isMusicActive) return
         // The first one belongs to putting the rocket on. If something came in between, it waits for the home screen like all the others.
         if (now - divedAt > 25_000) greeted = true
@@ -1066,7 +1075,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
         val app = hunch().guess(brain.book.apps, LocalDateTime.now(), offeredApps.toSet() + setOfNotNull(brain.book.apps.firstOrNull { it.id.substringBefore('/') == brain.scene?.app }?.id)) ?: return
         android.util.Log.i("dolls", "suggests an app"); greeted = true; idea = app; ideaAt = now; offeredApps += app.id; while (offeredApps.size > 4) offeredApps.removeFirst()
         val line = Hunch.LINES.random().replace("{}", app.label); brain.open = Act.Ask(line, Gap.APP, listOf("Yes", "No"), body = app.id); c.wait(Clip.HOLD_SIGN)
-        report(c, line, listOf(Chip("Yes, go!", true) { answer(true) }, Chip("Not now") { answer(false) }), hold = 14f)
+        report(c, line, listOf(Chip("Yes, go!", true) { answer(true) }, Chip("Not now") { answer(false) }), hold = 20f)
     }
     private fun answer(yes: Boolean) {
         val app = idea ?: return; idea = null; brain.open = null; ignored = 0; val c = leader() ?: return; hush(c); talker.hush()

@@ -27,6 +27,12 @@ class PickTest {
         assertEquals("River Song - Official Trailer", tube.nth(1)!!.substringBefore(" - 1 m")); assertEquals("River Song | Full Video", tube.nth(2)!!.substringBefore(" | Nova")); assertEquals("River Song | Full Video", tube.nth(-1)!!.substringBefore(" | Nova")); assertNull(tube.nth(3))
     }
 
+    @Test fun `knows when it is deep inside an app`() {
+        assertTrue(Pick.deep(tube)); assertTrue(Pick.deep(listOf(row("Back", 0.05f, 0.05f, 0.02f, 0.1f), row("Display & touch", 0.12f), row("Dark theme", 0.5f))))
+        // On the first page nothing leads back, and a word further down is something else.
+        assertEquals(false, Pick.deep(listOf(row("Search settings", 0.06f), row("Network & internet", 0.2f), row("Back up", 0.6f)))); assertEquals(false, Pick.deep(listOf(row("Backup", 0.05f), row("Back", 0.7f))))
+    }
+
     @Test fun `titles may be written in another script`() {
         val p = listOf(row("नदी का गीत - 5 minutes, 2 seconds - 12M views - play video", 0.2f, 0.3f), row("Cooking rice - 9 minutes, 1 second - 300 views - play video", 0.52f, 0.3f))
         assertEquals(p[0].label, p.best("nadi ka geet")); assertEquals(p[0].label, p.best("something nobody can match"))
