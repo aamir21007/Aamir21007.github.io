@@ -44,7 +44,10 @@ import androidx.compose.ui.unit.dp
 import dolls.core.lerp
 import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
+import io.github.aamir21007.dolls.platform.Mirror
 import io.github.aamir21007.dolls.platform.OnBack
+import io.github.aamir21007.dolls.platform.mirrored
+import io.github.aamir21007.dolls.platform.rememberMirror
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalTime
@@ -102,6 +105,8 @@ class Way {
     } }
 }
 val LocalWay = staticCompositionLocalOf<Way> { error("no way") }
+/** The tab bar lets the page shine through. */
+private val LocalClear = staticCompositionLocalOf { false }
 
 private val TABS = listOf("home" to "Home", "doll" to "Dolls", "star" to "Tricks", "gear" to "Settings")
 
@@ -134,18 +139,20 @@ fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean
     // Every text is English, so everything also reads from left to right on phones set to Arabic or Urdu.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalStore provides store, LocalOutside provides outside, LocalTones provides tones, LocalBackdrop provides scenery.backdrop, LocalScenery provides scenery, LocalEdges provides edges, LocalHour provides hour, LocalFeel provides { if (store.buzz) feel(it) }, LocalWay provides way) {
         SceneryView(scenery, store, live = live)
-        if (!store.welcomed) Welcome() else {
+        val behind = rememberMirror()
+        if (!store.welcomed) Welcome() else Box(Modifier.fillMaxSize().mirrored(behind)) {
             val lift by animateFloatAsState(if (way.sheet != null) 1f else 0f, spring(0.9f, 260f))
             // The page steps back a little while a sheet lies in front of it.
-            Box(Modifier.fillMaxSize().graphicsLayer { val k = lift.coerceIn(0f, 1f); scaleX = 1f - 0.055f * k; scaleY = scaleX; translationY = -9.dp.toPx() * k }) { Pages(way, wide) }
+            val mirror = rememberMirror()
+            Box(Modifier.fillMaxSize().mirrored(mirror).graphicsLayer { val k = lift.coerceIn(0f, 1f); scaleX = 1f - 0.055f * k; scaleY = scaleX; translationY = -9.dp.toPx() * k }) { CompositionLocalProvider(LocalClear provides (mirror != null)) { Pages(way, wide) } }
             // Leaving the dressing room or the name picker goes back a step, not out of the app.
             OnBack(way.sheet != null || way.dressing != null || way.naming || way.tab != 0) { when { way.sheet != null -> way.sheet = null; way.naming -> way.naming = false; way.dressing != null -> way.dressing = null; else -> scope.launch { way.go(0) } } }
             val hidden = way.dressing != null || way.naming; val down by animateFloatAsState(if (hidden) 1f else 0f, spring(0.9f, 260f))
-            TabBar(way, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = down * 140.dp.toPx(); alpha = (1f - down).coerceIn(0f, 1f) })
-            Dressing(way); Naming(way)
+            TabBar(way, mirror, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = down * 140.dp.toPx(); alpha = (1f - down).coerceIn(0f, 1f) })
+            this@BoxWithConstraints.Dressing(way); Naming(way)
         }
         var lastSheet by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }; way.sheet?.let { lastSheet = it }
-        Sheet(way.sheet != null, { way.sheet = null }) { lastSheet?.invoke() }
+        Sheet(way.sheet != null, { way.sheet = null }, behind.takeIf { store.welcomed }) { lastSheet?.invoke() }
     }
 }
 /** Lets the scenery notice that a new bubble exists. */
@@ -192,14 +199,14 @@ private fun BoxScope.Pages(way: Way, wide: Float) {
 @Composable
 fun Page(i: Int, title: String, content: @Composable ColumnScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val e = LocalEdges.current; val way = LocalWay.current; val scroll = rememberScrollState(); val d = LocalDensity.current
-    val window = maxOf(maxHeight * 0.29f, e.top + 206.dp); val rim = with(d) { window.roundToPx() }
+    val window = maxOf(maxHeight * 0.29f, e.top + 206.dp); val rim = with(d) { window.roundToPx() }; val clear = LocalClear.current
     SideEffect { way.scrolls[i] = { scroll.value.toFloat() }; if (way.stage[i] != rim.toFloat()) way.stage[i] = rim.toFloat() }
     Txt(title, Type.HUGE, modifier = Modifier.drift(0.35f).offset { IntOffset(0, -scroll.value) }.padding(start = 24.dp, end = 24.dp, top = e.top + 14.dp))
     // A little wider than the screen, so that only its top edge shows.
     Box(Modifier.layoutWider(3.dp, 110.dp).offset { IntOffset(0, (rim - scroll.value).coerceAtLeast(-60.dp.roundToPx())) }.glass(34.dp))
     Column(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
-        drawContent(); val h = size.height; val a = e.top.toPx() * 0.7f; val b = (e.top + 18.dp).toPx(); val c = h - (e.bottom + 82.dp).toPx(); val f = h - (e.bottom + 34.dp).toPx()
-        // Lists fade out under the clock and behind the tab bar.
+        drawContent(); val h = size.height; val a = e.top.toPx() * 0.7f; val b = (e.top + 18.dp).toPx(); val c = h - (e.bottom + (if (clear) 50 else 82).dp).toPx(); val f = h - (e.bottom + (if (clear) 14 else 34).dp).toPx()
+        // Lists fade out under the clock and behind the tab bar; where its glass lets them shine through, a little later.
         drawRect(Brush.verticalGradient(0f to Color.Transparent, a / h to Color.Transparent, b / h to Color.Black, c / h to Color.Black, f / h to Color.Transparent, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
     }.verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.fillMaxWidth().height(window).dolls())
@@ -221,7 +228,7 @@ private fun Modifier.layoutBy(by: Dp, below: Dp) = layout { m, c -> val x = by.r
  * way to another place, swells under a finger, and can be pulled along the bar.
  */
 @Composable
-private fun TabBar(way: Way, modifier: Modifier) {
+private fun TabBar(way: Way, mirror: Mirror?, modifier: Modifier) {
     val t = LocalTones.current; val scope = rememberCoroutineScope(); val e = LocalEdges.current; val feel = LocalFeel.current; var held by remember { mutableStateOf(false) }; val swell by animateFloatAsState(if (held) 1f else 0f, spring(0.62f, 420f))
     // The drop runs a little ahead of the page and settles with a tiny wobble.
     val drop = remember { Animatable(way.page.value) }
@@ -233,7 +240,7 @@ private fun TabBar(way: Way, modifier: Modifier) {
             Glyph(tab.first, 24.dp, if (on) t.ink else t.soft, if (on) t.moss.copy(alpha = 0.9f) else t.soft.copy(alpha = 0.16f)); Spacer(Modifier.height(3.dp)); Txt(tab.second, Type.TINY, if (on) t.ink else t.soft, lines = 1)
         }
     }
-    BoxWithConstraints(modifier.padding(start = 18.dp, end = 18.dp, bottom = e.bottom + 12.dp).widthIn(max = 420.dp).fillMaxWidth().height(66.dp).glass(33.dp, high = true)) {
+    BoxWithConstraints(modifier.padding(start = 18.dp, end = 18.dp, bottom = e.bottom + 12.dp).widthIn(max = 420.dp).fillMaxWidth().height(66.dp).glass(33.dp, high = true, through = mirror)) {
         val step = (constraints.maxWidth - with(LocalDensity.current) { 10.dp.toPx() }) / 4
         Box(Modifier.fillMaxSize().draggable(rememberDraggableState { dx -> scope.launch { val x = (way.page.value + dx / step).coerceIn(0f, 3f); way.page.snapTo(x); drop.snapTo(x); val n = x.roundToInt(); if (n != last[0]) { last[0] = n; feel(0.25f) } } }, Orientation.Horizontal, onDragStarted = { held = true }, onDragStopped = { v -> held = false; way.go((way.page.value + (v / step * 0.12f).coerceIn(-0.6f, 0.6f)).roundToInt().coerceIn(0, 3)) })) {
             /** Where the drop is right now: its corner and its size. */
@@ -255,12 +262,12 @@ private fun TabBar(way: Way, modifier: Modifier) {
 
 /** Slides up from below, follows the finger down, and closes when let go low enough. */
 @Composable
-fun BoxScope.Sheet(open: Boolean, close: () -> Unit, content: @Composable () -> Unit) {
+fun BoxScope.Sheet(open: Boolean, close: () -> Unit, behind: Mirror? = null, content: @Composable () -> Unit) {
     val at = remember { Animatable(1f) }; val scope = rememberCoroutineScope(); val e = LocalEdges.current; val t = LocalTones.current; var tall by remember { mutableFloatStateOf(1000f) }
     LaunchedEffect(open) { at.animateTo(if (open) 0f else 1f, spring(0.84f, 300f)) }
     val shown by remember { derivedStateOf { at.value < 0.995f } }; if (!open && !shown) return
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF0A1E22).copy(alpha = 0.42f * (1f - at.value.coerceIn(0f, 1f)))) }.pointerInput(Unit) { awaitPointerEventScope { while (true) { val ev = awaitPointerEvent(); if (ev.changes.any { !it.pressed && it.previousPressed && !it.isConsumed }) close(); ev.changes.forEach { it.consume() } } } })
-    Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth().imePadding().padding(horizontal = 8.dp).padding(bottom = e.bottom.coerceAtLeast(8.dp)).onSizeChanged { tall = it.height.toFloat() }.graphicsLayer { translationY = at.value * (tall + 60f) }.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { if (!it.pressed) it.consume() } } }.glass(34.dp, high = true)
+    Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth().imePadding().padding(horizontal = 8.dp).padding(bottom = e.bottom.coerceAtLeast(8.dp)).onSizeChanged { tall = it.height.toFloat() }.graphicsLayer { translationY = at.value * (tall + 60f) }.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { if (!it.pressed) it.consume() } } }.glass(34.dp, high = true, through = behind, haze = 20.dp)
         .draggable(rememberDraggableState { dy -> scope.launch { at.snapTo((at.value + dy / tall).coerceAtLeast(-0.03f)) } }, Orientation.Vertical, onDragStopped = { v -> if (at.value > 0.28f || v > 1400) close() else at.animateTo(0f, spring(0.7f, 380f)) }).padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.padding(top = 9.dp, bottom = 12.dp).size(38.dp, 5.dp).drawBehind { drawPath(smooth(size, 3.dp.toPx()), t.faint.copy(alpha = 0.55f)) })
         content(); Spacer(Modifier.height(20.dp))

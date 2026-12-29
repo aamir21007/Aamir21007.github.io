@@ -27,6 +27,9 @@ object Guard {
     }
 
     private val REACH = Regex("\\b(text|texts|message|messages|msg|dm|whatsapp|sms|tell|write|send|reply|respond|answer|call|ring|phone|dial|mail|email|e-mail|let|ask|inform|notify|contact|invite|share|forward|thank|wish|warn|remind|update|say)\\b")
+    private val PUBLISH = Regex("\\b(post|posts|publish|comment|comments|tweet|upload|submit|apply|register|sign up|rsvp)\\b")
+    /** Whether [wish] asks for something to go out into the world: to somebody, or for everybody to see. */
+    fun sends(wish: String) = reaches(wish, "") || PUBLISH.containsMatchIn(wish.lowercase(Locale.ENGLISH))
     /** Whether [wish] asks to reach somebody, so that an AI cannot come up with that by itself. */
     fun reaches(wish: String, name: String): Boolean {
         val w = " " + wish.lowercase(Locale.ENGLISH).replace('’', '\'') + " "

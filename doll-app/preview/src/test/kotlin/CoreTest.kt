@@ -45,7 +45,7 @@ class CoreTest {
         assertEquals("Done! The lights are off.", a.text); assertEquals(listOf("screen", "tap 3", "see"), did)
         // What the AI is told it can do.
         val f = asked[0].body!!.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations"); assertEquals(3, f.length())
-        val tap = f.getJSONObject(1).getJSONObject("parametersJsonSchema"); assertEquals("integer", tap.getJSONObject("properties").getJSONObject("item").getString("type")); assertEquals(listOf("item"), tap.getJSONArray("required").toList()); assertFalse(f.getJSONObject(0).has("parametersJsonSchema"))
+        val tap = f.getJSONObject(1).getJSONObject("parametersJsonSchema"); assertEquals("integer", tap.getJSONObject("properties").getJSONObject("item").getString("type")); assertEquals(listOf("item"), tap.getJSONArray("required").let { r -> List(r.length()) { r.get(it) } }); assertFalse(f.getJSONObject(0).has("parametersJsonSchema"))
         // The second letter: earlier talk, the request, the model's own words with signatures, and both results in one turn.
         val c = asked[1].body!!.getJSONArray("contents"); assertEquals(listOf("user", "model", "user", "model", "user"), (0 until c.length()).map { c.getJSONObject(it).getString("role") })
         assertEquals("sig-screen", c.getJSONObject(3).getJSONArray("parts").getJSONObject(0).getString("thoughtSignature"))
@@ -131,6 +131,7 @@ class CoreTest {
     @Test fun `it only writes to people when that was asked for`() {
         assertTrue(Guard.reaches("tell my brother I'm running late", "Ali Khan")); assertTrue(Guard.reaches("is Sara Ahmed free tonight", "Sara Ahmed")); assertTrue(Guard.reaches("WhatsApp the group", "Family"))
         assertFalse(Guard.reaches("play something relaxing", "Mom")); assertFalse(Guard.reaches("what's on my screen", "Boss"))
+        assertTrue(Guard.sends("post this photo on Instagram")); assertTrue(Guard.sends("fill in the form and submit it")); assertTrue(Guard.sends("reply that I'm fine")); assertFalse(Guard.sends("find me a nice café")); assertFalse(Guard.reaches("post this photo on Instagram", "Mom"))
     }
 
     @Test fun `what an AI writes comes out the way a doll talks`() {

@@ -4,37 +4,14 @@ import androidx.compose.ui.geometry.Size
 import kotlin.math.ln
 import kotlin.math.min
 
-/**
- * What the graphics chip does for every dot of a pane of glass. The middle lets the softened landscape through; along
- * the rim the glass is rounded, so the landscape behind it is squeezed together, splits into a hint of colour and
- * catches the light from the upper left. The same text runs on the phone (Android 13 and newer) and in the preview;
- * older phones get the simpler drawing in Glass.kt.
- */
-const val LENS = """
-uniform shader soft;
-uniform shader sharp;
-uniform float2 size;
-uniform float2 org;
-uniform float2 dots;
+private const val SHAPE = """uniform float2 size;
 uniform float2 corner;
 uniform float3 rim;
-uniform float scale;
-uniform float fold;
 uniform float dark;
 uniform float lit;
-uniform float4 milk;
-uniform float4 under;
+uniform float4 milk;"""
 
-float3 behind(float2 p, float clear) {
-    float2 a = (p - org) / scale;
-    float3 c = float3(soft.eval(a / fold).rgb);
-    if (clear > 0.0) {
-        float2 b = floor(a) + 0.5 + clamp((fract(a) - 0.5) * scale * 0.7, -0.5, 0.5);
-        c = mix(c, float3(sharp.eval(b).rgb), clear);
-    }
-    return mix(c, under.rgb, clamp((a.y - dots.y) * 0.5, 0.0, 1.0));
-}
-
+private const val GLASS = """
 half4 main(float2 p) {
     float2 mid = size * 0.5;
     float2 c = p - mid;
@@ -75,6 +52,39 @@ half4 main(float2 p) {
     return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
 }
 """
+
+/**
+ * What the graphics chip does for every dot of a pane of glass. The middle lets the softened landscape through; along
+ * the rim the glass is rounded, so the landscape behind it is squeezed together, splits into a hint of colour and
+ * catches the light from the upper left. The same text runs on the phone (Android 13 and newer) and in the preview;
+ * older phones get the simpler drawing in Glass.kt.
+ */
+const val LENS = """
+uniform shader soft;
+uniform shader sharp;
+uniform float2 org;
+uniform float2 dots;
+uniform float scale;
+uniform float fold;
+uniform float4 under;
+$SHAPE
+float3 behind(float2 p, float clear) {
+    float2 a = (p - org) / scale;
+    float3 c = float3(soft.eval(a / fold).rgb);
+    if (clear > 0.0) {
+        float2 b = floor(a) + 0.5 + clamp((fract(a) - 0.5) * scale * 0.7, -0.5, 0.5);
+        c = mix(c, float3(sharp.eval(b).rgb), clear);
+    }
+    return mix(c, under.rgb, clamp((a.y - dots.y) * 0.5, 0.0, 1.0));
+}
+$GLASS"""
+
+/** The same glass over things that move: whatever has been drawn behind it shines through, already softened. */
+const val PANE = """
+uniform shader content;
+$SHAPE
+float3 behind(float2 p, float clear) { return float3(content.eval(p).rgb); }
+$GLASS"""
 
 /** How the corners of [smooth] look to the lens: how far they reach along the edge, and how square they are. */
 class Corner(size: Size, radius: Float) {

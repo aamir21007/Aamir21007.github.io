@@ -9,11 +9,22 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -21,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import io.github.aamir21007.dolls.R
 import io.github.aamir21007.dolls.ui.Faces
 import io.github.aamir21007.dolls.ui.LENS
+import io.github.aamir21007.dolls.ui.PANE
+import android.graphics.RenderEffect as AndroidEffect
 
 // The few things that differ between the phone and the design preview (see doll-app/preview).
 
@@ -48,6 +61,27 @@ class Lens private constructor(private val glass: Any) {
         private var broken = false
         /** Null where the simpler drawing has to do. */
         fun grind(): Lens? = if (Build.VERSION.SDK_INT < 33 || broken) null else try { Lens(RuntimeShader(LENS)) } catch (e: RuntimeException) { broken = true; Log.w("Dolls", "no lens", e); null }
+    }
+}
+
+/** What has been drawn in one place, to be seen through a pane of glass in another. */
+class Mirror internal constructor(internal val seen: GraphicsLayer, internal val pane: GraphicsLayer)
+/** Null on phones that are too old for it. */
+@Composable fun rememberMirror(): Mirror? { if (Build.VERSION.SDK_INT < 33) return null; val seen = rememberGraphicsLayer(); val pane = rememberGraphicsLayer(); return remember(seen, pane) { Mirror(seen, pane) } }
+/** Shows its content as usual, and lets [m] keep it. */
+fun Modifier.mirrored(m: Mirror?): Modifier = if (m == null) this else drawWithContent { m.seen.record { this@drawWithContent.drawContent() }; drawLayer(m.seen) }
+
+/** Glass that softens and bends whatever a [Mirror] has kept. */
+class Sight private constructor(private val glass: Any) {
+    private var effect: RenderEffect? = null
+    fun set(name: String, vararg v: Float) { if (Build.VERSION.SDK_INT >= 33) (glass as RuntimeShader).setFloatUniform(name, v) }
+    /** Belongs after the last [set]: how soft things look through it, in pixels. */
+    fun polish(haze: Float) { if (Build.VERSION.SDK_INT >= 33) effect = AndroidEffect.createChainEffect(AndroidEffect.createRuntimeShaderEffect(glass as RuntimeShader, "content"), AndroidEffect.createBlurEffect(haze, haze, Shader.TileMode.CLAMP)).asComposeRenderEffect() }
+    /** Draws the pane that lies at [at]. [under] draws what lies even further back. */
+    fun look(s: DrawScope, m: Mirror, at: Offset, under: DrawScope.() -> Unit) = with(s) { m.pane.record { under(); translate(-at.x, -at.y) { drawLayer(m.seen) } }; m.pane.renderEffect = effect; drawLayer(m.pane) }
+    companion object {
+        private var broken = false
+        fun grind(): Sight? = if (Build.VERSION.SDK_INT < 33 || broken) null else try { Sight(RuntimeShader(PANE)) } catch (e: RuntimeException) { broken = true; Log.w("Dolls", "no pane", e); null }
     }
 }
 

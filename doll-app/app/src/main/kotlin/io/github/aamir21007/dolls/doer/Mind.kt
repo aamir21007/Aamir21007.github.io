@@ -139,7 +139,7 @@ Phone: ${Build.MANUFACTURER} with Android ${Build.VERSION.RELEASE}. ${if (h == n
                 t == null -> after("There is no number ${a.optInt("item")}. This is the screen now:")
                 t.secret -> Shown("That is where a password goes. Leave it to the person and say so.")
                 Guard.last(t.label) -> { body.aim(t); Shown("“${t.label}” is the final step and belongs to the person. Stop here and tell them that everything is ready for their own tap.") }
-                SENDS.containsMatchIn(t.label.lowercase()) && !Guard.reaches(wish, "") -> Shown("The person has not asked to send, post or call anything. Do not press this.")
+                SENDS.containsMatchIn(t.label.lowercase()) && !Guard.sends(wish) -> Shown("The person has not asked to send, post or call anything. Do not press this.")
                 else -> { body.step("Tapping “${short(t.label.ifEmpty { "it" })}”"); body.aim(t); delay(360); val ok = h.tap(t, a.optBoolean("long")); after(if (ok) "Pressed “${t.label}”." else "“${t.label}” did not react.") }
             }
         }

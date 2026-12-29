@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.aamir21007.dolls.platform.Film
 import io.github.aamir21007.dolls.platform.Lens
+import io.github.aamir21007.dolls.platform.Mirror
+import io.github.aamir21007.dolls.platform.Sight
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
@@ -94,21 +97,24 @@ private fun DrawScope.behind(b: Backdrop, img: ImageBitmap, at: Offset, bend: Fl
  * clear, bends what lies behind it and catches the light. That is what makes it read as a thick piece of glass and not
  * as a pale rectangle.
  */
-fun Modifier.glass(radius: Dp = 28.dp, high: Boolean = false, tint: Color = Color.Unspecified, shadow: Boolean = true, lit: Float = 0f): Modifier = composed {
-    val b = LocalBackdrop.current; val t = LocalTones.current; var at by remember { mutableStateOf(Offset.Zero) }; val lens = remember { Lens.grind() }
-    onGloballyPositioned { at = it.positionInRoot() }.drawWithCache {
+fun Modifier.glass(radius: Dp = 28.dp, high: Boolean = false, tint: Color = Color.Unspecified, shadow: Boolean = true, lit: Float = 0f, /** What else lies behind it, apart from the landscape. */ through: Mirror? = null, haze: Dp = 6.5.dp): Modifier = composed {
+    val b = LocalBackdrop.current; val t = LocalTones.current; var seat by remember { mutableStateOf(Offset.Zero) }; val self = remember { arrayOfNulls<LayoutCoordinates>(1) }; val lens = remember { Lens.grind() }; val sight = remember(through) { if (through == null) null else Sight.grind() }
+    onGloballyPositioned { self[0] = it; seat = it.positionInRoot() }.drawWithCache {
         val r = radius.toPx(); val shape = smooth(size, r); val milk = if (tint != Color.Unspecified) tint else if (high) t.glassHigh else t.glass
         val corner = Corner(size, r); val lip = min(17.dp.toPx(), corner.reach * 0.86f); val bend = lip * 1.35f
         val depth = (min(size.width, size.height) / 90.dp.toPx()).coerceIn(0.42f, 1f); val rings = if (shadow) List(7) { i -> val g = (i * i * 0.35f + i + 1) * 1.7.dp.toPx() * depth; smooth(Size(size.width + g * 2, size.height + g * 2), r + g) to g } else emptyList()
         lens?.apply { set("size", size.width, size.height); set("corner", corner.reach, corner.power); set("rim", lip, bend, 1.dp.toPx()); set("dark", t.night); set("milk", milk.red, milk.green, milk.blue, milk.alpha) }
+        sight?.apply { set("size", size.width, size.height); set("corner", corner.reach, corner.power); set("rim", lip, bend, 1.dp.toPx()); set("dark", t.night); set("milk", milk.red, milk.green, milk.blue, milk.alpha); set("lit", lit); polish(haze.toPx()) }
         // For older phones: a few rings, each bending the picture more than the one before.
         val steps = 5; val inner = if (lens != null) emptyList() else List(steps) { i -> smooth(size, r, lip * (1f - i / steps.toFloat())) to bend * ((i + 1f) / steps).let { it * it } }
         val line = 1.2.dp.toPx(); val edge = smooth(size, r, line / 2); val rim = Brush.linearGradient(0f to t.rim, 0.30f to t.rim.copy(alpha = t.rim.alpha * 0.34f), 0.62f to t.rim.copy(alpha = t.rim.alpha * 0.14f), 1f to t.rim.copy(alpha = t.rim.alpha * 0.72f), start = Offset.Zero, end = Offset(size.width, size.height))
         val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = if (t.dark) 0.08f else 0.24f), 0.45f to Color.Transparent, 1f to Color.White.copy(alpha = if (t.dark) 0.02f else 0.08f))
         onDrawBehind {
-            b.frame
+            // Something that slides in is not told about every step, so ask for the place itself.
+            b.frame; val at = seat.let { s -> self[0]?.takeIf { it.isAttached }?.positionInRoot() ?: s }
             if (shadow) clipPath(shape, ClipOp.Difference) { val low = 6.dp.toPx() * depth; for ((p, g) in rings) withTransform({ translate(-g, -g + low) }) { drawPath(p, t.shade.copy(alpha = t.shade.alpha * 0.15f * depth)) } }
             val film = b.film; val soft = b.soft; val sharp = b.sharp
+            if (sight != null && through != null && sharp != null) { clipPath(shape) { sight.look(this, through, at) { drawRect(b.under); behind(b, sharp, at, 0f) } }; return@onDrawBehind }
             if (lens != null && film != null && sharp != null) {
                 lens.set("org", b.x - at.x, b.y + b.slide() - at.y); lens.set("scale", b.scale); lens.set("fold", b.fold); lens.set("dots", sharp.width.toFloat(), sharp.height.toFloat()); lens.set("lit", lit); lens.set("under", b.under.red, b.under.green, b.under.blue, 1f)
                 drawPath(shape, lens.brush(film)); return@onDrawBehind

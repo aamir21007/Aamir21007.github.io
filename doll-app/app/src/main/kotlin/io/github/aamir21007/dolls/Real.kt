@@ -135,7 +135,7 @@ class Real(private val a: MainActivity) : Outside {
     override fun pin(label: String, art: IntArray) { if (!Entry.pin(a, label, art)) Toast.makeText(a, "This home screen doesn’t take extra icons.", Toast.LENGTH_LONG).show() }
 
     private var book: Book? = null
-    override suspend fun understands(text: String): Boolean = withContext(Dispatchers.Default) { val b = book ?: Phone.book(a, store).also { book = it }; runCatching { Brain(b).understand(listOf(text)) }.getOrNull() != null }
+    override suspend fun understands(text: String): Boolean = withContext(Dispatchers.Default) { val b = book ?: Phone.book(a, store).also { book = it }; store.smart && keyed || runCatching { Brain(b).understand(listOf(text)) }.getOrNull() != null }
 
     override fun copy(text: String) { a.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Details", text)); if (Build.VERSION.SDK_INT < 33) Toast.makeText(a, "Copied", Toast.LENGTH_SHORT).show() }
     override val keyed get() = Secret.key.isNotEmpty()

@@ -1,21 +1,37 @@
 package io.github.aamir21007.dolls.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 import io.github.aamir21007.dolls.ui.Faces
 import io.github.aamir21007.dolls.ui.LENS
+import io.github.aamir21007.dolls.ui.PANE
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Picture
+import org.jetbrains.skia.PictureRecorder
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
@@ -48,6 +64,29 @@ class Lens private constructor(private val glass: RuntimeShaderBuilder) {
     fun set(name: String, vararg v: Float) { when (v.size) { 1 -> glass.uniform(name, v[0]); 2 -> glass.uniform(name, v[0], v[1]); 3 -> glass.uniform(name, v[0], v[1], v[2]); else -> glass.uniform(name, v[0], v[1], v[2], v[3]) } }
     fun brush(f: Film): Brush { glass.child("sharp", f.sharp); glass.child("soft", f.soft); return ShaderBrush(glass.makeShader()) }
     companion object { private val effect by lazy { RuntimeEffect.makeForShader(LENS) }; fun grind(): Lens? = if (modern) Lens(RuntimeShaderBuilder(effect)) else null }
+}
+
+class Mirror internal constructor() { internal var seen: Picture? = null }
+@Composable fun rememberMirror(): Mirror? = if (modern) remember { Mirror() } else null
+fun Modifier.mirrored(m: Mirror?): Modifier = if (m == null) this else drawWithContent {
+    val r = PictureRecorder(); detour(r.beginRecording(Rect.makeWH(size.width, size.height)).asComposeCanvas()) { drawContent() }
+    val p = r.finishRecordingAsPicture(); m.seen = p; drawContext.canvas.nativeCanvas.drawPicture(p)
+}
+/** This version of Compose has no layers to record into, so its canvas is swapped for a moment. */
+private fun ContentDrawScope.detour(to: Canvas, go: () -> Unit) {
+    val inner = javaClass.getDeclaredField("canvasDrawScope").apply { isAccessible = true }.get(this) as CanvasDrawScope; val p = CanvasDrawScope::class.java.getMethod("getDrawParams").invoke(inner)
+    val set = p.javaClass.getMethod("setCanvas", Canvas::class.java); val was = drawContext.canvas; set.invoke(p, to); try { go() } finally { set.invoke(p, was) }
+}
+class Sight private constructor(private val glass: RuntimeShaderBuilder) {
+    private var haze = 0f
+    fun set(name: String, vararg v: Float) { when (v.size) { 1 -> glass.uniform(name, v[0]); 2 -> glass.uniform(name, v[0], v[1]); 3 -> glass.uniform(name, v[0], v[1], v[2]); else -> glass.uniform(name, v[0], v[1], v[2], v[3]) } }
+    fun polish(haze: Float) { this.haze = haze }
+    fun look(s: DrawScope, m: Mirror, at: Offset, under: DrawScope.() -> Unit) = with(s) {
+        val c = drawContext.canvas.nativeCanvas; val sigma = 0.57735f * haze + 0.5f; val soft = ImageFilter.makeBlur(sigma, sigma, FilterTileMode.CLAMP)
+        c.saveLayer(Rect.makeWH(size.width, size.height), Paint().apply { imageFilter = if (filming) ImageFilter.makeRuntimeShader(glass, "content", soft) else soft })
+        under(); c.translate(-at.x, -at.y); m.seen?.let { c.drawPicture(it) }; c.restore(); Unit
+    }
+    companion object { private val effect by lazy { RuntimeEffect.makeForShader(PANE) }; fun grind(): Sight? = if (modern) Sight(RuntimeShaderBuilder(effect)) else null }
 }
 
 private val dir = File(System.getProperty("fonts") ?: "../app/src/main/res/font")
