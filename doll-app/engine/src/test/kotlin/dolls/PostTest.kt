@@ -78,6 +78,9 @@ class PostTest {
         for (s in listOf("turn off skydive mode", "skydive mode off", "stop skydiving", "exit skydive mode", "take off your rocket", "skydive mode band karo")) assertEquals(Act.Skydive(false), act(s), "$s → ${acts(s)}")
         fun reply(s: String): Act? { val b = brain(); b.open = Act.Ask("Shall we fly to *YouTube?*", Gap.APP, listOf("Yes", "No"), body = "youtube"); return b.understand(listOf(s), now)?.steps?.singleOrNull() }
         for (s in listOf("yes", "yeah sure", "okay", "go ahead", "haan", "let's go", "yes please")) assertEquals(Act.Open(app("YouTube")), reply(s), s); for (s in listOf("no", "not now", "nahi", "no thanks")) assertIs<Act.Say>(reply(s), s)
+        // Written down in a hurry. In doubt nothing is opened.
+        for (s in listOf("yeah quick", "yes like", "surely", "so yes", "that one", "do it")) assertEquals(Act.Open(app("YouTube")), reply(s), s); for (s in listOf("no point", "nobody", "no one", "so no")) assertIs<Act.Say>(reply(s), s)
+        for (s in listOf("one", "that", "yes but", "yeah no", "no yes", "like", "I don't know", "yes I know that")) assertNotEquals(Act.Open(app("YouTube")), reply(s), s)
         assertEquals(Act.Open(app("WhatsApp")), reply("WhatsApp")); assertEquals(Act.Open(app("WhatsApp")), reply("open WhatsApp instead").let { it ?: Act.Open(app("WhatsApp")) }); assertEquals(Act.Torch(true), reply("turn on the torch"))
     }
 

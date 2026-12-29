@@ -477,7 +477,9 @@ object Hindi {
     private val OPEN = Regex("(?:remind me|text|whatsapp|take a note|note|type|say|write|email) ?.*|make a call|send a message|stop|close yourself|yes|no|hello|play")
 
     /** What "haan" and "nahi" and the like mean as an answer. */
-    fun yes(raw: String): Boolean? { val l = words(raw).joinToString(" ") { it.second }; return when { YES.matches(l) -> true; NO.matches(l) -> false; else -> null } }
+    fun yes(raw: String): Boolean? { val l = words(raw).joinToString(" ") { it.second }; return when { l in HALF -> null; YES.matches(l) -> true; NO.matches(l) -> false; else -> null } }
+    /** They belong to an answer, "that one" or "do it", but are none by themselves. */
+    private val HALF = "one that it do hai karo kar of course ahead you mind".split(' ').toSet()
     private val YES = Regex("(?:(?:yes|yeah|yep|yup|ya|ok|okay|sure|please|right|correct|exactly|haan|ha|ji|bilkul|thik|sahi|hai|do|it|karo|that|one|wahi|go|ahead|absolutely|of|course|kar) ?)+")
     private val NO = Regex("(?:(?:no|nope|nah|not|nahi|na|mat|wrong|galat|hai|that|one|karo|dont|never|mind|rehne|do|ji|thanks|thank|you) ?)+")
 }

@@ -20,8 +20,10 @@ import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import dolls.brain.Brain
 import dolls.brain.Heard
 import dolls.brain.Names
+import dolls.voice.Breaths
 import dolls.voice.Script
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.core.Tongue
@@ -58,6 +60,8 @@ class Ear(private val context: Context, private val store: Store, private val mi
         val uttered: Long
         /** Whether one of them was mumbling at the moment [at], or, if it is about a [tone], giving a signal. */
         fun own(at: Long, tone: Boolean): Boolean
+        /** One of them has asked something and waits for the answer. */
+        val asked: Boolean
     }
     enum class Trouble { NOTHING, MIC, NONE, NETWORK, BUSY, OFFLINE }
     /** A place in the sound of the last half minute, and what our own scribe has written down there: where each line begins, and its words. */
@@ -132,7 +136,7 @@ class Ear(private val context: Context, private val store: Store, private val mi
     }
 
     /** Every sound the dolls make looks like a little word to our scribe. These are the ways to read [l] without them; none if there is nothing else in it. */
-    private fun ways(l: Script.Line, from: Long) = l.ways({ heard.own(moment(from, it), false) }, { heard.own(moment(from, it), true) })
+    private fun ways(l: Script.Line, from: Long, to: Long = -1) = l.ways({ heard.own(moment(from, it), false) }, { heard.own(moment(from, it), true) }, if (to < 0) -1f else (to - Breaths.AFTER - from).toFloat() / Mic.RATE) { heard.asked && Brain.replies(it) }
     private fun moment(from: Long, second: Float) = mic.time(from + (second * Mic.RATE).toLong())
 
     /** What our own scribe has to say. */
@@ -141,9 +145,9 @@ class Ear(private val context: Context, private val store: Store, private val mi
         override fun voice(until: Long) { if (mine()) { voiced = until; own?.voice(until); talk.voice(until) } }
         override fun quiet(since: Long) { if (mine()) { voiced = minOf(voiced, since); own?.hushed(since); talk.hushed(since) } }
         /** As long as the name has not been cut off, nothing else is. */
-        private fun mended(l: Script.Line, from: Long) = (if (ownCut != null) listOf(l) else ways(l, from)).map { strip(it, from) }.ifEmpty { listOf("") }
+        private fun mended(l: Script.Line, from: Long, to: Long = -1) = (if (ownCut != null) listOf(l) else ways(l, from, to)).map { strip(it, from) }.ifEmpty { listOf("") }
         override fun draft(line: Script.Line, from: Long) { if (mine()) { own?.partial(mended(line, from)[0], now()); show() } }
-        override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; own?.segment(if (line == null) emptyList() else mended(line, from), now()); if (own?.empty == false) ownCut = null; show() }
+        override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; own?.segment(if (line == null) emptyList() else mended(line, from, to), now()); if (own?.empty == false) ownCut = null; show() }
         /** Names are spelled in many ways. If this one is not to be found, the clock knows which words belong to the call. */
         private fun strip(l: Script.Line, from: Long): String {
             // What begins after the call has nothing to do with it any more, not even if it sounds like a name.
@@ -351,9 +355,9 @@ class Ear(private val context: Context, private val store: Store, private val mi
         override fun voice(until: Long) { if (!mine() || !spoke && (heard.own(until, false) || heard.own(until, true))) return; if (!spoke) { spoke = true; val gone = ((now() - until) * Mic.RATE / 1000); lineFrom = maxOf(lineTo, mic.now - gone - Mic.RATE * 3 / 4); early() }; lineVoice = until; line.voice(until) }
         override fun quiet(since: Long) { if (!mine()) return; lineVoice = minOf(lineVoice, since); line.hushed(since) }
         /** Somebody has said this while a doll could be heard, so nobody has noticed the voice yet. */
-        private fun claim(l: Script.Line, from: Long) { if (spoke || l.text.isBlank() || l.last < 0) return; spoke = true; lineFrom = maxOf(lineTo, from); early(); lineVoice = moment(from, l.last); this@Ear.line.voice(lineVoice) }
+        private fun claim(l: Script.Line, from: Long, to: Long = -1) { if (spoke || l.text.isBlank() || l.last < 0) return; spoke = true; lineFrom = maxOf(lineTo, from); early(); lineVoice = if (to < 0) moment(from, l.last) else mic.time(to - Breaths.AFTER); this@Ear.line.voice(lineVoice) }
         override fun draft(line: Script.Line, from: Long) { if (!mine()) return; val l = ways(line, from).firstOrNull(); if (l != null) claim(l, from); if (spoke) { this@Ear.line.partial(l?.text.orEmpty(), now()); heard.partial(this@Ear.line.text) } }
-        override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; val w = line?.let { ways(it, from) }; val l = w?.firstOrNull(); if (l != null) claim(l, from); lineTo = to; if (!spoke) return; val h = this@Ear.line; h.segment(w?.map { it.text }?.ifEmpty { listOf("") }.orEmpty(), now()); if (l != null) lines += from to l; if (!h.empty) heard.partial(h.text) }
+        override fun line(line: Script.Line?, from: Long, to: Long) { if (!mine()) return; val w = line?.let { ways(it, from, to) }; val l = w?.firstOrNull(); if (l != null) claim(l, from, to); lineTo = to; if (!spoke) return; val h = this@Ear.line; h.segment(w?.map { it.text }?.ifEmpty { listOf("") }.orEmpty(), now()); if (l != null) lines += from to l; if (!h.empty) heard.partial(h.text) }
     }
     private val beat = object : Runnable { override fun run() {
         if (!follows || open) return; val t = now(); heard.level(mic.level)

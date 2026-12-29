@@ -990,6 +990,7 @@ class Show(private val service: DollService, private val store: Store) : Stage, 
     override val deaf get() = talker.loud && !phones.on
     override val uttered get() = if (phones.on) 0L else maxOf(voice.until, talker.ended)
     override fun own(at: Long, tone: Boolean) = !phones.on && voice.heard(at, !tone)
+    override val asked get() = idea != null || brain.open != null
 
     /** A new page has been read: what stands on it can be asked for by name, and an app that was opened is remembered for later. */
     private fun seen(p: Hands.Page) {

@@ -420,7 +420,7 @@ class Brain(var book: Book = Book()) {
             // Only the words were missing. "Never mind" and clear commands are none.
             Gap.HERE -> if (fresh != null && fresh.score > 0.95f && fresh.steps[0].let { it is Act.Hand || it is Act.Open || it is Act.Quit || it is Act.Skydive }) null else plan(Act.Here(Grammar.tidy(raw.replace(Regex("^(?:(?:write|type|say|send)(?: that| this)?|just|that) (?=\\S)", RegexOption.IGNORE_CASE), ""))))
             // "Shall I open YouTube?" Yes, no, or another one.
-            Gap.APP -> { val app = book.apps.firstOrNull { it.id == ask.body }; val yes = Hindi.yes(raw) ?: if (AGREES.matches(p.line)) true else if (REFUSES.matches(p.line)) false else null
+            Gap.APP -> { val app = book.apps.firstOrNull { it.id == ask.body }; val yes = Hindi.yes(raw) ?: if (AGREES.matches(p.line)) true else if (REFUSES.matches(p.line)) false else if ((fresh?.score ?: 0f) >= 0.8f) null else if (NEARLY.matches(p.line)) true else if (HARDLY.matches(p.line)) false else null
                 if (yes == true && app != null) plan(Act.Open(app)) else if (yes == false) plan(Act.Say("Okay! Just say where to.", "NOD")) else Grammar.app(p.trimmed().withoutTail().line, book)?.takeIf { it.second > 0.9f && p.size < 5 }?.let { plan(Act.Open(it.first)) } }
             Gap.NOTE -> plan(Act.Note(Grammar.tidy(raw)))
             Gap.LIST -> read("add $raw to my list", now, 3)
@@ -440,6 +440,12 @@ class Brain(var book: Book = Book()) {
         private val WISHES = "you want like need love wish have".split(' ').toSet()
         private val FACTS = setOf(Fact.TIME, Fact.DATE, Fact.BATTERY, Fact.STORAGE, Fact.JOKE, Fact.FACT)
         private val AGREES = Regex("(?:oh |so |well |um |uh )*(?:yes|yeah|yep|yup|ya|yah|sure|okay|ok|alright|right|go|go ahead|go for it|do it|open it|please|please do|yes please|of course|definitely|absolutely|lets go|lets do it|why not|perfect|great|fine|correct|exactly|good idea|sounds good|fly|take off|you can|lets fly)(?: (?:please|do it|go ahead|open it|sure|go|fly|that one|thats it|do that|lets go))*")
+        /** A quick "yeah" is written down as "yeah quick" or "yes like", a "sure" as "surely". */
+        private val NEARLY = Regex("(?:oh |so |well |um |uh )*(?:yes|yeah|yep|yup|sure|surely)(?: (?!(?:but|no|not|nope|wait|later|dont|stop|never|cancel|and|or|if|when)$)\\w+)?")
+        /** A quick "nope" is written down as "no point", "no one" or "nobody". */
+        private val HARDLY = Regex("(?:oh |so |well |um |uh |ah )*(?:nobody|(?:no|nope|nah) \\w+)")
+        /** Whether [text] is a yes or a no and nothing else. */
+        fun replies(text: String) = Phrase(text).line.let { AGREES.matches(it) || REFUSES.matches(it) }
         private val REFUSES = Regex("(?:oh |so |well |um |uh )*(?:no|nope|nah|not now|no thanks|no thank you|dont|do not|later|maybe later|not that|not that one|something else|another one|a different one|none|nothing|leave it|never mind|nevermind|cancel|stop)(?: (?:thanks|thank you|now|please|dont|not now|later))*")
         private val VERBLESS = Regex("(?:(?:a|the) )?(?:new|another|next)? ?(?:message|chat|text|comment|post|reply|email|mail|note)")
         private val TOUCH = Regex("((?:(?:open|tap|press|click|hit|select|choose|push|touch|go to|show|show me|pick|switch to|enter|use|start|check|see|view|take me to|go into|jump to|find|turn to|move to)(?: up)?(?: on| to| in| into)? )?)(?:(?:the|my|this|that|your|a|an) )*(.+?)( (?:button|icon|tab|option|section|link|field|logo))?")

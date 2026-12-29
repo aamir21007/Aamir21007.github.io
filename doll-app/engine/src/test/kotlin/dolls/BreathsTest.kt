@@ -1,5 +1,6 @@
 package dolls
 
+import dolls.brain.Brain
 import dolls.voice.Breaths
 import dolls.voice.Script
 import kotlin.test.Test
@@ -89,6 +90,16 @@ class ScriptTest {
         // Never cut any further than to a question or an order: "cute the phone" is not about calling somebody.
         assertEquals(listOf("Cute the phone"), Script.line(arrayOf("▁CUTE", "▁THE", "▁PHONE"), floatArrayOf(0.1f, 0.3f, 0.5f)).all({ false }, { true })); assertEquals("What's the time", Script.line(arrayOf("▁WISH", "▁WHAT'S", "▁THE", "▁TIME"), floatArrayOf(0.1f, 0.4f, 0.8f, 1f)).all({ false }, { it < 0.5f })[0])
         assertEquals("What's the weather like today", Script.tidy("WHAT'S THE WEATHER LIKE TO-DAY"))
+    }
+    @Test fun `somebody who says yes as soon as a doll has asked is heard`() {
+        fun Script.Line.all(end: Float, asked: Boolean = false) = ways({ it < 1f }, end = end) { asked && Brain.replies(it) }.map { it.text }
+        val yes = Script.line(arrayOf("▁YES"), floatArrayOf(0f)); val so = Script.line(arrayOf("▁SO", "▁YES"), floatArrayOf(0f, 0.8f)); val no = Script.line(arrayOf("▁OH", "▁NO", "▁THANKS"), floatArrayOf(0f, 0.6f, 0.8f))
+        // Nobody but the doll: the voice is over when the doll is.
+        assertEquals(emptyList(), yes.all(0.9f)); assertEquals(emptyList(), yes.all(0.9f, true)); assertEquals(emptyList(), so.all(0.9f)); assertEquals(emptyList(), so.all(-1f))
+        // The voice goes on when the doll is silent already, so somebody else had the last word.
+        assertEquals(listOf("Yes"), yes.all(1.2f)); assertEquals(listOf("Yes", "So yes"), so.all(1.2f)); assertTrue("No thanks" in no.all(1.4f))
+        // In the middle of the question.
+        assertEquals("Yes", so.all(0.9f, true)[0]); assertEquals("No thanks", no.all(0.9f, true)[0])
     }
     @Test fun `an order is never taken for a mumble, and a mumble never for an order`() {
         for (t in listOf("Stop", "So stop it", "Never mind", "Be quiet", "Go back", "Open the camera", "So open YouTube", "Send hello to mom", "Call mom", "Text Sam I am late", "Pause", "Set an alarm for seven", "Turn on the torch", "Play some music", "Scroll down")) assertTrue(Script.order(t.split(' ')) >= 0, t)

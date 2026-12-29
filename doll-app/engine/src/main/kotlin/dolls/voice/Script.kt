@@ -45,13 +45,20 @@ object Script {
          * every moment at which one was mumbling, [tone] for the signal tones. Their sounds look like a little word or
          * two at the beginning. Where the first real word comes after that, only the meaning can tell, and that is up to
          * the brain. Empty: this was nobody but a doll.
+         *
+         * Whoever says "yes" as soon as a doll has asked is written down as if it had been said by the doll. But then the
+         * voice goes on until [end], when the doll is silent already. And if an answer is being waited for, [reply] knows
+         * what one looks like.
          */
-        fun ways(own: (Float) -> Boolean, tone: (Float) -> Boolean = { false }): List<Line> {
+        fun ways(own: (Float) -> Boolean, tone: (Float) -> Boolean = { false }, end: Float = -1f, reply: (String) -> Boolean = { false }): List<Line> {
             val w = text.split(' '); if (text.isBlank() || at.size != w.size) return listOf(this)
+            fun doll(t: Float) = own(t) || tone(t)
             fun mine(i: Int) = own(at[i]) || w[i].lowercase() in TONES && tone(at[i])
-            val lead = w.indices.firstOrNull { !own(at[it]) && !tone(at[it]) } ?: w.size; if (lead == 0) return listOf(this)
-            val o = order(w); val sure = w.indices.firstOrNull { !mine(it) } ?: w.size; if (o < 0 && sure == w.size) return emptyList()
-            val cuts = LinkedHashSet<Int>(); if (o in 0..lead) cuts += o; cuts += sure; for (n in 1..3) { cuts += sure - n; if (w.getOrNull(sure + n)?.lowercase() in ASKING) cuts += sure + n }
+            val lead = w.indices.firstOrNull { !doll(at[it]) } ?: w.size; if (lead == 0) return listOf(this)
+            // A mumble can sound like "yes". It never sounds like something and then "yes".
+            val o = order(w); val r = (1 until w.size).firstOrNull { reply(w.drop(it).joinToString(" ")) } ?: -1
+            val sure = w.indices.firstOrNull { !mine(it) } ?: w.size; if (o < 0 && r < 0 && sure == w.size && (end < 0 || doll(end))) return emptyList()
+            val cuts = LinkedHashSet<Int>(); if (o in 0..lead) cuts += o; if (r > 0) cuts += r; cuts += sure; for (n in 1..3) { cuts += sure - n; if (w.getOrNull(sure + n)?.lowercase() in ASKING) cuts += sure + n }
             return (cuts.filter { it in 1..minOf(lead, w.size - 1) || it == 0 && it == o }.take(5) + 0).distinct().map(::from)
         }
     }
