@@ -79,7 +79,7 @@ fun BoxScope.Naming(way: Way) {
         Choice(listOf(false, true), own, { if (it) "Make your own" else "Ready-made" }) { own = it }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) { if (!own) {
             NameAndIcon(name, icon, { name = it }, { icon = it }) { own = true }
-            Txt("The home screen may blink while it changes. If the old icon vanishes from it, you’ll find the new one among your apps.", Type.NOTE, t.soft)
+            Txt("Icon gone afterwards? Look in your app list.", Type.NOTE, t.soft)
         } else OwnIcon() }
         if (!own) Knob(if (name == store.appName && icon == store.appIcon) "That’s the one you have" else "Use this one", Modifier.fillMaxWidth(), "check", Look2.FILLED, enabled = name != store.appName || icon != store.appIcon) { o.wear(name, icon); way.naming = false }
     }

@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -223,7 +225,22 @@ private fun Mixer(now: Int, pick: (Int?) -> Unit) {
 fun Slide(value: Float, label: String, track: Brush? = null, bead: Color = Color.White, done: () -> Unit = {}, change: (Float) -> Unit) {
     val t = LocalTones.current; val set by rememberUpdatedState(change); val end by rememberUpdatedState(done); var down by remember { mutableStateOf(false) }; val k by animateFloatAsState(if (down) 1f else 0f, spring(0.55f, 500f))
     Canvas(Modifier.fillMaxWidth().height(34.dp).pointerInput(Unit) {
-        awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); val c = e.changes[0]; val r = 15.dp.toPx(); if (c.pressed && !c.isConsumed) { if (!c.previousPressed) down = true; val far = abs(c.position.x - c.previousPosition.x); if (!c.previousPressed || far > 0f) { set(((c.position.x - r) / (size.width - 2 * r)).coerceIn(0f, 1f)) }; c.consume() } else if (c.previousPressed) { down = false; end() } } }
+        awaitEachGesture {
+            val first = awaitFirstDown(); val r = 15.dp.toPx(); fun to(x: Float) = set(((x - r) / (size.width - 2 * r)).coerceIn(0f, 1f))
+            down = true; var sliding = false
+            // Sideways is sliding and a tap picks a spot. A finger on its way up or down the page is scrolling: hands off.
+            while (true) {
+                val p = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
+                if (!sliding) {
+                    val dx = abs(p.position.x - first.position.x); val dy = abs(p.position.y - first.position.y)
+                    if (p.isConsumed || (dy > viewConfiguration.touchSlop && dy > dx)) break
+                    if (dx > viewConfiguration.touchSlop) sliding = true else if (!p.pressed) { to(p.position.x); end(); break } else continue
+                }
+                if (!p.pressed) break
+                to(p.position.x); p.consume()
+            }
+            down = false; if (sliding) end()
+        }
     }) {
         val r = 15.dp.toPx(); val x = r + (size.width - 2 * r) * value; val h = 12.dp.toPx(); val bar = smooth(Size(size.width, h), h / 2)
         withTransform({ translate(0f, (size.height - h) / 2) }) { if (track != null) drawPath(bar, track) else { drawPath(bar, t.sunk); drawPath(smooth(Size(x + h / 2, h), h / 2), t.moss) }; drawPath(bar, Color(0x1F17302C), style = Stroke(1.dp.toPx())) }

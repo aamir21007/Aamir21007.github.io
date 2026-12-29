@@ -183,9 +183,9 @@ if not BRIEF:
     sh("input", "keyevent", "3"); time.sleep(1.5); strip("hands-text", 6, 1.0, first=ordering("text 5551234 I am running late")); strip("hands-text-sent", 6, 1.0)
     check("messaging" in front(), "the message went to the messages app")
     # The same once more, but stopped in time.
-    sh("input", "keyevent", "3"); time.sleep(2); order("text 5551234 do not send this"); time.sleep(1.6); shot("careful"); b = doll(); order("stop"); time.sleep(5); shot("careful-stopped"); check("messaging" not in front(), "a message can still be stopped")
+    sh("input", "keyevent", "3"); time.sleep(2); b = doll(); order("text 5551234 do not send this"); time.sleep(1.0); order("stop"); time.sleep(5); shot("careful-stopped"); check("messaging" not in front(), "a message can still be stopped")
     # And once by simply picking the doll up.
-    order("text 5551234 do not send this either"); time.sleep(1.8); b = doll() or b
+    sh("input", "keyevent", "3"); time.sleep(2); order("text 5551234 do not send this either"); time.sleep(1.0); b = doll() or b
     sh("input", "swipe", str((b[0] + b[2]) // 2), str(int(b[3] - (b[3] - b[1]) * 0.3)), str(W // 2), str(int(H * 0.4)), "500"); time.sleep(0.6); shot("careful-grabbed"); time.sleep(4.5); check("messaging" not in front(), "picking the doll up stops a message")
     # Dolls step out of the picture for a screenshot.
     order("take a screenshot"); time.sleep(4.5); f = sh("ls -t /sdcard/Pictures/Screenshots/* /sdcard/DCIM/Screenshots/* 2>/dev/null | head -1").strip()
@@ -228,7 +228,13 @@ sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); shot("app-hom
 for name in ("Dolls", "Tricks", "Settings"):
     press(name, exact=True, wait=1.6); shot("app-" + name.lower()); cpu("page " + name, 3)
     if name != "Dolls": scroll("the page " + name); shot(f"app-{name.lower()}-2")
-    if name == "Settings" and not BRIEF: scroll("the page Settings"); shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
+    if name == "Settings" and not BRIEF:
+        m = find("Mumbling"); percent = lambda: [n.get("text") for n in nodes() if re.fullmatch(r"\d+%", n.get("text", ""))]
+        if check(m is not None, "the mumbling slider is in sight"):
+            # A swipe that starts on the slider itself scrolls the page and leaves the volume alone.
+            was = percent(); y = m[3] + 60; x = str(int(beside(y))); sh("input", "swipe", x, str(y), x, str(y - 500), "400"); time.sleep(1)
+            after = find("Mumbling"); check(after is None or after[1] < m[1] - 40, "a swipe from a slider scrolls"); check(percent() in (was, []), "scrolling over a slider leaves it alone")
+        shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
 if not BRIEF:
     press("Home", exact=True, wait=1.5); other = "night" if find("Switch to night") else "day"; press("Switch to " + other, wait=2.5); shot("app-" + other); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
     sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "name"); time.sleep(3)
