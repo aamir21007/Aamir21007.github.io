@@ -3,8 +3,6 @@ package io.github.aamir21007.dolls.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +27,7 @@ fun Tricks() {
     val store = LocalStore.current; val o = LocalOutside.current; val way = LocalWay.current; val t = LocalTones.current
     val subjects = Examples.subjects.filter { !it.hands || o.canPress }
     Page(2, "Tricks") {
-        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) { Txt("Hold a doll and say it, or tap it here.", Type.BODY, t.soft, Modifier.padding(start = 12.dp, bottom = 2.dp)); for ((r, row) in subjects.chunked(2).withIndex()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(11.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) { Txt("Hold a doll and say it, type it, or tap it here.", Type.BODY, t.soft, Modifier.padding(start = 12.dp, bottom = 2.dp)); for ((r, row) in subjects.chunked(2).withIndex()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(11.dp)) {
             for ((c, s) in row.withIndex()) { val i = r * 2 + c; Card(s, tint(i), Modifier.weight(1f).fillMaxHeight()) { way.sheet = { Says(s) } } }
             if (row.size == 1) Spacer(Modifier.weight(1f))
         } }
@@ -71,12 +69,20 @@ private fun SheetTitle(title: String, note: String? = null) { val t = LocalTones
 /** What to say about one subject. Tapping a line does it, unless it would reach another person. */
 @Composable
 internal fun Says(s: Subject) {
-    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val people = s === Examples.subjects[0]
-    SheetTitle(s.title, if (people) "Say one with a name from your contacts. You always see it first, and can still stop it." else if (s.hands && !o.access.hands) "They need their hands for this. You can switch them on in the settings." else "Tap one to try it now")
-    Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-        for ((i, x) in s.says.withIndex()) { if (i > 0) Rule(); Row(Modifier.fillMaxWidth().then(if (people || s.hands) Modifier else Modifier.press(x, give = 0.98f) { way.sheet = null; o.say(x) }).padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Txt("“$x”", Type.BODY, modifier = Modifier.weight(1f)); if (!people && !s.hands) Glyph("next", 17.dp, t.faint) } }
+    val t = LocalTones.current; val o = LocalOutside.current; val way = LocalWay.current; val people = s === Examples.subjects[0]; val store = LocalStore.current; val scope = rememberCoroutineScope(); val lost = s.ai && !(o.keyed && store.smart); val handless = s.hands && !o.access.hands
+    SheetTitle(s.title, when {
+        people -> "Tap one to put in a name from your contacts. " + if (store.pause) "You have a few seconds to stop it." else "It goes out right away; say “stop” to call it off."
+        handless -> "They need their hands for this. You can switch them on in the settings."
+        s.hands -> "Say one while the other app is open"
+        lost -> "These go to Gemini, so they need a key first. It’s free, and set up in a minute or two."
+        else -> "Tap one to try it now"
+    })
+    /** Puts the words on the bar of the first page, ready to be changed. */
+    fun write(x: String) { way.sheet = null; way.follow("type/$x") { scope.launch { it() } } }
+    Column(Modifier.fillMaxWidth().scrolls(460.dp)) {
+        for ((i, x) in s.says.withIndex()) { if (i > 0) Rule(); Row(Modifier.fillMaxWidth().then(if (s.hands || lost) Modifier else Modifier.press(x, give = 0.98f) { if (people) write(x) else { way.sheet = null; o.say(x) } }).padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Txt("“$x”", Type.BODY, modifier = Modifier.weight(1f)); if (people) Glyph("text", 17.dp, t.faint) else if (!s.hands && !lost) Glyph("next", 17.dp, t.faint) } }
     }
-    if (people || s.hands) { Spacer(Modifier.height(12.dp)); Knob(if (s.hands && !o.access.hands) "Give them hands" else "Say one now", Modifier.fillMaxWidth(), if (s.hands && !o.access.hands) "hand" else "mic", Look2.FILLED) { way.sheet = null; if (s.hands && !o.access.hands) o.ask(Need.HANDS) else o.talk() } }
+    if (people || s.hands || lost) { Spacer(Modifier.height(12.dp)); Knob(if (lost) "Set up Gemini" else if (handless) "Give them hands" else "Say one now", Modifier.fillMaxWidth(), if (lost) "key" else if (handless) "hand" else "mic", Look2.FILLED) { if (lost) way.sheet = { KeySheet() } else if (handless) way.sheet = { HandsTalk { way.sheet = null } } else { way.sheet = null; o.talk() } } }
 }
 
 /** Building a command of one's own. */
@@ -86,12 +92,12 @@ internal fun Recipes(old: Recipe?) {
     var says by remember { mutableStateOf(old?.says?.joinToString(", ").orEmpty()) }; val steps = remember { mutableStateListOf<String>().also { it += old?.steps ?: emptyList() } }; var next by remember { mutableStateOf("") }; var puzzled by remember { mutableStateOf(false) }
     fun add() { val x = next.trim(); if (x.isEmpty()) return; scope.launch { if (o.understands(x)) { steps += x; next = ""; puzzled = false } else puzzled = true } }
     SheetTitle(if (old == null) "A new trick" else "Your trick")
-    Column(Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().scrolls(500.dp), Arrangement.spacedBy(10.dp)) {
         Txt("When I say", Type.NOTE, t.soft); Field(says, "Bedtime, good night everyone") { says = it }
         Txt("they do", Type.NOTE, t.soft)
         for ((i, x) in steps.withIndex()) Row(Modifier.fillMaxWidth().drawBehind { drawPath(smooth(size, 18.dp.toPx()), t.sunk) }.padding(start = 16.dp, end = 7.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Txt("${i + 1}", Type.BODY, t.moss, weight = FontWeight.Bold); Txt(x, Type.BODY, modifier = Modifier.weight(1f)); Round("cross", "Remove step") { steps.removeAt(i) } }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Field(next, if (steps.isEmpty()) "Set the brightness to 10 percent" else "And then…", Modifier.weight(1f)) { next = it; puzzled = false }; Box(Modifier.press("Add step", give = 0.88f) { add() }.size(50.dp).filled(t.moss, 18.dp), Alignment.Center) { Glyph("plus", 22.dp, t.mossInk) } }
-        if (puzzled) Txt("They don’t know that one. Anything from the Tricks page works here.", Type.NOTE, t.persimmon)
+        if (puzzled) Txt("They don’t know that one. Anything from the Tricks page works here" + (if (o.keyed) "." else ", and with Gemini nearly everything else."), Type.NOTE, t.persimmon)
     }
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
         if (old != null) Knob("Forget it", Modifier.weight(1f), "trash", Look2.QUIET) { store.recipes = store.recipes.filter { it !== old }; way.sheet = null }
@@ -108,7 +114,7 @@ internal fun Lines() { val store = LocalStore.current; Papers("Your own lines", 
 private fun Papers(title: String, hint: String, all: () -> List<String>, note: String? = null, set: (List<String>) -> Unit) {
     val t = LocalTones.current; var next by remember { mutableStateOf("") }; val list = all()
     SheetTitle(title, note)
-    Column(Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().scrolls(400.dp)) {
         for ((i, x) in list.withIndex()) { if (i > 0) Rule(); Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Txt(x, Type.BODY, modifier = Modifier.weight(1f)); Round("cross", "Remove $x") { set(list.filterIndexed { k, _ -> k != i }) } } }
         if (list.isEmpty()) Txt("Nothing here yet.", Type.BODY, t.faint, Modifier.padding(vertical = 10.dp))
     }

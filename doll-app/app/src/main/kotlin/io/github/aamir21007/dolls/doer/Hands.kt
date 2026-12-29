@@ -37,7 +37,18 @@ interface Hands {
     /** Draws a spark from the doll to the thing it is about to press. */
     fun spark(fromX: Int, fromY: Int, t: Target)
 
-    class Target(val label: String, val at: Rect, val node: Any?)
+    // For the AI, which has to know what it is looking at:
+
+    /** Everything on the screen in words. What can be pressed has a number: its place in [Page.items], counted from 1. */
+    fun look(): Page
+    /** A picture of the screen, or null if there is none to be had. */
+    suspend fun see(): String?
+    /** Writes into [into], or wherever the cursor is, replacing what is there. Never into a password. */
+    fun fill(into: Target?, text: String): Boolean
+
+    /** [secret]: a password goes in here. [field]: any text does. */
+    class Target(val label: String, val at: Rect, val node: Any?, val field: Boolean = false, val secret: Boolean = false)
+    class Page(val app: String, val text: String, val items: List<Target>, /** A password is being asked for. */ val secret: Boolean)
 
     companion object {
         /** Set while the accessibility service is switched on. */

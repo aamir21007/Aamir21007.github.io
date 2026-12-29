@@ -40,6 +40,7 @@ import dolls.talk.Chatter
 import dolls.talk.Marks
 import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
+import io.github.aamir21007.dolls.platform.Film
 import io.github.aamir21007.dolls.platform.PixelImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,9 +58,10 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
     /** The picture reaches below the screen, so that there is still ground when the camera looks down. */
     val h = (seen * 1.36f).toInt()
     private val meadow = Meadow(w + 1, h, level = 0.60f * seen / h); val ground = meadow.ground
-    val sharp = PixelImage(w + 1, h); private val sw = (w + 1) / SOFT; private val sh = h / SOFT; val soft = PixelImage(sw, sh)
+    /** Two pictures take turns, so that nothing is ever painted over while it is still on its way to the screen. */
+    private val sharps = List(2) { PixelImage(w + 1, h) }; private val sw = (w + 1) / SOFT; private val sh = h / SOFT; private val softs = List(2) { PixelImage(sw, sh) }; private var turn = 0
     private val buffer = IntArray((w + 1) * h); private val low = IntArray(sw * sh); private val r = FloatArray(sw * sh); private val g = FloatArray(sw * sh); private val b = FloatArray(sw * sh); private val tmp = FloatArray(sw * sh)
-    val backdrop = Backdrop().also { it.sharp = sharp.image; it.soft = soft.image }
+    val backdrop = Backdrop().also { it.sharp = sharps[0].image; it.soft = softs[0].image; it.fold = SOFT.toFloat() }
 
     // Where the camera wants to be; it glides there by itself.
     @Volatile var place = 0f; @Volatile var close = 1f
@@ -80,7 +82,7 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
         val world = World((w - 0f), seen * 0.42f); val habits = Habits(climbs = false, thinksAloud = false); val senses = Senses(); val troupe = Troupe(world, 77L + at)
         val lanes = HashMap<String, Int>()
     }
-    private val spots = listOf(Spot(0, 3), Spot(2, 3), Spot(3, 3))
+    private val spots = listOf(Spot(0, 4), Spot(2, 4), Spot(3, 3))
     private val canvas = dolls.art.Canvas(112, 124, 56, 108); private val bigCanvas = dolls.art.Canvas(112, 136, 56, 118)
     private val chatter = Chatter(today = java.time.LocalDate::now)
     /** Lines spoken in here, by doll. */
@@ -100,7 +102,7 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
             for (d in s.troupe.dolls.toList()) if (d.model.id !in want) { bubbles[d.model.id]?.speech = null; if (fresh > 0f) s.troupe.dolls.remove(d) else if (d.state != Critter.State.LEAVING) d.leave { s.troupe.dolls.remove(d) } }
             for ((k, id) in want.withIndex()) if (s.troupe.dolls.none { it.model.id == id }) {
                 val d = store.doll(id); val c = Critter(d.model, d.look, s.world, s.habits, s.senses, this, 31L * (k + 1) + s.at * 1009L + System.nanoTime() / 1000)
-                s.lanes[id] = 3 + (k * 7) % 17; s.troupe.dolls += c; c.x = s.world.w * (0.22f + 0.28f * k); if (started && fresh <= 0f) c.enter(0.22f + 0.28f * k)
+                val at = 0.5f + (k - (want.size - 1) / 2f) * (if (want.size > 3) 0.235f else 0.28f); s.lanes[id] = 3 + (k * 7) % 17; s.troupe.dolls += c; c.x = s.world.w * at; if (started && fresh <= 0f) c.enter(at)
             }
         }
         started = true
@@ -191,8 +193,8 @@ class Scenery(private val store: Store, val w: Int, val seen: Int, private val o
 
     /** Shows the finished frame. Main thread only. */
     fun publish(width: Float, height: Float) {
-        sharp.load(buffer); soft.load(low)
-        val s = base(width, height) * zoom; val b = backdrop; b.scale = s
+        turn = 1 - turn; val sharp = sharps[turn].also { it.load(buffer) }.image; val soft = softs[turn].also { it.load(low) }.image
+        val s = base(width, height) * zoom; val b = backdrop; b.scale = s; b.sharp = sharp; b.soft = soft; b.film = Film.of(sharp, soft)
         val frac = camera * Meadow.GAP - floor(camera * Meadow.GAP)
         b.x = width / 2 - (w * 0.5f + frac) * s; b.y = min(0f, level * (height / seen) - ground * s); b.under = Color(under); b.frame++
     }
@@ -239,13 +241,14 @@ fun SceneryView(s: Scenery, store: Store, modifier: Modifier = Modifier, live: B
         var size by remember { mutableStateOf(IntSize.Zero) }
         LaunchedEffect(s, live, size) {
             if (size == IntSize.Zero) return@LaunchedEffect
-            var last = 0L
+            var last = 0L; var cost = 6f
             while (true) {
                 val now = withFrameNanos { it }; if (last == 0L) last = now - 16_000_000L
-                // Pixel art is happy with thirty frames; only moving cameras and carried dolls get all of them.
-                if (now - last < (if (s.lively) 7_000_000L else 30_000_000L)) continue
+                // Pixel art is happy with thirty frames; only moving cameras and carried dolls get all of them. Where a
+                // picture takes too long for every frame of a fast screen, every other one is steadier than now and then.
+                if (now - last < (if (!s.lively) 30_000_000L else if (cost < 4.5f) 7_000_000L else 14_000_000L)) continue
                 val dt = ((now - last) / 1e9f).coerceAtMost(0.1f); last = now
-                withContext(worker) { s.step(dt) }
+                val began = System.nanoTime(); withContext(worker) { s.step(dt) }; cost += ((System.nanoTime() - began) / 1e6f - cost) * 0.15f
                 s.publish(size.width.toFloat(), size.height.toFloat()); if (!live) break
             }
         }

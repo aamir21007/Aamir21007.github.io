@@ -135,6 +135,8 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
     /** Hand positions after the last [draw], in canvas pixels, for props and particles. */
     val handL = FloatArray(3); val handR = FloatArray(3)
     val headTop = FloatArray(2); val headMid = FloatArray(2)
+    /** Has had a hard knock: wears a plaster until it is forgotten. */
+    var sore = false
 
     init { recolour() }
 
@@ -178,7 +180,9 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         root.identity().move(p.x.roundToInt().toFloat(), p.lift - sit * (f.hipY - 3.2f), 0f)
         root.roll(p.lean)
         if (p.spin != 0f) { val c = f.spinY; root.move(0f, c).roll(p.spin).move(0f, -c) }
-        root.scale(wide, tall, wide).yaw(p.turn)
+        // In small steps, so that the outline does not crawl while it comes closer.
+        val near = 1f + (p.near * 40f).roundToInt() / 40f
+        root.scale(wide * near, tall * near, wide * near).yaw(p.turn)
 
         body.set(root).move(0f, f.hipY).pitch(p.bend).yaw(p.twist).roll(p.sway)
         snap(body)
@@ -230,7 +234,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
     fun draw(
         c: Canvas, p: Pose, mood: Mood, time: Float = 0f, prop: Prop = Prop.NONE, propArg: Float = 0f, finish: Boolean = true,
     ) {
-        pose(p)
+        pose(p); wet = (time * 7f).toInt() and 1 == 0
         for (part in model.parts) {
             if (!look.wears(part.worn)) continue
             // Longer arms scale along their length only.
@@ -245,6 +249,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         Wardrobe.solids(c, this, look, p, time)
         face(c, p, mood)
         for (d in model.decals) if (look.wears(d.worn)) decal(c, d)
+        if (sore) plaster(c)
         Wardrobe.stamps(c, this, look, p, time)
         if (prop != Prop.NONE) Props.draw(c, this, p, prop, propArg, time)
         val nap = model.frame.headY - model.frame.neckY
@@ -285,7 +290,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
 
     // ---- Face -------------------------------------------------------------------------------------
 
-    private var fx = 0; private var fy = 0; private var facing = 0f
+    private var fx = 0; private var fy = 0; private var facing = 0f; private var wet = false
 
     /** Finds the pixel and tilt of a face point given in art pixels from the head's centre. */
     private fun onFace(c: Canvas, x: Float, y: Float) {
@@ -304,6 +309,13 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         fy = (c.oy - head.py(x, nap + y, z) - 0.5f).roundToInt()
         val len = sqrt(nx * nx + nz * nz).coerceAtLeast(1e-6f)
         facing = (head.g * nx + head.i * nz) / len
+    }
+
+    private fun plaster(c: Canvas) {
+        if (head.i <= 0.05f) return
+        onFace(c, -model.skull.a * 0.40f, model.skull.b * 0.56f)
+        if (facing < 0.3f) return
+        c.stamp(FaceArt.plaster, fx, fy, z = 99f, on = Team.HEAD) { ch -> when (ch) { '#' -> PLASTER_LINE; 'p' -> PLASTER; 'w' -> PLASTER_PAD; else -> 0 } }
     }
 
     /** For eyes that stand on their own bumps, like a frog's. */
@@ -361,6 +373,8 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
                 'w' -> ramps[LENS][4]
                 'h' -> HEART
                 'y' -> GOLD
+                't' -> TEAR
+                'l' -> TEAR_LIGHT
                 else -> 0
             }
         }
@@ -376,6 +390,7 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
                 Eyes.STAR -> FaceArt.star
                 Eyes.DIZZY -> FaceArt.dizzy
                 Eyes.WIDE -> FaceArt.lens
+                Eyes.CRY -> if (wet) FaceArt.cryA else FaceArt.cryB
                 else -> if (big) FaceArt.lens else FaceArt.lensSmall
             }
             c.stamp(art, x, y, on = on, flip = flip, colour = paint)
@@ -403,10 +418,11 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
             Eyes.DIZZY -> FaceArt.dizzy
             Eyes.SAD -> FaceArt.sad
             Eyes.SPARK -> FaceArt.spark
+            Eyes.CRY -> if (wet) FaceArt.cryA else FaceArt.cryB
         }
         // Shines stay on the same side of both eyes, as real light would; only lashes and squints mirror.
         val mirrored = if (m.eyes == Eyes.OPEN && style == EyeStyle.LASHES) !flip else flip && (m.eyes == Eyes.SQUINT || m.eyes == Eyes.DIZZY)
-        val lower = if (m.eyes == Eyes.SHUT || m.eyes == Eyes.HALF) 1 else 0
+        val lower = if (m.eyes == Eyes.SHUT || m.eyes == Eyes.HALF) 1 else if (m.eyes == Eyes.CRY) 4 else 0
         c.stamp(art, x, y + lower, on = on, flip = mirrored, colour = paint)
     }
 
@@ -478,6 +494,11 @@ class DollPainter(val model: DollModel, look: Look = Look()) {
         const val WHITE = 0xFFFFFFFF.toInt()
         const val HEART = 0xFFF0506E.toInt()
         const val GOLD = 0xFFFFC94D.toInt()
+        const val TEAR = 0xFF74C6E8.toInt()
+        const val TEAR_LIGHT = 0xFFD9F3FC.toInt()
+        private const val PLASTER = 0xFFF2C79B.toInt()
+        private const val PLASTER_PAD = 0xFFFFF0DC.toInt()
+        private const val PLASTER_LINE = 0xFFB07F55.toInt()
         private val SIDES = floatArrayOf(-1f, 1f)
     }
 }

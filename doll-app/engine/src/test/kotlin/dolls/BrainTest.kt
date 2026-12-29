@@ -95,8 +95,8 @@ class BrainTest {
 
     @Test fun `finding things`() = check(
         "search for red shoes" to Act.Search("red shoes", Where.WEB), "google how to tie a tie" to Act.Search("how to tie a tie", Where.WEB), "search for cat videos on youtube" to Act.Search("cat videos", Where.YOUTUBE), "open youtube and search for lofi beats" to Act.Search("lofi beats", Where.YOUTUBE), "search Amazon for a phone case" to Act.Search("a phone case", Where.APP, app("Amazon Shopping")), "navigate to the airport" to Act.Go("the airport"), "directions to 12 King Street" to Act.Go("12 King Street"),
-        "find a pharmacy near me" to Act.Go("pharmacy", true), "where is the nearest petrol station" to Act.Go("petrol station", true), "show me pictures of pandas" to Act.Search("pandas", Where.IMAGES), "how tall is Mount Everest" to Act.Search("how tall is Mount Everest", Where.WEB), "who invented the telephone" to Act.Search("who invented the telephone", Where.WEB), "download duolingo" to Act.Search("duolingo", Where.STORE),
-        "play some jazz" to Act.Play("jazz"), "play summer rain on spotify" to Act.Play("summer rain", app("Spotify")), "play drone footage on YouTube" to Act.Search("drone footage", Where.YOUTUBE), "what's the weather" to Act.Search("weather", Where.WEB),
+        "find a pharmacy near me" to Act.Go("pharmacy", true), "where is the nearest petrol station" to Act.Go("petrol station", true), "show me pictures of pandas" to Act.Search("pandas", Where.IMAGES), "how tall is Mount Everest" to Act.Look("how tall is Mount Everest"), "who invented the telephone" to Act.Look("who invented the telephone"), "download duolingo" to Act.Search("duolingo", Where.STORE),
+        "play some jazz" to Act.Play("jazz"), "play summer rain on spotify" to Act.Play("summer rain", app("Spotify")), "play drone footage on YouTube" to Act.Search("drone footage", Where.YOUTUBE), "what's the weather" to Act.Look("weather"),
     )
 
     @Test fun `the dolls`() = check(
@@ -167,7 +167,8 @@ class BrainTest {
         val wrong = ArrayList<String>()
         for (g in Examples.subjects) for (s in g.says) {
             val p = brain().understand(listOf(s), now); val a = p?.steps
-            val fine = a != null && p.score >= 0.85f && a.none { it is Act.Cannot || it is Act.Ask && it.gap != Gap.HAND }
+            if (g.ai) { if (!brain().puzzling(p, s)) wrong += "the AI never sees “$s” → $a (${p?.score})"; continue }
+            val fine = a != null && (p.score >= 0.85f || a.single() is Act.Look) && a.none { it is Act.Cannot || it is Act.Ask && it.gap != Gap.HAND }
             // Only the first group may call or write to somebody.
             if (!fine || g !== Examples.subjects[0] && a!!.any { it.careful }) wrong += "“$s” → $a (${p?.score})"
         }
@@ -219,8 +220,25 @@ class BrainTest {
     )
 
     @Test fun `the world outside is one search away`() = check(
-        "how's the weather today" to Act.Search("weather today", Where.WEB).let { if (book.apps.any { a -> a.label == "Weather" }) Act.Open(app("Weather")) else it }, "what's the weather like in london" to Act.Search("weather in London", Where.WEB), "will it rain tomorrow" to Act.Search("weather tomorrow", Where.WEB), "weather in new york tomorrow" to Act.Search("weather in New york tomorrow", Where.WEB),
-        "translate good morning to spanish" to Act.Search("translate good morning to Spanish", Where.WEB), "how do you say thank you in japanese" to Act.Search("translate thank you to Japanese", Where.WEB), "what's the news" to Act.Search("latest news", Where.WEB), "what's the date today" to Act.Tell(Fact.DATE),
+        "how's the weather today" to Act.Look("weather today"), "what's the weather like in london" to Act.Look("weather in London"), "will it rain tomorrow" to Act.Look("weather tomorrow"), "weather in new york tomorrow" to Act.Look("weather in New york tomorrow"),
+        "translate good morning to spanish" to Act.Look("translate good morning to Spanish"), "how do you say thank you in japanese" to Act.Look("translate thank you to Japanese"), "what's the news" to Act.Look("latest news"), "what's the date today" to Act.Tell(Fact.DATE),
+    )
+
+    @Test fun `staying put, walking about and doll physics`() = check(
+        "stay there" to Act.Stay(true), "stay" to Act.Stay(true), "Don't move!" to Act.Stay(true), "stay right here" to Act.Stay(true), "stop walking around" to Act.Stay(true), "Miso, stay where you are" to Act.Stay(true), "walk around" to Act.Stay(false), "you can move again" to Act.Stay(false), "go for a walk" to Act.Stay(false), "come down" to Act.Stay(false), "go exploring" to Act.Stay(false),
+        "turn on doll physics" to Act.Physics(true), "doll physics on" to Act.Physics(true), "enable physics mode" to Act.Physics(true), "turn gravity on" to Act.Physics(true), "turn off doll physics" to Act.Physics(false), "physics off" to Act.Physics(false), "disable gravity" to Act.Physics(false), "stop falling down" to Act.Physics(false),
+        "tell mom stay there" to Act.Send(mom, "Stay there", Via.SMS), "stop" to Act.Cancel, "move" to Act.Hide(), "go to the left" to Act.Walk(0f),
+    )
+
+    @Test fun `the AI is only asked when it is needed`() {
+        val b = brain(); fun puzzling(s: String) = b.puzzling(b.understand(listOf(s), now).also { b.open = null }, s)
+        for (s in listOf("text mom I'm running late", "set a timer for ten minutes", "turn on the torch and open maps", "dance", "tell sam I'll be there at five and don't wait", "remind me to buy bread and milk at six", "add milk and eggs to my list", "play some jazz", "open whatsapp", "scroll down")) assertTrue(!puzzling(s), s)
+        for (s in listOf("why is the sky blue", "let mom know I'm late and put on something calm", "make it cosy in here for the evening", "find a pasta recipe and add what I need to my list", "I want the thing with the red arrow", "text mom I'm late and call dad", "write to sam that I'm late and then find me a taxi")) assertTrue(puzzling(s), s)
+    }
+
+    @Test fun `questions are looked up, searches are opened`() = check(
+        "tell me who painted the Mona Lisa" to Act.Look("tell me who painted the Mona Lisa"), "find out when the next bus leaves" to Act.Look("find out when the next bus leaves"), "do you know why the sky is blue" to Act.Look("do you know why the sky is blue"), "dollar rate today" to Act.Look("dollar rate today"), "gold price" to Act.Look("gold price"),
+        "search the web for tide times" to Act.Search("tide times", Where.WEB), "pancake recipe" to Act.Search("pancake recipe", Where.WEB), "who are you" to Act.Tell(Fact.WHO), "tell me what time it is" to Act.Tell(Fact.TIME),
     )
 
     @Test fun `rock paper scissors`() {

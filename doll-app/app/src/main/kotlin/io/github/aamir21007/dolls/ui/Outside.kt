@@ -11,6 +11,8 @@ data class Access(
     /** Some makers have one more switch, for opening other apps from the background. */
     val popup: Boolean = true,
 )
+/** Turning speech into text without the internet: it works, needs a language pack, is on its way, cannot be done, or only the phone knows. */
+enum class Ears { READY, MISSING, COMING, NONE, UNSURE }
 enum class Need { OVERLAY, MIC, NOTES, HANDS, PEOPLE, CALLS, QUIET, BRIGHT, EXACT, AWAKE, POPUP, ABOUT }
 
 /** Everything the screens need from the world outside them. */
@@ -48,6 +50,22 @@ interface Outside {
     suspend fun understands(text: String): Boolean
     fun copy(text: String)
     fun forgetTrouble()
+
+    // The clever part
+    /** A key for Gemini is in place. */
+    val keyed: Boolean
+    /** Why Gemini could not help the last time, or null if it could. */
+    val sulk: String?
+    /** Tries out a key and keeps it if it works. Gives back what is wrong with it otherwise. */
+    suspend fun key(text: String): String?
+    fun forgetKey()
+    /** What has been copied last. */
+    fun pasted(): String
+    val ears: Ears
+    /** Has the phone fetch its English language pack. */
+    fun fetchEars()
+    /** The town a clock like this one belongs to. */
+    val guess: String
     fun cancel(later: Int)
     fun open(link: String)
     fun clock(at: Long): String

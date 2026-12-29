@@ -1,7 +1,7 @@
 package dolls.art
 
 /** Eye shapes a face can switch between. */
-enum class Eyes { OPEN, HALF, SHUT, HAPPY, WIDE, WINK, SQUINT, STAR, HEART, DIZZY, SAD, SPARK, SIDE }
+enum class Eyes { OPEN, HALF, SHUT, HAPPY, WIDE, WINK, SQUINT, STAR, HEART, DIZZY, SAD, SPARK, SIDE, CRY }
 
 enum class Mouth { SMILE, CAT, FLAT, SMALL_O, BIG_O, GRIN, FROWN, WOBBLE, SMIRK, CHEW, TONGUE, NONE }
 
@@ -44,7 +44,7 @@ class FaceSpec(
     val lens: Boolean = false,
 )
 
-/** # ink · o white shine · i iris · j light iris · q dim shine · r tongue · d deep mouth · w white */
+/** # ink · o white shine · i iris · j light iris · q dim shine · r tongue · d deep mouth · w white · t tear · l light in the tear */
 internal object FaceArt {
     private fun s(art: String) = Stamp(art)
 
@@ -236,6 +236,44 @@ internal object FaceArt {
         #####
         #qqq#
         .###.
+        """)
+    /** Squeezed shut with a stream running down from each. The second one is the same half a beat later. */
+    val cryA = s(
+        """
+        ##...##
+        .#####.
+        ..tlt..
+        ..tlt..
+        ..ttt..
+        ..tlt..
+        ..tlt..
+        ..ttt..
+        ...t...
+        """)
+    val cryB = s(
+        """
+        ##...##
+        .#####.
+        ..ttt..
+        ..tlt..
+        ..tlt..
+        ..ttt..
+        ..tlt..
+        .ttlt..
+        ..ttt..
+        """)
+    /** An X of sticking plaster for a sore head. */
+    val plaster = s(
+        """
+        .##...##.
+        #pp#.#pp#
+        #ppp#ppp#
+        .#ppwpp#.
+        ..#www#..
+        .#ppwpp#.
+        #ppp#ppp#
+        #pp#.#pp#
+        .##...##.
         """)
     val spark = s(
         """

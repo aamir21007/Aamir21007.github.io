@@ -126,9 +126,12 @@ class DollService : Service() {
 
 /** Invisible for the blink of an eye; exists so the service may use the microphone. */
 class Blink : Activity() {
+    /** On a slow phone this page can come to the front twice before it is gone. What it was opened for happens once. */
+    private var done = false
     override fun onCreate(state: Bundle?) { super.onCreate(state) }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; done = false }
     override fun onResume() {
-        super.onResume(); val s = DollApp.store
+        super.onResume(); if (done) return; done = true; val s = DollApp.store
         // The shortcut for Silent Mode works without calling anybody out.
         if (intent.action == DollService.QUIET && !DollService.running) { s.silent = !s.silent; Toast.makeText(this, if (s.silent) "Silent Mode is on" else "Silent Mode is off", Toast.LENGTH_SHORT).show() }
         else if (!DollService.start(this, intent.action, seen = true)) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -7,7 +7,7 @@ are listed here once. The entry names must stay the same forever: home screens r
 import pathlib, re
 
 NAMES = {"dollop": "Dollop", "poppet": "Poppet", "pipsqueak": "Pipsqueak", "mumbles": "Mumbles", "boopling": "Boopling", "cubbit": "Cubbit", "nubbins": "Nubbins"}
-ICONS = ["pom", "miso", "lolo", "boba", "puddle", "ember", "dot", "quip", "coral", "dune", "night"]
+ICONS = ["pom", "miso", "lolo", "boba", "puddle", "ember", "dot", "quip", "coral", "dune", "rumpus", "night"]
 FIRST = ("dollop", "pom")
 
 root = pathlib.Path(__file__).resolve().parent.parent / "app/src/main"

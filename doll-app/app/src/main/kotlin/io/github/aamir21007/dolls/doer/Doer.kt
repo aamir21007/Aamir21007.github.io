@@ -24,7 +24,9 @@ import android.telephony.PhoneNumberUtils
 import android.view.KeyEvent
 import dolls.brain.*
 import dolls.motion.Clip
+import io.github.aamir21007.dolls.core.Chip
 import io.github.aamir21007.dolls.core.Mode
+import io.github.aamir21007.dolls.core.Speech
 import io.github.aamir21007.dolls.core.Store
 import io.github.aamir21007.dolls.sys
 import kotlinx.coroutines.delay
@@ -35,8 +37,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** How something went. [say] is a line for the bubble; [quiet] hides it in Silent Mode. */
-class Outcome(val ok: Boolean, val say: String? = null, val clip: Clip? = null, val quiet: Boolean = true, val stop: Boolean = false)
+/**
+ * How something went. [say] is a line for the bubble, [quiet] hides it in Silent Mode, and [paper] goes on the notepad
+ * instead. [shown]: it has already put something in the bubble itself. [stop]: whatever comes after it is off.
+ */
+class Outcome(val ok: Boolean, val say: String? = null, val clip: Clip? = null, val quiet: Boolean = true, val stop: Boolean = false, val shown: Boolean = false, val chips: List<Chip> = emptyList(), val paper: Speech.Paper? = null)
 
 /** Carries out everything that happens outside the doll itself. */
 class Doer(private val c: Context, private val store: Store) {

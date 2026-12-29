@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 class AppName(val id: String, val label: String, val why: String)
 /** The same names as in tools/looks.py, which writes them into the app's manifest. */
 val NAMES = listOf(AppName("dollop", "Dollop", "A small helping of company"), AppName("poppet", "Poppet", "An old English word for a little doll"), AppName("pipsqueak", "Pipsqueak", "Tiny, and full of opinions"), AppName("cubbit", "Cubbit", "A little cube with a heartbeat"), AppName("mumbles", "Mumbles", "After the way they talk"), AppName("boopling", "Boopling", "Small creature, made to be booped"), AppName("nubbins", "Nubbins", "Small, round and stubborn"))
-val ICONS = listOf("pom" to "Pom", "miso" to "Miso", "lolo" to "Lolo", "boba" to "Boba", "puddle" to "Puddle", "ember" to "Ember", "dot" to "Dot", "quip" to "Quip", "coral" to "Coral", "dune" to "Dune", "night" to "Sleepy")
+val ICONS = listOf("pom" to "Pom", "miso" to "Miso", "lolo" to "Lolo", "boba" to "Boba", "puddle" to "Puddle", "ember" to "Ember", "dot" to "Dot", "quip" to "Quip", "coral" to "Coral", "dune" to "Dune", "rumpus" to "Rumpus", "night" to "Sleepy")
 
 /** An icon the way home screens show it: the outer sixth of the picture is cut away. */
 @Composable
@@ -48,7 +48,7 @@ private fun IconShape(size: Dp, modifier: Modifier, layers: List<ImageBitmap>, q
 /** Choosing a name and an icon; also the last step of the welcome. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NameAndIcon(name: String, icon: String, setName: (String) -> Unit, setIcon: (String) -> Unit, own: (() -> Unit)? = null) {
+fun NameAndIcon(name: String, icon: String, setName: (String) -> Unit, setIcon: (String) -> Unit) {
     val t = LocalTones.current; val feel = LocalFeel.current; val n = NAMES.first { it.id == name }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         val pop = remember { androidx.compose.animation.core.Animatable(1f) }; LaunchedEffect(icon, name) { pop.snapTo(0.9f); pop.animateTo(1f, spring(0.42f, 420f)) }
@@ -57,12 +57,12 @@ fun NameAndIcon(name: String, icon: String, setName: (String) -> Unit, setIcon: 
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         for (x in NAMES) { val k by animateFloatAsState(if (x.id == name) 1f else 0f, spring(0.8f, 420f)); Box(Modifier.press(x.label, give = 0.92f) { setName(x.id) }.height(38.dp).drawBehind { drawPath(smooth(size, 19.dp.toPx()), androidx.compose.ui.graphics.lerp(t.sunk, t.moss, k)) }.padding(horizontal = 14.dp), Alignment.Center) { Txt(x.label, Type.NOTE, androidx.compose.ui.graphics.lerp(t.ink, t.mossInk, k), lines = 1, weight = FontWeight.SemiBold) } }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (row in ICONS.chunked(4)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        // Two rows, so that everything on this page can be seen at once.
+        for (row in ICONS.chunked(6)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             for ((id, label) in row) { val k by animateFloatAsState(if (id == icon) 1f else 0f, spring(0.55f, 420f))
-                BoxWithConstraints(Modifier.weight(1f).press(label, give = 0.9f) { feel(0.2f); setIcon(id) }.aspectRatio(1f).drawBehind { if (k > 0.01f) drawPath(smooth(size, size.width * 0.29f, 1.2.dp.toPx()), t.moss.copy(alpha = k.coerceIn(0f, 1f)), style = Stroke(2.8.dp.toPx())) }, Alignment.Center) { AppIcon(id, maxWidth - 10.dp * k.coerceIn(0f, 1f)) } }
-            // The twelfth place is for an icon of one's own.
-            if (row.size == 3 && own != null) Box(Modifier.weight(1f).press("Make your own", give = 0.9f, onTap = own).aspectRatio(1f).drawBehind { drawPath(smooth(size, size.width * 0.27f), t.sunk) }, Alignment.Center) { Glyph("brush", 28.dp, t.soft) } else repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                BoxWithConstraints(Modifier.weight(1f).press(label, give = 0.9f) { feel(0.2f); setIcon(id) }.aspectRatio(1f).drawBehind { if (k > 0.01f) drawPath(smooth(size, size.width * 0.29f, 1.2.dp.toPx()), t.moss.copy(alpha = k.coerceIn(0f, 1f)), style = Stroke(2.8.dp.toPx())) }, Alignment.Center) { AppIcon(id, maxWidth - 9.dp * k.coerceIn(0f, 1f)) } }
+            repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -78,9 +78,9 @@ fun BoxScope.Naming(way: Way) {
     Column(Modifier.align(Alignment.BottomCenter).imePadding().widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { translationY = (1 - up) * size.height * 1.1f }.padding(horizontal = 8.dp).padding(bottom = e.bottom.coerceAtLeast(8.dp)).glass(34.dp, high = true).heightIn(max = 660.dp).padding(horizontal = 18.dp, vertical = 18.dp), Arrangement.spacedBy(16.dp)) {
         Choice(listOf(false, true), own, { if (it) "Make your own" else "Ready-made" }) { own = it }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) { if (!own) {
-            NameAndIcon(name, icon, { name = it }, { icon = it }) { own = true }
-            Txt("Icon gone afterwards? Look in your app list.", Type.NOTE, t.soft)
+            NameAndIcon(name, icon, { name = it }, { icon = it })
         } else OwnIcon() }
+        if (!own) Txt("Icon gone afterwards? Look in your app list.", Type.NOTE, t.soft)
         if (!own) Knob(if (name == store.appName && icon == store.appIcon) "That’s the one you have" else "Use this one", Modifier.fillMaxWidth(), "check", Look2.FILLED, enabled = name != store.appName || icon != store.appIcon) { o.wear(name, icon); way.naming = false }
     }
 }

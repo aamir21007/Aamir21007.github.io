@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -16,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Base64
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -27,15 +30,21 @@ import dolls.brain.Dir
 import dolls.brain.Like
 import dolls.brain.Press
 import io.github.aamir21007.dolls.R
+import io.github.aamir21007.dolls.core.Guard
 import io.github.aamir21007.dolls.doer.Hands
 import io.github.aamir21007.dolls.sys
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Presses, types and scrolls when a doll is told to. It reads the screen only at the moment a command needs it,
- * keeps nothing, and the app has no internet permission to send anything with.
+ * Presses, types and scrolls when a doll is told to. It reads the screen only at the moment a command needs it and
+ * keeps nothing. What it sees leaves the phone in one case only: when Gemini has been switched on with a key of
+ * the person's own and a request needs it to work in another app. Passwords are never read or written.
  */
 class HandsService : AccessibilityService(), Hands {
     private val main = Handler(Looper.getMainLooper())
@@ -172,6 +181,57 @@ class HandsService : AccessibilityService(), Hands {
     override fun read(): String {
         val t = ArrayList<String>(); for (i in items()) if (i.label.length > 2 && !i.node.isPassword && t.none { it == i.label }) t += i.label
         val s = t.sortedByDescending { it.length > 24 }.joinToString(". "); return if (s.length <= 220) s else s.take(217).substringBeforeLast(' ') + "…"
+    }
+
+    // ---- For the AI ----------------------------------------------------------------------------------
+
+    override fun look(): Hands.Page {
+        val p = page; val pack = p?.packageName?.toString().orEmpty(); var secret = false; val h = resources.displayMetrics.heightPixels
+        // Whatever sits on the same button belongs together: a picture, a name and a time make one entry.
+        val groups = LinkedHashMap<AccessibilityNodeInfo, ArrayList<Item>>()
+        for (i in items()) groups.getOrPut(i.act ?: i.node) { ArrayList() } += i
+        val out = ArrayList<Hands.Target>(); val lines = ArrayList<String>(); val told = HashSet<String>(); var long = 0
+        for ((n, parts) in groups.entries.sortedWith(compareBy({ val r = Rect(); it.key.getBoundsInScreen(r); r.top / 40 }, { val r = Rect(); it.key.getBoundsInScreen(r); r.left }))) {
+            if (long > 7000 || out.size >= 130) { lines += "(there is more on this page)"; break }
+            val field = parts.firstOrNull { it.node.isEditable }?.node; val hidden = n.isPassword || parts.any { it.node.isPassword }; if (hidden) secret = true
+            val at = Rect(); n.getBoundsInScreen(at); if (at.height() > h * 0.9f && n.isClickable && parts.all { it.label.isEmpty() }) continue
+            val name = parts.sortedWith(compareBy({ it.at.top / 24 }, { it.at.left })).map { it.label.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { n.viewIdResourceName?.substringAfter('/')?.replace('_', ' ').orEmpty() }.take(160)
+            val press = parts.any { it.act != null } || field != null
+            if (!press) { if (name.length > 1 && told.add(name)) { lines += "   " + Guard.mask(name); long += name.length }; continue }
+            val state = buildString { val c = parts.firstOrNull { it.node.isCheckable }?.node ?: n.takeIf { it.isCheckable }; if (c != null) append(if (c.isChecked) ", on" else ", off"); if (n.isSelected || parts.any { it.node.isSelected }) append(", selected"); if (field?.isFocused == true) append(", cursor is here"); if (!n.isEnabled) append(", greyed out") }
+            out += Hands.Target(name, at, if (field != null) field else n, field != null, hidden)
+            val kind = if (hidden) "password field" else if (field != null) (if (Build.VERSION.SDK_INT >= 26 && field.isShowingHintText || field.text.isNullOrBlank()) "empty text field" else "text field") else if (n.className?.endsWith("Switch") == true) "switch" else "button"
+            lines += "${out.size}. $kind “${if (hidden) "" else Guard.mask(name)}”$state"; long += name.length + 16
+        }
+        if (more(p, 0)) lines += "(the page goes on further down: scroll)"
+        targets = emptyList()
+        return Hands.Page(pack, lines.joinToString("\n"), out, secret)
+    }
+    private fun more(n: AccessibilityNodeInfo?, d: Int): Boolean { if (n == null || d > 40 || !n.isVisibleToUser) return false; if (n.isScrollable && AccessibilityAction.ACTION_SCROLL_DOWN in n.actionList) return true; for (i in 0 until n.childCount) if (more(n.getChild(i), d + 1)) return true; return false }
+
+    override fun fill(into: Hands.Target?, text: String): Boolean {
+        val n = into?.node as? AccessibilityNodeInfo; n?.refresh()
+        val f = (n?.takeIf { it.isEditable } ?: field() ?: items().firstOrNull { it.node.isEditable }?.node) ?: return false
+        if (f.isPassword) return false
+        f.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+    }
+
+    override suspend fun see(): String? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return suspendCancellableCoroutine { k ->
+            runCatching {
+                takeScreenshot(Display.DEFAULT_DISPLAY, Dispatchers.Default.asExecutor(), object : TakeScreenshotCallback {
+                    override fun onSuccess(s: ScreenshotResult) { k.resume(runCatching { s.hardwareBuffer.use { b -> small(Bitmap.wrapHardwareBuffer(b, s.colorSpace)!!.copy(Bitmap.Config.ARGB_8888, false)) } }.getOrNull()) }
+                    override fun onFailure(code: Int) { k.resume(null) }
+                })
+            }.onFailure { if (k.isActive) k.resume(null) }
+        }
+    }
+    /** Just big enough to read. */
+    private fun small(b: Bitmap): String {
+        val k = minOf(1f, 720f / minOf(b.width, b.height)); val s = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true); val out = java.io.ByteArrayOutputStream()
+        s.compress(Bitmap.CompressFormat.JPEG, 62, out); return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     override fun spark(fromX: Int, fromY: Int, t: Hands.Target) = layer().fly(fromX.toFloat(), fromY.toFloat(), t.at.exactCenterX(), t.at.exactCenterY())

@@ -399,6 +399,50 @@ object Cast {
         )
     }
 
-    val all: List<DollModel> = listOf(pom, miso, lolo, boba, puddle, ember, dot, quip, coral, dune)
+    // ------------------------------------------------------------------------------------------------
+    // Rumpus: a small imp in a homemade mask who knows there is a person behind the glass.
+
+    val rumpus: DollModel = run {
+        val fr = Frame(
+            hipY = 5.5f, hipX = 6f, bodyY = 13f, neckY = 18f, headY = 30f, shoulderX = 11.5f, shoulderY = 18f, shoulderZ = 2.5f,
+            armLong = 9f, earX = 15f, earY = 4.5f, earZ = -2f, earRoll = 1.28f, tailY = 8f, tailZ = 9f, hatY = 15.5f, armRest = 0.42f, collarY = 17.5f, collarR = 13.6f,
+        )
+        // Head and tummy run into each other like a bean.
+        val skull = Shape(17.4f, 17f, 15.4f, taper = -0.10f)
+        val plum = 0; val belly = 1; val mask = 2; val scarf = 3; val stripe = 4; val sole = 5
+        DollModel(
+            "rumpus", "Rumpus", "Knows you're there. Has notes", fr, skull,
+            FaceSpec(eyeX = 7.8f, eyeY = 2.4f, mouthY = -5.6f, cheekX = 12f, cheekY = -4.4f, style = EyeStyle.PUPPY, rest = Mouth.SMIRK, iris = 0x3E2A1E, ink = 0x2A1830, blush = 0xE77C8E),
+            palette(0x7D4F8C, 0xD9B5CF, 0xE3A92F, 0x8FD0B4, 0xFFF4DC, 0x54335F, hair = 0x54335F),
+            listOf(Tint("Fur", intArrayOf(plum, sole, HAIR), floatArrayOf(0f, -0.14f, -0.14f)), Tint("Tummy", intArrayOf(belly)), Tint("Mask", intArrayOf(mask)), Tint("Scarf", intArrayOf(scarf)), Tint("Stripes", intArrayOf(stripe))),
+            listOf(
+                Part(Bone.BODY, Shape(13f, 11.4f, 11.4f, taper = -0.10f), plum, Team.BODY, y = 6.5f, line = Ink.FULL, fur = 0.03f, paint = arrayOf(oval(belly, 0f, -0.05f, 0.60f, 0.86f))),
+                Part(Bone.HEAD, skull, plum, Team.HEAD, y = 12.6f, line = Ink.FULL, calm = 0.36f, fur = 0.02f,
+                    paint = arrayOf(band(mask, -0.13f, 0.48f), oval(belly, 0f, -0.46f, 0.62f, 0.34f))),
+                // The knot of the mask, with two ribbons that never behave.
+                Part(Bone.HEAD, Shape(2.6f, 2.8f, 2.4f), mask, Team.BACK, x = 0f, y = 16.4f, z = -15.4f, line = Ink.FULL),
+                Part(Bone.HEAD, Shape(2.4f, 7.4f, 1.5f, 2, 4, 0.24f), mask, Team.BACK, x = 20.4f, y = 9.6f, z = -9f, roll = -1.72f, line = Ink.FULL),
+                Part(Bone.HEAD, Shape(2.2f, 6.2f, 1.4f, 2, 4, 0.24f), mask, Team.BACK, x = 18.6f, y = 4.6f, z = -10f, roll = -2.25f, line = Ink.FULL),
+                // A striped scarf, knitted in a hurry.
+                Part(Bone.BODY, Shape(14.2f, 3.3f, 12.4f, 2, 4), scarf, Team.NECK, y = 11.2f, z = 0.6f, line = Ink.FULL, worn = Worn.NECK, paint = arrayOf(Paints.upright(stripe, 9f, 0.42f))),
+                Part(Bone.BODY, Shape(3.4f, 6.4f, 1.8f, 2, 4, -0.10f), scarf, Team.PROP, x = -7f, y = 5.2f, z = 11.4f, roll = 0.14f, line = Ink.FULL, worn = Worn.NECK, paint = arrayOf(Paints.stripes(stripe, 1.7f, 0.42f, 0.1f))),
+                // One wonky tuft on top.
+                Part(Bone.HAT, Shape(2.8f, 5.2f, 2.8f, 2, 4, -0.5f), HAIR, Team.HAT, x = 1.2f, y = 3.4f, roll = -0.42f, worn = Worn.HAT, line = Ink.FULL),
+                Part(Bone.HAT, Shape(2.8f, 2.8f, 2.8f), HAIR, Team.PROP, x = 4.4f, y = 8.2f, worn = Worn.HAT, line = Ink.FULL, fur = 0.3f),
+                Part(Bone.TAIL, Shape(1.9f, 6.6f, 1.9f), plum, Team.TAIL, x = 7f, y = 1f, z = -2f, roll = 1.2f, line = Ink.FULL),
+                Part(Bone.TAIL, Shape(1.9f, 5.2f, 1.9f), plum, Team.TAIL, x = 14.6f, y = 5.6f, z = -2f, roll = 0.2f, line = Ink.FULL),
+                Part(Bone.TAIL, Shape(3.8f, 3.8f, 3.2f), HAIR, Team.PROP, x = 14.2f, y = 12f, z = -2f, line = Ink.FULL, fur = 0.28f),
+            ) + arms { b, t, _ -> Part(b, Shape(3.7f, 6.4f, 3.7f), plum, t, y = 4.6f, line = Ink.FULL, paint = arrayOf(above(sole, 0.34f))) }
+                + legs { b, t, _ -> Part(b, Shape(5.6f, 3.5f, 7f), sole, t, y = -2.2f, z = 2.6f, line = Ink.FULL) }
+                + ears { b, t, _ -> Part(b, Shape(5.4f, 9.4f, 3f, 2, 2, -0.52f), plum, t, y = 7.4f, line = Ink.FULL, paint = arrayOf(oval(belly, 0f, -0.14f, 0.52f, 0.66f))) },
+            decals = listOf(
+                // The tooth.
+                Decal(Bone.HEAD, Stamp("w.\nww\nww"), 4.6f, 7.4f, 14.8f, on = Team.HEAD, keys = mapOf('w' to DollPainter.exact(stripe, 5))),
+            ),
+            height = 54, gear = 0x8FD0B4, earRise = 0f, ownRise = 10f,
+        )
+    }
+
+    val all: List<DollModel> = listOf(pom, miso, lolo, boba, puddle, ember, dot, quip, coral, dune, rumpus)
     fun byId(id: String?): DollModel = all.firstOrNull { it.id == id } ?: pom
 }

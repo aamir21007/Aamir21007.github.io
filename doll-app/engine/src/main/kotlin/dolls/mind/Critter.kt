@@ -44,7 +44,7 @@ class Critter(
     var x = world.w * 0.5f; var y = 0f
     private var vx = 0f; private var vy = 0f
 
-    enum class State { FREE, HELD, AIR, EDGE, WALL, CEILING, ASLEEP, SERVING, MEETING, LEAVING }
+    enum class State { FREE, HELD, AIR, EDGE, WALL, CEILING, ASLEEP, SERVING, MEETING, LEAVING, HURT }
     var state = State.FREE; private set
 
     /** What a person chose for this doll; sleeping dolls may borrow a nightcap on top of it. */
@@ -55,6 +55,13 @@ class Critter(
     var home = 0.5f
     /** Dropped against an edge: -1 left, 1 right, 0 none. */
     var edge = 0; private set
+    /** Put somewhere by hand with the physics off: it stays on exactly that spot, given by [home] and [high]. */
+    var pinned = false; private set
+    /** Height of that spot, as a fraction of the world's height. */
+    var high = 0f; private set
+    /** 0 = sweet as ever, 1 = has had enough. Only builds up while the physics are on. */
+    var temper = 0f; private set
+    private var sore = 0f; private var fuming = false
 
     private var dt = 0f
     private var script: Iterator<Unit>? = null
@@ -66,7 +73,9 @@ class Critter(
     private val recent = ArrayDeque<Any>()
     val asleep get() = state == State.ASLEEP
     /** Free to be invited into something with another doll. */
-    val sociable get() = state == State.FREE && y <= world.floor + 1f && alone > 4f && energy > 0.2f
+    val sociable get() = state == State.FREE && !pinned && y <= world.floor + 1f && alone > 4f && energy > 0.2f && temper < 0.7f
+    /** In tears, and nobody has come yet. */
+    val crying get() = state == State.HURT && puppet.clip == Clip.CRY
 
     private val floorY get() = world.floor
     private val margin = 20f
@@ -74,11 +83,11 @@ class Critter(
 
     /** How often this moment deserves a new frame. */
     val fps: Int get() = when {
-        state == State.HELD || state == State.AIR || moving -> 60
-        state == State.ASLEEP -> if (puppet.fx.alive > 0) 15 else 12
-        puppet.talk > 0.02f || state == State.SERVING || puppet.fx.alive > 0 -> 40
-        puppet.clip == Clip.STAND || puppet.clip == Clip.SIT || puppet.clip == Clip.PEEK || puppet.clip == Clip.READ -> 24
-        else -> 40
+        state == State.HELD || state == State.AIR || state == State.HURT || state == State.SERVING || moving -> 60
+        state == State.ASLEEP -> if (puppet.fx.alive > 0) 20 else 15
+        puppet.talk > 0.02f || puppet.fx.alive > 0 -> 60
+        puppet.clip == Clip.STAND || puppet.clip == Clip.SIT || puppet.clip == Clip.PEEK || puppet.clip == Clip.READ -> 30
+        else -> 60
     }
     private var moving = false
 
@@ -88,13 +97,19 @@ class Critter(
         dt = min(step, 0.05f)
         alone += dt
         if (pokeClock > 0f) { pokeClock -= dt; if (pokeClock <= 0f) pokes = 0 }
+        // It never stays angry for long.
+        temper = if (habits.physics) max(0f, temper - dt / CALM) else 0f; puppet.cross = temper > 0.62f
+        if (sore > 0f) sore -= dt; puppet.sore = sore > 0f
         val ox = x; val oy = y; val ovx = seenVx; val ovy = seenVy
         if (state != State.HELD) {
-            if (world.tidy != tidy) { tidy = world.tidy; if (tidy && (state == State.WALL || state == State.CEILING || state == State.FREE && habits.gravity && edge == 0 && y > floorY + 40f)) { vx = 0f; vy = 0f; puppet.pendulum = 0f; run(State.AIR) { fall(false) } } }
+            if (world.tidy != tidy) { tidy = world.tidy; if (tidy && (state == State.WALL || state == State.CEILING || state == State.FREE && !pinned && edge == 0 && y > floorY + 40f)) { vx = 0f; vy = 0f; puppet.pendulum = 0f; run(State.AIR) { fall(false) } } }
+            // With the physics on nobody hangs in the air. On the ground it may stay where it is.
+            if (pinned && habits.physics && high * world.h > 3f && state != State.LEAVING) roam()
             val s = script
             if (s != null && s.hasNext()) s.next() else { script = null; decide() }
             // The floor can move (keyboard); dolls on the ground ride along.
-            if (state == State.FREE || state == State.ASLEEP || state == State.MEETING || state == State.SERVING) if (edge == 0 && (habits.gravity || y < floorY)) {
+            if (pinned) hover()
+            else if (state == State.FREE || state == State.ASLEEP || state == State.MEETING || state == State.SERVING || state == State.HURT) if (edge == 0) {
                 if (y < floorY) y = approach(y, floorY, 16f, dt) else if (y > floorY + 3f && !lofty) run(State.AIR) { fall(false) }
             }
         } else hold()
@@ -105,6 +120,14 @@ class Critter(
         puppet.update(dt)
     }
     private var seenVx = 0f; private var seenVy = 0f; private var tidy = false
+
+    /** Keeps a pinned doll on its spot. It only steps up while a keyboard would be underneath it, and only walks when told to. */
+    private fun hover() {
+        if (state == State.LEAVING || edge != 0) return
+        if (bound.isNaN()) x = home * world.w else home = clamp01(x / world.w)
+        val spot = high * world.h; val to = if (floorY > 0f) max(spot, floorY) else spot
+        y = if (abs(to - y) < 0.4f) to else approach(y, to, 16f, dt)
+    }
     /** True while a script has a good reason to be off the ground. */
     private var lofty = false
 
@@ -235,8 +258,7 @@ class Critter(
     private fun decide() {
         energy = clamp01(energy)
         if (edge != 0) { perch(); return }
-        if (!habits.gravity && y > floorY + 6f) { idleAloft(); return }
-        if (y <= floorY + 3f && room(x) < SPACE * 0.72f && dice.chance(0.85f)) { val to = free(x); if (room(to) > room(x) + 5f) { run(State.FREE) { travel(to); act(Clip.STAND, dice.range(0.7f, 1.8f)) }; return } }
+        if (!pinned && y <= floorY + 3f && room(x) < SPACE * 0.72f && dice.chance(0.85f)) { val to = free(x); if (room(to) > room(x) + 5f) { run(State.FREE) { travel(to); act(Clip.STAND, dice.range(0.7f, 1.8f)) }; return } }
         val tired = energy < 0.16f || alone > habits.napAfter
         if (tired && !senses.music && dice.chance(if (senses.night) 0.75f else if (habits.roam == Roam.ZOOM) 0.22f else 0.42f)) { nap(); return }
         if (thought <= 0f && habits.thinksAloud && alone > 12f) {
@@ -281,11 +303,15 @@ class Critter(
         quiet(Clip.SIT, 1.6f, 7f, 14f); quiet(Clip.MEDITATE, 0.35f, 8f, 13f); quiet(Clip.READ, 0.7f, 9f, 17.5f); quiet(Clip.EAT, 0.8f, 4f, sound = Sound.MUNCH); quiet(Clip.DRINK, 0.8f, 3.4f)
         quiet(Clip.HUM, 0.9f, 6.4f, 9.6f, Sound.HUM); quiet(Clip.GUM, 0.6f, 3.8f); quiet(Clip.FLY, 0.5f, 3.6f); quiet(Clip.THINK, 0.6f, 4f, sound = Sound.HMM); quiet(Clip.SNEEZE, 0.35f, 1.7f, sound = Sound.SNEEZE)
         if (senses.night) quiet(Clip.YAWN, 3f, 2.5f, sound = Sound.YAWN)
+        if (pinned) { quiet(Clip.WAVE, 0.6f, 1.9f, sound = Sound.YES); quiet(Clip.WINK, 0.5f, 1.2f); quiet(Clip.LOVE, 0.4f, 1.9f, sound = Sound.AWW) }
 
         val beat = if (senses.music) 7f else 1f
         show(Clip.DANCE_BOUNCE, 0.6f * beat, 5f); show(Clip.DANCE_SIDE, 0.6f * beat, 6f); show(Clip.DANCE_TWIRL, 0.5f * beat, 4.8f); show(Clip.DANCE_ROBOT, 0.3f * beat, 5.3f)
         show(Clip.SPIN, 0.6f, sound = Sound.WHEE); show(Clip.FLIP, 0.5f, sound = Sound.WHEE); show(Clip.JOY, 0.6f, sound = Sound.YES); show(Clip.JACKS, 0.45f, 5f); show(Clip.JUGGLE, 0.5f, 6f); show(Clip.LIFT, 0.45f, 6.6f)
         show(Clip.MAGIC, 0.45f, sound = Sound.TADA); show(Clip.STRUM, 0.5f, 8f); show(Clip.SELFIE, 0.45f, sound = Sound.GIGGLE); show(Clip.SIGNATURE, 0.9f, sound = Sound.GIGGLE)
+
+        // Put here by hand: plenty to do, but all of it on this very spot.
+        if (pinned) return out
 
         val go = when (habits.roam) { Roam.HOME -> 0.5f; Roam.STROLL -> 1f; Roam.ZOOM -> 1.7f }
         out += Idea("stroll", 4.4f * go, 0.4f) {
@@ -411,7 +437,8 @@ class Critter(
 
     private fun nap() = run(State.FREE) {
         stage.sound(this@Critter, Sound.YAWN); act(Clip.YAWN)
-        if (edge == 0 && habits.roam != Roam.HOME && dice.chance(0.6f)) travel(free(if (dice.chance(0.5f)) margin + dice.range(0f, 26f) else world.w - margin - dice.range(0f, 26f)))
+        if (pinned) Unit
+        else if (edge == 0 && habits.roam != Roam.HOME && dice.chance(0.6f)) travel(free(if (dice.chance(0.5f)) margin + dice.range(0f, 26f) else world.w - margin - dice.range(0f, 26f)))
         else if (edge == 0 && y <= floorY + 3f && room(x) < SPACE * 0.9f) travel(free(x))
         if (dice.chance(0.4f)) stage.say(this@Critter, Topic.SLEEPY)
         act(Clip.DOZE_OFF)
@@ -447,23 +474,15 @@ class Critter(
         }
     }
 
-    /** Gravity is off and it was left in mid-air: potter about on the spot. */
-    private fun idleAloft() = run(State.FREE) {
-        lofty = true
-        if (alone > habits.napAfter && dice.chance(0.4f)) { act(Clip.YAWN); act(Clip.DOZE_OFF); state = State.ASLEEP; dress(); puppet.play(Clip.SLEEP, blend = 0.5f); pause(dice.range(30f, 80f)); state = State.FREE; undress(); lofty = true; act(Clip.WAKE) }
-        else {
-            val c = dice.pick(listOf(Clip.STAND, Clip.STAND, Clip.LOOK_AROUND, Clip.SIT, Clip.HUM, Clip.MEDITATE, Clip.READ, Clip.EAT, Clip.DRINK, Clip.GUM, Clip.SPIN, Clip.JUGGLE, Clip.STRUM, Clip.DANCE_BOUNCE, Clip.SIGNATURE, Clip.WAVE))
-            act(c, if (c.loop) dice.range(4f, 8f) else c.length); act(Clip.STAND, dice.range(1f, 3f))
-            if (habits.roam != Roam.HOME && dice.chance(0.35f)) travel(x + dice.range(-60f, 60f))
-        }
-    }
-
     // ---- People --------------------------------------------------------------------------------------
 
     /** Tapped. Reacts and says something; the reaction depends on what it was doing. */
     fun poke() {
+        if (state == State.HURT) { comfort(); return }
         val napping = asleep
         alone = 0f; pokes++; pokeClock = 5f; energy = min(1f, energy + 0.08f)
+        // The odd tap is welcome. Drumming on it is not.
+        if (habits.physics && pokes > 2) { temper += 0.075f; if (temper >= 1f) { storm(); return } }
         stage.haptic(this, 0.25f)
         puppet.jolt(-2.6f)
         val stay = edge
@@ -494,7 +513,7 @@ class Critter(
     private var shake = 0f; private var lastDir = 0f
 
     fun grab(atX: Float, atY: Float) {
-        alone = 0f; edge = 0
+        alone = 0f; edge = 0; pinned = false
         run(State.HELD) { while (true) yield(Unit) }
         gripX = atX - x; gripY = atY - y; fingerX = atX; fingerY = atY; fvx = 0f; fvy = 0f; shake = 0f; swing.snap(0f)
         puppet.play(Clip.DANGLE, blend = 0.12f); puppet.jolt(2.4f)
@@ -517,37 +536,119 @@ class Critter(
         puppet.pendulum = clamp(swing.step(clamp(-ax * 0.0021f, -0.95f, 0.95f), dt), -1.1f, 1.1f)
     }
 
-    /** Let go. Fast = thrown, gentle = dropped, against the side = stays there and peeks. */
+    /** Let go. Against the side it stays there and peeks. Otherwise the physics decide: fall and fly, or stay put. */
     fun drop() {
         if (state != State.HELD) return
-        alone = 0f; swing.snap(0f)
+        alone = 0f; swing.snap(0f); puppet.pendulum = 0f
         val dizzy = shake > 4f; val sx = clamp(fvx, -760f, 760f); val sy = clamp(fvy, -760f, 760f)
-        val speed = sqrt(sx * sx + sy * sy)
-        puppet.pendulum = 0f
-        val nearEdge = if (x < 9f) -1 else if (x > world.w - 9f) 1 else 0
-        if (nearEdge != 0 && speed < 330f && y > floorY + 4f) { edge = nearEdge; stage.haptic(this, 0.35f); perch(); return }
-        home = clamp01(x / world.w)
-        if (!habits.gravity && speed < 330f) { run(State.FREE) { lofty = true; act(Clip.LAND); if (dizzy) { stage.say(this@Critter, Topic.DIZZY); act(Clip.DIZZY, 2.6f) } }; return }
-        vx = sx; vy = sy
-        if (speed > 330f) toss(dizzy) else run(State.AIR) {
-            val high = y > floorY + 170f
-            vx *= 0.4f; vy = min(vy, 60f)
-            if (high && dice.chance(0.55f)) { puppet.play(Clip.FALL); pause(0.35f); fall(true) } else fall(false)
-            if (dizzy) { stage.sound(this@Critter, Sound.GASP); stage.say(this@Critter, Topic.DIZZY); act(Clip.DIZZY, 2.8f) }
+        val speed = sqrt(sx * sx + sy * sy); val still = !habits.physics
+        // It trails the finger a little while it swings; where it ends up is the finger's word.
+        if (still) { x = fingerX - gripX; y = fingerY - gripY }
+        val brink = if (still) 6f else 9f; val nearEdge = if (x < brink) -1 else if (x > world.w - brink) 1 else 0
+        if (nearEdge != 0 && (still || speed < 330f) && y > floorY + 4f) { edge = nearEdge; y = min(y, world.h - 26f); high = y / world.h; stage.haptic(this, 0.35f); perch(); return }
+        if (still) { put(x, y, dizzy); return }
+        home = clamp01(x / world.w); vx = sx; vy = sy
+        if (dizzy) temper += 0.12f
+        if (speed > 330f) toss(dizzy) else run(State.AIR) { vx *= 0.4f; vy = min(vy, 60f); plunge(dizzy) }
+    }
+
+    /** Set down by hand with the physics off. This is where it stays, to the pixel. */
+    private fun put(atX: Float, atY: Float, dizzy: Boolean) {
+        stay(atX, atY); stage.haptic(this, 0.3f); puppet.jolt(-1.8f)
+        run(State.FREE) {
+            lofty = true; puppet.burst(Puff.SPARKLE, Where.FEET, side = -1f); puppet.burst(Puff.SPARKLE, Where.FEET, side = 1f); act(Clip.LAND, 0.4f)
+            if (dizzy) { stage.sound(this@Critter, Sound.GASP); stage.say(this@Critter, Topic.DIZZY); act(Clip.DIZZY, 2.6f) }
+            else { stage.sound(this@Critter, if (dice.chance(0.5f)) Sound.YES else Sound.AWW); if (dice.chance(0.22f)) stage.say(this@Critter, Topic.PUT); act(if (dice.chance(0.5f)) Clip.NOD else Clip.PROUD) }
+            act(Clip.STAND, 1.5f)
         }
+    }
+
+    /** Pins it to a spot. At least half of it has to stay in sight. With the physics on that needs ground to stand on. */
+    fun stay(atX: Float, atY: Float) {
+        if (habits.physics && atY > floorY + 3f) return
+        x = clamp(atX, 0f, world.w); y = clamp(atY, -26f, max(0f, world.h - 26f))
+        pinned = true; edge = 0; home = x / world.w; high = y / world.h; vx = 0f; vy = 0f
+    }
+
+    /** Told to stay right here. On its feet that means on the ground, also when the ground moves. */
+    fun stay() {
+        if (state == State.HELD || state == State.LEAVING || edge != 0) return
+        val standing = y <= floorY + 3f; if (!standing && habits.physics) return
+        stay(x, y); if (standing) high = 0f
+    }
+
+    /** Puts it back on a remembered spot, for example after the phone was off. */
+    fun appear(home: Float, high: Float) {
+        stay(home * world.w, high * world.h); if (!pinned) { enter(home); return }
+        run(State.FREE) { lofty = true; stage.sound(this@Critter, Sound.POP); repeat(5) { puppet.burst(Puff.SPARKLE, Where.HEAD) }; puppet.jolt(4f); act(Clip.LAND, 0.4f); act(Clip.WAVE); act(Clip.STAND, 1f) }
+    }
+
+    /** Free to walk about again; from high up it takes the umbrella. */
+    fun roam() {
+        if (edge != 0) { alone = 0f; edge = 0; pinned = false; run(State.AIR) { lofty = true; slide(if (x > world.w / 2) world.w - 24f else 24f, 0.3f); vx = 0f; vy = 0f; fall(y > floorY + 60f); act(Clip.LOOK_AROUND, 1.2f) }; return }
+        if (!pinned) return
+        pinned = false; alone = 0f
+        if (state != State.HELD && state != State.LEAVING) if (y > floorY + 3f) run(State.AIR) { vx = 0f; vy = 0f; x = inside(x); fall(y > floorY + 60f) } else run(State.FREE) { act(Clip.JOY) }
+    }
+
+    // ---- Physics -------------------------------------------------------------------------------------
+
+    /** Straight down, and it hurts, unless it was only a hand's breadth. */
+    private suspend fun Flow.plunge(dizzy: Boolean) {
+        state = State.AIR; puppet.play(Clip.FALL, blend = 0.1f); var spin = 0f; val lean = if (vx >= 0f) 1f else -1f
+        while (y > floorY) {
+            vy = max(-620f, vy - GRAVITY * dt); x = inside(x + vx * dt); vx = approach(vx, 0f, 1.2f, dt); y += vy * dt
+            spin = min(0.5f, spin + dt * 0.8f); puppet.tumble = lean * spin * min(1f, abs(vy) / 420f)
+            yield(Unit)
+        }
+        val hit = abs(vy); touchDown()
+        if (hit > SAFE) hurt(hit)
+        else { state = State.FREE; stage.sound(this@Critter, Sound.OOF); act(Clip.LAND); if (dizzy) { stage.say(this@Critter, Topic.DIZZY); act(Clip.DIZZY, 2.4f) } else if (dice.chance(0.4f)) stage.say(this@Critter, Topic.DROPPED) }
+    }
+
+    /** Ow. Stars, then tears, then a few brave sniffs; [hit] is how fast it met the floor. */
+    private suspend fun Flow.hurt(hit: Float) {
+        state = State.HURT; val bad = clamp01((hit - SAFE) / 420f)
+        sore = 45f + 60f * bad; temper += 0.24f + bad * 0.16f
+        stage.sound(this@Critter, Sound.OUCH); stage.haptic(this@Critter, 0.5f + bad * 0.5f); act(Clip.OUCH)
+        if (temper >= 1f) { storm(); yield(Unit); return }
+        stage.say(this@Critter, Topic.HURT); puppet.play(Clip.CRY, restart = true)
+        repeat(1 + (bad * 2.4f).roundToInt()) { stage.sound(this@Critter, Sound.SOB); pause(Clip.CRY.length) }
+        stage.sound(this@Critter, Sound.SNIFF); act(Clip.SNIFF); state = State.FREE; act(Clip.STAND, 1.5f)
+    }
+
+    /** A gentle tap while it cries is a pat on the head. */
+    private fun comfort() {
+        alone = 0f; temper = max(0f, temper - 0.35f); stage.haptic(this, 0.2f)
+        run(State.FREE) { stage.sound(this@Critter, Sound.SNIFF); act(Clip.SNIFF); stage.sound(this@Critter, Sound.AWW); stage.say(this@Critter, Topic.COMFORTED); act(Clip.LOVE); act(Clip.STAND, 2f) }
+    }
+    /** Another doll has come over to help. */
+    internal fun soothed() { if (state == State.HURT) comfort() }
+
+    /** Enough is enough: stamps its feet, hands over to somebody else and goes. */
+    private fun storm() {
+        alone = 0f; pokes = 0; fuming = true
+        run(State.SERVING) { lofty = y > floorY + 3f; stage.sound(this@Critter, Sound.GRUMBLE); stage.fedUp(this@Critter); act(Clip.HUFF); act(Clip.GRUMPY); fuming = false; temper = 0.5f; state = State.FREE }
+    }
+
+    /** Run into by somebody who was thrown. */
+    private fun shove(push: Float) {
+        if (pinned || edge != 0 || state != State.FREE && state != State.ASLEEP && state != State.MEETING) return
+        run(State.AIR) { vx = clamp(push, -240f, 240f); vy = 150f; y += 1f; stage.sound(this@Critter, Sound.GASP); puppet.burst(Puff.STAR, Where.HEAD); while (vy > 0f) { vy -= GRAVITY * dt; y += vy * dt; x = inside(x + vx * dt); puppet.tumble += vx * 0.02f * dt; yield(Unit) }; fall(false) }
     }
 
     private fun toss(dizzy: Boolean) = run(State.AIR) {
         stage.sound(this@Critter, Sound.WHEE)
         puppet.play(Clip.FALL, blend = 0.08f)
-        var spin = clamp(vx * 0.018f, -13f, 13f); var bounces = 0; val low = 12f; val hi = world.w - 12f; val top = world.h - 30f
+        var spin = clamp(vx * 0.018f, -13f, 13f); var bounces = 0; val low = 12f; val hi = world.w - 12f; val top = world.h - 30f; var worst = 0f; var last: Critter? = null
         while (true) {
             vy -= GRAVITY * dt; x += vx * dt; y += vy * dt; puppet.tumble += spin * dt
             if (x < low) { x = low; vx = abs(vx) * 0.62f; spin = -spin * 0.7f; bump(vx) }
             if (x > hi) { x = hi; vx = -abs(vx) * 0.62f; spin = -spin * 0.7f; bump(vx) }
             if (y > top) { y = top; vy = -abs(vy) * 0.4f; bump(vy) }
+            if (abs(vx) > 110f && y < floorY + 40f) { val o = world.crowd.firstOrNull { it !== this@Critter && it !== last && abs(it.x - x) < 17f && abs(it.y - y) < 34f }; if (o != null) { last = o; o.shove(vx * 0.6f); vx *= 0.55f; spin = -spin * 0.6f; bump(vx) } }
             if (y < floorY) {
-                y = floorY
+                y = floorY; worst = max(worst, abs(vy))
                 if (abs(vy) < 130f || bounces >= 4) break
                 bounces++; bump(vy); vy = -vy * 0.5f; vx *= 0.72f; spin = clamp(vx * 0.03f, -9f, 9f); puppet.burst(Puff.DUST, Where.FEET, side = -1f); puppet.burst(Puff.DUST, Where.FEET, side = 1f)
             }
@@ -556,8 +657,9 @@ class Critter(
         // Roll out the last half turn instead of snapping upright.
         val from = puppet.tumble; val to = (from / TAU).roundToInt() * TAU; val v = vx; var t = 0f; val long = clamp(abs(to - from) * 0.12f, 0.08f, 0.4f)
         while (t < long) { t += dt; puppet.tumble = from + (to - from) * Ease.out(t / long); x = clamp(x + v * (1 - t / long) * dt * 0.6f, margin, world.w - margin); yield(Unit) }
-        touchDown(); state = State.FREE; home = clamp01(x / world.w)
-        stage.sound(this@Critter, Sound.OOF); act(Clip.LAND)
+        touchDown(); home = clamp01(x / world.w)
+        if (worst > SAFE) { hurt(worst); return@run }
+        state = State.FREE; stage.sound(this@Critter, Sound.OOF); act(Clip.LAND)
         if (dizzy || bounces >= 2) { stage.say(this@Critter, Topic.THROWN); act(Clip.DIZZY, 2.4f) } else { act(if (dice.chance(0.5f)) Clip.JOY else Clip.PROUD); if (dice.chance(0.5f)) stage.say(this@Critter, Topic.THROWN) }
         act(Clip.STAND, 1f)
     }
@@ -585,17 +687,20 @@ class Critter(
         if (state == State.AIR || state == State.WALL || state == State.CEILING) { vy = 0f }
         run(State.SERVING) { lofty = y > floorY + 3f; body() }
     }
-    private suspend fun Flow.comeOut() { if (x < 22f) slide(23f, 0.25f) else if (x > world.w - 22f) slide(world.w - 23f, 0.25f) }
+    private suspend fun Flow.comeOut() { if (pinned) return; if (x < 22f) slide(23f, 0.25f) else if (x > world.w - 22f) slide(world.w - 23f, 0.25f) }
 
     fun perform(trick: Trick) { alone = 0f; run(State.FREE) { lofty = y > floorY + 3f; if (trick == Trick.MAGIC || trick == Trick.FANFARE) stage.sound(this@Critter, Sound.TADA) else if (trick == Trick.SING) stage.sound(this@Critter, Sound.HUM) else stage.sound(this@Critter, Sound.YES); act(trick.clip, trick.seconds); act(Clip.STAND, 2f) } }
     fun react(clip: Clip, sound: Sound? = null, topic: Topic? = null) {
         if (state != State.FREE && state != State.ASLEEP && state != State.EDGE) return
         run(State.FREE) { lofty = y > floorY + 3f; comeOut(); if (sound != null) stage.sound(this@Critter, sound); if (topic != null) stage.say(this@Critter, topic); act(clip, if (clip.loop) 4f else clip.length); act(Clip.STAND, 2f) }
     }
-    fun goTo(place: Float) { alone = 0f; edge = 0; run(State.FREE) { if (y > floorY + 3f) { vy = 0f; vx = 0f; fall(false) }; travel(place * world.w, run = true); act(Clip.WAVE); home = clamp01(x / world.w) } }
+    fun goTo(place: Float) { alone = 0f; edge = 0; run(State.FREE) { if (!pinned && y > floorY + 3f) { vy = 0f; vx = 0f; fall(false) }; travel(place * world.w, run = true); act(Clip.WAVE); if (!pinned) home = clamp01(x / world.w) } }
+    /** Walks over to somebody who is crying and makes it better. */
+    internal fun console(friend: Critter) { run(State.MEETING) { val side = if (x < friend.x) -1f else 1f; travel(friend.x + side * 25f, run = true); puppet.face(-side); if (friend.crying) { stage.sound(this@Critter, Sound.AWW); stage.say(this@Critter, Topic.COMFORT, friend); act(Clip.LOVE); friend.soothed() }; act(Clip.NOD); state = State.FREE } }
     fun sleepNow() { alone = habits.napAfter; energy = 0.1f; if (state != State.HELD) nap() }
     fun wakeUp() { if (asleep) { alone = 0f; run(State.FREE) { lofty = y > floorY + 3f; act(Clip.WAKE) } } }
-    fun tuck(side: Int) { alone = 0f; edge = side; if (y < floorY + 60f) y = world.h * 0.4f; perch() }
+    /** Half hidden at one side, at height [at] (a fraction of the world's) if that is known. */
+    fun tuck(side: Int, at: Float = 0f) { alone = 0f; edge = side; pinned = false; if (at > 0f) y = at * world.h else if (y < floorY + 60f) y = world.h * 0.4f; high = y / world.h; perch() }
 
     /** Pops up out of the floor with a hop. */
     fun enter(at: Float) {
@@ -610,9 +715,9 @@ class Critter(
 
     /** Waves goodbye and jumps out of the bottom of the screen; [gone] runs once it is out of sight. */
     fun leave(gone: () -> Unit) {
-        edge = 0
+        val cross = fuming; edge = 0
         run(State.LEAVING) {
-            comeOut(); act(Clip.WAVE, 1.1f); act(Clip.CROUCH, 0.2f); lofty = true
+            lofty = true; comeOut(); if (!cross) act(Clip.WAVE, 1.1f); act(Clip.CROUCH, 0.2f)
             puppet.play(Clip.LEAP, blend = 0.08f); vy = 190f
             while (y > floorY - 90f) { vy -= GRAVITY * dt; y += vy * dt; puppet.tumble += 3f * dt; yield(Unit) }
             gone()
@@ -638,6 +743,10 @@ class Critter(
         const val GRAVITY = 620f
         /** Side by side without covering each other. */
         const val SPACE = 40f
+        /** Meeting the floor faster than this hurts: a drop of about the doll's own height. */
+        const val SAFE = 215f
+        /** Seconds until a full temper has cooled down. */
+        private const val CALM = 170f
         private val SIDES = floatArrayOf(1f, -1f)
         private val REACTIONS = listOf(
             Clip.GIGGLE, Clip.GIGGLE, Clip.JOY, Clip.JOY, Clip.WAVE, Clip.WINK, Clip.LOVE, Clip.SPIN, Clip.PROUD, Clip.SHRUG, Clip.SCARED, Clip.FLIP, Clip.CLAP, Clip.NOD, Clip.BOW, Clip.SALUTE, Clip.SIGNATURE,

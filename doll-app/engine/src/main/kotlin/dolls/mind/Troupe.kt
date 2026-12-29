@@ -11,6 +11,7 @@ class Troupe(val world: World, seed: Long = System.nanoTime()) {
     val dolls = ArrayList<Critter>()
     init { world.crowd = dolls }
     private var nextMeeting = dice.range(14f, 30f)
+    private var helper: Critter? = null; private var patience = 0f
 
     fun update(dt: Float) {
         for (i in dolls.indices.reversed()) dolls.getOrNull(i)?.update(dt)
@@ -21,6 +22,9 @@ class Troupe(val world: World, seed: Long = System.nanoTime()) {
     fun mingle(dt: Float) {
         for (d in dolls) d.tick(dt)
         if (dolls.size < 2) return
+        // Somebody is crying: the nearest one with time to spare goes over.
+        val sad = dolls.firstOrNull { it.crying }
+        if (sad == null) { helper = null; patience = 0f } else if (helper == null) { patience += dt; if (patience > 1.6f) helper = dolls.filter { it !== sad && it.sociable }.minByOrNull { abs(it.x - sad.x) }?.also { it.console(sad) } }
         nextMeeting -= dt
         if (nextMeeting > 0f) return
         nextMeeting = dice.range(24f, 60f)

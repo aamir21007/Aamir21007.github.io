@@ -14,6 +14,8 @@ import dolls.art.Look
 import dolls.art.Neckwear
 import dolls.brain.Recipe
 import dolls.mind.Roam
+import dolls.mind.Rota
+import dolls.mind.Shift
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
@@ -43,10 +45,13 @@ class Doll(val model: DollModel, store: Store) {
     var home by store.kept(0.5f)
     /** Dropped against an edge: -1 left, 1 right. */
     var edge by store.kept(0)
+    /** Put on one spot by hand, where it stays; [high] says how far up, as a fraction of the screen. */
+    var pinned by store.kept(false)
+    var high by store.kept(0f)
 
-    internal fun write() = JSONObject().put("out", out).put("name", name).put("pitch", pitch.toDouble()).put("home", home.toDouble()).put("edge", edge).put("look", Looks.write(look))
+    internal fun write() = JSONObject().put("out", out).put("name", name).put("pitch", pitch.toDouble()).put("home", home.toDouble()).put("edge", edge).put("pinned", pinned).put("high", high.toDouble()).put("look", Looks.write(look))
     internal fun read(j: JSONObject) {
-        out = j.optBoolean("out", out); name = j.optString("name", name).ifBlank { model.name }; pitch = j.optDouble("pitch", 0.0).toFloat(); home = j.optDouble("home", 0.5).toFloat(); edge = j.optInt("edge")
+        out = j.optBoolean("out", out); name = j.optString("name", name).ifBlank { model.name }; pitch = j.optDouble("pitch", 0.0).toFloat(); home = j.optDouble("home", 0.5).toFloat(); edge = j.optInt("edge"); pinned = j.optBoolean("pinned"); high = j.optDouble("high", 0.0).toFloat()
         j.optJSONObject("look")?.let { look = Looks.read(it) }
     }
 }
@@ -75,7 +80,12 @@ class Store(private val disk: Disk) {
     fun watch(f: () -> Unit) { watchers += f }
     fun unwatch(f: () -> Unit) { watchers -= f }
     internal fun <T> kept(v: T) = Kept(mutableStateOf(v), ::changed)
-    private fun changed() { if (quiet) return; disk.write(write().toString()); watchers.forEach { it() } }
+    private fun changed() {
+        if (quiet) return
+        // Whoever is called back or sent home by hand changes the shifts along with it.
+        if (shifts.isNotEmpty()) { quiet = true; try { apply(Rota(out.map { it.id }.toSet(), shifts).tidy()) } finally { quiet = false } }
+        disk.write(write().toString()); watchers.forEach { it() }
+    }
 
     // The big switches
     var on by kept(false)
@@ -96,7 +106,8 @@ class Store(private val disk: Disk) {
     var size by kept(1)
     var roam by kept(Roam.STROLL)
     var climbs by kept(true)
-    var gravity by kept(true)
+    /** Doll physics: whoever is let go falls, gets hurt and cries. Off: they stay exactly where they are put. */
+    var physics by kept(false)
     var napAfter by kept(75f)
     var thinksAloud by kept(true)
     var hideSideways by kept(true)
@@ -120,7 +131,20 @@ class Store(private val disk: Disk) {
     /** How far a doll has got with explaining itself: tap, hold, tap twice, throw. */
     var lesson by kept(0)
     var onPhone by kept(false)
-    var asks by kept(true)
+    /** Off by default: a command is carried out right away. On: a few seconds to change one's mind before calls and messages. */
+    var pause by kept(false)
+
+    // The internet
+    /** Weather, news, rates and facts may be looked up. */
+    var looksUp by kept(true)
+    /** Gemini may help with what the dolls do not understand by themselves, once there is a key. */
+    var smart by kept(true)
+    /** It may work in other apps: then it gets to know what is on the screen. */
+    var sees by kept(true)
+    /** "Not now" to the key: stop offering it on the first page. */
+    var noKey by kept(false)
+    /** The town the weather is for; empty means a guess from the clock. */
+    var town by kept("")
     var recipes by kept(emptyList<Recipe>())
     var list by kept(emptyList<String>())
     var notes by kept(emptyList<String>())
@@ -136,6 +160,26 @@ class Store(private val disk: Disk) {
     fun doll(id: String) = dolls.firstOrNull { it.id == id } ?: dolls[0]
     val out get() = dolls.filter { it.out }
 
+    /** Dolls who have had enough and are having a break, and who stands in for them. */
+    var shifts by kept(emptyList<Shift>())
+    private fun apply(r: Rota) { for (d in dolls) if (d.out != (d.id in r.out)) d.out = d.id in r.out; if (shifts != r.shifts) shifts = r.shifts }
+    /** Somebody who could take the place of [id]. */
+    fun standIn(): Doll? = Rota(out.map { it.id }.toSet(), shifts).free(dolls.map { it.id }).randomOrNull()?.let(::doll)
+    /** [cover] takes over from [doll] for five minutes, on the same spot of the ground. */
+    fun swap(doll: String, cover: String, now: Long = System.currentTimeMillis()) = change {
+        val at = doll(doll).home; doll(cover).apply { home = at; pinned = false; edge = 0 }
+        if (lead == doll) lead = cover
+        apply(Rota(out.map { it.id }.toSet(), shifts).swap(doll, cover, now))
+    }
+    /** Brings back everyone whose break is over; true if there was somebody. */
+    fun turn(now: Long = System.currentTimeMillis()): Boolean {
+        val over = Rota(emptySet(), shifts).due(now); if (over.isEmpty()) return false
+        change { for (s in over) { if (s.cover.isNotEmpty()) doll(s.away).home = doll(s.cover).home; if (lead == s.cover) lead = s.away }; apply(Rota(out.map { it.id }.toSet(), shifts).turn(now)) }
+        return true
+    }
+    /** Ends a break early. */
+    fun callBack(id: String) = change { for (s in shifts) if (s.away == id && lead == s.cover) lead = id; doll(id).out = true }
+
     init {
         dolls[0].out = true
         disk.read()?.let { text -> runCatching { read(JSONObject(text)) } }
@@ -147,8 +191,10 @@ class Store(private val disk: Disk) {
 
     fun write(): JSONObject = JSONObject().apply {
         put("on", on); put("silent", silent); put("mode", mode.name); put("welcomed", welcomed); put("volume", volume.toDouble()); put("polite", polite); put("buzz", buzz); put("pixelType", pixelType)
-        put("size", size); put("roam", roam.name); put("climbs", climbs); put("gravity", gravity); put("napAfter", napAfter.toDouble()); put("thinksAloud", thinksAloud); put("hideSideways", hideSideways); put("hideFull", hideFull); put("boot", boot)
-        put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("keepListening", keepListening); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("lesson", lesson); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("asks", asks)
+        put("size", size); put("roam", roam.name); put("climbs", climbs); put("physics", physics); put("napAfter", napAfter.toDouble()); put("thinksAloud", thinksAloud); put("hideSideways", hideSideways); put("hideFull", hideFull); put("boot", boot)
+        put("facts", facts); put("jokes", jokes); put("thoughts", thoughts); put("ownLines", JSONArray(ownLines)); put("tapListens", tapListens); put("keepListening", keepListening); put("noHands", noHands); put("askedNotes", askedNotes); put("toldHush", toldHush); put("lesson", lesson); put("welcomeStep", welcomeStep); put("onPhone", onPhone); put("pause", pause)
+        put("looksUp", looksUp); put("smart", smart); put("sees", sees); put("noKey", noKey); put("town", town)
+        put("shifts", JSONArray().also { a -> shifts.forEach { a.put(JSONObject().put("away", it.away).put("cover", it.cover).put("until", it.until)) } })
         put("recipes", JSONArray().also { a -> recipes.forEach { a.put(JSONObject().put("name", it.name).put("says", JSONArray(it.says)).put("steps", JSONArray(it.steps)).put("on", it.on)) } })
         put("list", JSONArray(list)); put("notes", JSONArray(notes))
         put("later", JSONArray().also { a -> later.forEach { a.put(JSONObject().put("id", it.id).put("at", it.at).put("what", it.what).put("timer", it.timer).put("days", JSONArray(it.days.toList())).put("every", it.every)) } })
@@ -159,8 +205,10 @@ class Store(private val disk: Disk) {
     private fun texts(j: JSONObject, key: String): List<String> = j.optJSONArray(key)?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList()
     fun read(j: JSONObject) {
         on = j.optBoolean("on", on); silent = j.optBoolean("silent", silent); mode = one<Mode>(j, "mode") ?: mode; welcomed = j.optBoolean("welcomed", welcomed); volume = j.optDouble("volume", 0.75).toFloat(); polite = j.optBoolean("polite", polite); buzz = j.optBoolean("buzz", buzz); pixelType = j.optBoolean("pixelType", pixelType)
-        size = j.optInt("size", size); roam = one<Roam>(j, "roam") ?: roam; climbs = j.optBoolean("climbs", climbs); gravity = j.optBoolean("gravity", gravity); napAfter = j.optDouble("napAfter", 75.0).toFloat(); thinksAloud = j.optBoolean("thinksAloud", thinksAloud); hideSideways = j.optBoolean("hideSideways", hideSideways); hideFull = j.optBoolean("hideFull", hideFull); boot = j.optBoolean("boot", boot)
-        facts = j.optBoolean("facts", facts); jokes = j.optBoolean("jokes", jokes); thoughts = j.optBoolean("thoughts", thoughts); ownLines = texts(j, "ownLines"); tapListens = j.optBoolean("tapListens", tapListens); keepListening = j.optBoolean("keepListening", keepListening); onPhone = j.optBoolean("onPhone", onPhone); asks = j.optBoolean("asks", asks)
+        size = j.optInt("size", size); roam = one<Roam>(j, "roam") ?: roam; climbs = j.optBoolean("climbs", climbs); physics = j.optBoolean("physics", physics); napAfter = j.optDouble("napAfter", 75.0).toFloat(); thinksAloud = j.optBoolean("thinksAloud", thinksAloud); hideSideways = j.optBoolean("hideSideways", hideSideways); hideFull = j.optBoolean("hideFull", hideFull); boot = j.optBoolean("boot", boot)
+        facts = j.optBoolean("facts", facts); jokes = j.optBoolean("jokes", jokes); thoughts = j.optBoolean("thoughts", thoughts); ownLines = texts(j, "ownLines"); tapListens = j.optBoolean("tapListens", tapListens); keepListening = j.optBoolean("keepListening", keepListening); onPhone = j.optBoolean("onPhone", onPhone); pause = j.optBoolean("pause", pause)
+        looksUp = j.optBoolean("looksUp", looksUp); smart = j.optBoolean("smart", smart); sees = j.optBoolean("sees", sees); noKey = j.optBoolean("noKey", noKey); town = j.optString("town", town)
+        shifts = j.optJSONArray("shifts")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Shift(it.optString("away"), it.optString("cover"), it.optLong("until")) }.filter { s -> dolls.any { it.id == s.away } } } ?: emptyList()
         recipes = j.optJSONArray("recipes")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Recipe(it.optString("name"), texts(it, "says"), texts(it, "steps"), it.optBoolean("on", true)) } } ?: emptyList()
         list = texts(j, "list"); notes = texts(j, "notes"); noHands = j.optBoolean("noHands", noHands); askedNotes = j.optBoolean("askedNotes", askedNotes); toldHush = j.optBoolean("toldHush", toldHush); lesson = j.optInt("lesson", lesson); welcomeStep = j.optInt("welcomeStep", 0)
         later = j.optJSONArray("later")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { o -> Later(o.optInt("id"), o.optLong("at"), o.optString("what"), o.optBoolean("timer"), o.optJSONArray("days")?.let { d -> List(d.length()) { d.optInt(it) }.toSet() } ?: emptySet(), o.optInt("every")) } } ?: emptyList()

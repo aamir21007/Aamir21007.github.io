@@ -17,6 +17,17 @@ class Brain(var book: Book = Book()) {
         return guesses.take(5).mapIndexedNotNull { i, g -> read(g, now, 0)?.let { Plan(it.steps, it.score * (1f - i * 0.03f), it.heard) } }.maxByOrNull { it.score }?.let(::finish)
     }
 
+    /**
+     * Whether a cleverer mind should have a look, if there is one: nothing fits well, it is a question for the
+     * outside world, or one sentence seems to hold more wishes than were found in it.
+     */
+    fun puzzling(plan: Plan?, said: String): Boolean {
+        if (plan == null || plan.score < SURE || plan.steps.any { it is Act.Look || it is Act.Cannot }) return true
+        val a = plan.steps.last()
+        val greedy = a is Act.Send || a is Act.Search || a is Act.Go || a is Act.Play || a is Act.Note || a is Act.Remind || a is Act.Event || a is Act.ListAdd || a is Act.Mail || a is Act.Type || a is Act.Say || a is Act.Ask
+        return greedy && MORE.containsMatchIn(" " + Phrase(said).line + " ")
+    }
+
     private fun finish(p: Plan): Plan { open = p.steps.lastOrNull() as? Act.Ask; return p }
 
     private fun read(raw: String, now: LocalDateTime, depth: Int): Plan? {
@@ -31,7 +42,7 @@ class Brain(var book: Book = Book()) {
                 // "text mom I'm late and call dad": loose joins must not cut into a message.
                 val clear = g != "and"; val a = left.steps.last()
                 if (!clear && (left.score < 0.9f || a is Act.Send || a is Act.Note || a is Act.Type || a is Act.Remind || a is Act.ListAdd || a is Act.Mail)) continue
-                if (a is Act.Search && a.where == Where.WEB && left.score < 0.8f || a is Act.Ask) continue
+                if ((a is Act.Look || a is Act.Search && a.where == Where.WEB) && left.score < 0.8f || a is Act.Ask) continue
                 val right = read(p.part(i + n).text, now, depth + 1) ?: continue
                 if (right.score < (if (clear) 0.74f else 0.88f)) continue
                 val score = minOf(left.score, right.score)
@@ -51,7 +62,7 @@ class Brain(var book: Book = Book()) {
             for (pattern in r.patterns) {
                 val m = pattern.match(p) ?: continue
                 val c = Context(book, now); var act = r.body(c, m) ?: continue
-                if (act is Act.Search && act.what.isEmpty()) act = act.copy(what = full.text)
+                if (act is Act.Search && act.what.isEmpty()) act = act.copy(what = full.text) else if (act is Act.Look && act.what.isEmpty()) act = act.copy(what = full.text)
                 val score = r.sure * c.fit
                 if (best == null || score > best.score) best = Plan(listOf(act), score, phrase.text)
                 break
@@ -95,6 +106,10 @@ class Brain(var book: Book = Book()) {
     }
 
     companion object {
+        /** Below this it is only a guess. */
+        const val SURE = 0.72f
+        /** "… and put on …": a second wish hiding in the text of the first. */
+        private val MORE = Regex(" (?:and|then|also|after that|but) (?:then |also |please |after that )?(?:put|play|turn|switch|set|open|remind|add|call|text|send|start|find|look|order|book|take|show|tell|check|make|write|close|stop|search|message|schedule|save|delete|read|let|give|pick|buy|email|ring) ")
         private val JOINS = listOf("and then", "after that", "then", "and also", "and")
         /** Also what a recogniser makes of them. */
         private val HANDS = mapOf("Rock" to listOf("rock", "rocks", "stone", "rok", "fist"), "Paper" to listOf("paper", "papers", "pepper"), "Scissors" to listOf("scissors", "scissor", "caesars", "sizzers"))

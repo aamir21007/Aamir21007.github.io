@@ -25,6 +25,7 @@ class Pretend(private val store: Store) : Outside {
     override fun mumble(c: Critter, s: Sound, words: Int, question: Boolean, pitch: Float) {}; override fun mumble(id: String, s: Sound, words: Int, question: Boolean) {}; override fun muffled(): String? = null; override fun ledge(px: Int?) {}; override fun shade(dark: Boolean) {}
     override fun mouth(id: String) = 0f
     override fun wear(name: String, icon: String) {}; override fun pin(label: String, art: IntArray) {}; override suspend fun understands(text: String) = true; override fun clock(at: Long) = "Tomorrow at 9:00"; override fun copy(text: String) {}; override fun forgetTrouble() {}; override fun cancel(later: Int) {}; override fun open(link: String) {}
+    override var keyed by mutableStateOf(true); override var sulk: String? = null; override suspend fun key(text: String): String? = null; override fun forgetKey() {}; override fun pasted() = ""; override val guess = "Karachi"; override var ears = Ears.MISSING; override fun fetchEars() {}
 }
 
 /** Runs every coroutine on this one thread, on a clock that only moves when a frame is drawn. */
@@ -37,13 +38,14 @@ class Loop : CoroutineDispatcher(), Delay {
     fun pump(to: Long) { now = to; while (true) { val r = queue.removeFirstOrNull(); if (r != null) { r.run(); continue }; val l = later.peek() ?: break; if (l.at > now) break; later.poll().r() } }
 }
 
+private fun platformFilming(on: Boolean) { io.github.aamir21007.dolls.platform.filming = on }
 fun store(json: String? = null) = Store(object : Store.Disk { override fun read() = json; override fun write(text: String) {} })
 
 /** Renders [content] for [frames] steps of 1/30 s and saves the last one, plus any listed in [also]. */
 fun shot(file: String, w: Int = 1080, h: Int = 2340, density: Float = 2.75f, frames: Int = 60, also: Map<Int, String> = emptyMap(), letters: Float = 1f, step: (ImageComposeScene, Int) -> Unit = { _, _ -> }, content: @Composable () -> Unit) {
     val loop = Loop(); val s = ImageComposeScene(w, h, Density(density, letters), coroutineContext = loop) { CompositionLocalProvider(LocalFaces provides faces, LocalWorker provides EmptyCoroutineContext) { content() } }
     loop.pump(0); var img = s.render(0)
-    for (i in 1..frames) { val t = i * 33_333_333L; loop.pump(t); step(s, i); loop.pump(t); img = s.render(t); also[i]?.let { File(it).writeBytes(img.encodeToData()!!.bytes) } }
+    for (i in 1..frames) { val t = i * 33_333_333L; platformFilming(i > frames - 3 || also.keys.any { it - i in 0..2 }); loop.pump(t); step(s, i); loop.pump(t); img = s.render(t); also[i]?.let { File(it).writeBytes(img.encodeToData()!!.bytes) } }
     File(file).apply { parentFile?.mkdirs() }.writeBytes(img.encodeToData()!!.bytes); s.close(); println(file)
 }
 
@@ -53,12 +55,26 @@ fun main(args: Array<String>) {
         Column(Modifier.fillMaxSize().background(Color(0xFF8FB8A0)).padding(12.dp), Arrangement.spacedBy(10.dp)) {
             for (dark in listOf(false, true)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
                 @Composable fun one(sp: Speech, below: Boolean = false, tail: Float = 0.5f) { val b = remember { BubbleState().also { it.dark = dark; it.speech = sp; it.below = below; it.tail = tail } }; SpeechBubble(b, true, {}) {} }
-                one(Speech.Line("Octopuses have *three* hearts.| Imagine the ~love songs~."), tail = 0.3f); one(Speech.Hearing().also { it.words = "text mom I'm running"; it.level = 0.7f }); one(Speech.Busy("Opening Maps"), true)
+                one(Speech.Line("Octopuses have *three* hearts.| Imagine the ~love songs~."), tail = 0.3f); one(Speech.Thought().also { it.hear("text mom I'm"); it.hear("text mom I'm running"); it.level = 0.7f; it.stop = {} }); one(Speech.Thought("Turn on the torch", true).also { it.step("Working on it"); it.stop = {} }, true)
             }
             for (dark in listOf(false, true)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
                 @Composable fun one(sp: Speech, below: Boolean = false, tail: Float = 0.5f) { val b = remember { BubbleState().also { it.dark = dark; it.speech = sp; it.below = below; it.tail = tail } }; SpeechBubble(b, true, {}) {} }
                 one(Speech.Careful("To Mom", "I'm running late, start without me!", 6f, {}, {})); one(Speech.Paper("Your list", listOf("Milk", "Eggs", "Birthday candles"), listOf(Chip("Clear") {}, Chip("Done", true) {})))
                 QuickMenu("Pom", "10:24 · 82%", listOf(MenuItem("mic", "Talk") {}, MenuItem("mute", "Silent", true) {}, MenuItem("hanger", "Dress up") {}, MenuItem("numbers", "Numbers") {}, MenuItem("moon", "Nap") {}, MenuItem("clock", "Hide 10 min") {}, MenuItem("home", "Send home") {}, MenuItem("gear", "Settings") {}), dark, false, false) {}
+            }
+        }
+    }
+    if (on("thoughts")) shot("$out/thoughts.png", 1500, 1720, 2.5f, 60) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF8FB8A0)).padding(12.dp), Arrangement.spacedBy(10.dp)) {
+            for (dark in listOf(false, true)) {
+                @Composable fun one(sp: Speech, tail: Float = 0.5f, below: Boolean = false) { val b = remember { BubbleState().also { it.dark = dark; it.speech = sp; it.tail = tail; it.below = below } }; SpeechBubble(b, !dark, {}) {} }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                    one(Speech.Thought().also { it.held = true; it.level = 0.4f }); one(Speech.Thought().also { it.hear("find a quick pasta recipe and add"); it.hear("find a quick pasta recipe and add what I need"); it.level = 0.8f; it.stop = {} }, 0.3f)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                    one(Speech.Thought("Find a quick pasta recipe and add what I need to my list", true).also { it.step("Looking for recipes"); it.step("Reading the best one"); it.step("Adding six things to your list"); it.next = "text Mom that dinner is at seven"; it.stop = {} }, 0.7f)
+                    one(Speech.Paper("Quick tomato pasta", listOf("Cook 200 g of pasta in salted water, a minute less than the packet says", "Warm garlic in olive oil until it smells good, add a tin of tomatoes", "Let it simmer for ten minutes while the pasta cooks", "Mix, and tear some basil over it"), listOf(Chip("Done", true) {})), 0.4f)
+                }
             }
         }
     }
@@ -87,6 +103,10 @@ fun main(args: Array<String>) {
     app("dolls-day", false, old()) { w, _ -> w.to(1); w.star = "quip" }; app("dolls-night", true, old()) { w, _ -> w.to(1); w.star = "coral" }
     app("dress-day", false, old()) { w, _ -> w.to(1); w.star = "ember"; w.dressing = "ember" }
     app("tricks-day", false, old()) { w, _ -> w.to(2) }; app("tricks-night", true, old()) { w, _ -> w.to(2) }
+    app("dolls-break", false, old().also { it.swap("pom", "rumpus") }) { w, _ -> w.to(1); w.star = "pom" }
+    app("home-key", false, old()) { _, o -> o.keyed = false }; app("home-physics", true, old().also { it.physics = true })
+    app("sheet-key", false, old(), 90) { w, o -> w.to(3); o.keyed = false; w.sheet = { KeySheet() } }
+    app("sheet-ai", true, old(), 90) { w, o -> w.to(2); o.keyed = false; w.sheet = { Says(Examples.subjects.first { it.ai }) } }
     // A phone with large letters.
     app("big-home", false, old(), letters = 1.3f) { _, o -> o.access = o.access.copy(popup = false) }; app("big-dolls", true, old(), letters = 1.3f) { w, _ -> w.to(1) }; app("big-tricks", false, old(), letters = 1.3f) { w, _ -> w.to(2) }; app("big-settings", true, old(), letters = 1.3f) { w, o -> w.to(3); o.access = o.access.copy(popup = false) }; app("big-dress", false, old(), letters = 1.3f) { w, _ -> w.to(1); w.dressing = "pom" }; app("big-name", false, old(), letters = 1.3f) { w, _ -> w.to(3); w.naming = true }; app("big-welcome", false, store(), letters = 1.3f)
     app("settings-end", false, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-end-night", true, old(), wheel = 60f) { w, _ -> w.to(3) }; app("settings-mid", false, old(), wheel = 1.2f) { w, _ -> w.to(3) }; app("tricks-end", true, old(), wheel = 60f) { w, _ -> w.to(2) }

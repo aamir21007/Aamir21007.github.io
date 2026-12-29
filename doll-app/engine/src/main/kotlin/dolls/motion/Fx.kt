@@ -12,7 +12,7 @@ import kotlin.math.sin
 /** Little pictures that pop out of a doll. */
 enum class Puff(val life: Float) {
     HEART(1.5f), SPARKLE(0.9f), STAR(1.1f), NOTE(1.6f), ZZZ(2.2f), SWEAT(0.9f), DUST(0.45f), BANG(0.9f), ASK(1.1f), ANGER(0.9f),
-    CRUMB(0.6f), CONFETTI(1.7f), BUBBLE(1.8f), STEAM(0.9f), SPARK(0.4f), WAVE(0.7f), DROP(0.6f), LEAF(2.0f), GEAR(1.2f), PIXEL(0.8f), PLANE(1.1f)
+    CRUMB(0.6f), CONFETTI(1.7f), BUBBLE(1.8f), STEAM(0.9f), SPARK(0.4f), WAVE(0.7f), DROP(0.6f), LEAF(2.0f), GEAR(1.2f), PIXEL(0.8f), PLANE(1.1f), TEAR(0.9f), KNOCK(0.5f)
 }
 
 /** Pixel-art particles, drawn on the same grid as the doll. Fixed pool, no garbage. */
@@ -51,6 +51,8 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.GEAR -> { p.vx = side * 6f; p.vy = -9f }
             Puff.PIXEL -> { p.vx = dice.range(-18f, 18f); p.vy = -dice.range(6f, 26f) }
             Puff.PLANE -> { p.vx = side * 16f; p.vy = -8f }
+            Puff.TEAR -> { p.vx = side * dice.range(16f, 30f) * spread; p.vy = -dice.range(16f, 30f) }
+            Puff.KNOCK -> { p.vx = 0f; p.vy = 0f }
         }
         alive++
     }
@@ -63,7 +65,7 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             when (p.kind) {
                 Puff.HEART, Puff.NOTE, Puff.BUBBLE -> p.x += sin((p.age * 1.2f + p.seed) * TAU) * 7f * dt
                 Puff.ZZZ -> p.x += sin((p.age * 0.7f) * TAU) * 5f * dt
-                Puff.SWEAT, Puff.CRUMB, Puff.DROP, Puff.PIXEL -> p.vy += 90f * dt
+                Puff.SWEAT, Puff.CRUMB, Puff.DROP, Puff.PIXEL, Puff.TEAR -> p.vy += 90f * dt
                 Puff.CONFETTI -> { p.vy += 62f * dt; p.vx *= 1f - 1.4f * dt; p.x += sin((p.age * 2.2f + p.seed) * TAU) * 9f * dt }
                 Puff.SPARKLE, Puff.STAR, Puff.DUST, Puff.STEAM -> { p.vx *= 1f - 3f * dt; p.vy *= 1f - 3f * dt }
                 Puff.LEAF -> p.x += sin((p.age * 0.9f + p.seed) * TAU) * 14f * dt
@@ -94,7 +96,8 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.STAR -> star
             Puff.NOTE -> if (p.seed < 0.5f) note else notes
             Puff.ZZZ -> if (u < 0.33f) zS else if (u < 0.66f) zM else zL
-            Puff.SWEAT, Puff.DROP -> drop
+            Puff.SWEAT, Puff.DROP, Puff.TEAR -> drop
+            Puff.KNOCK -> if (u < 0.4f) knockS else knock
             Puff.DUST -> if (u < 0.4f) dustL else dustS
             Puff.BANG -> bang; Puff.ASK -> ask; Puff.ANGER -> anger
             Puff.CRUMB, Puff.PIXEL -> dot2
@@ -112,7 +115,8 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.SPARKLE -> 0xFFFFE08A.toInt(); Puff.STAR -> 0xFFFFC94D.toInt()
             Puff.NOTE -> 0xFFFFD36B.toInt()
             Puff.ZZZ -> 0xFFEAF6F4.toInt()
-            Puff.SWEAT, Puff.DROP -> 0xFF7CCBEA.toInt()
+            Puff.SWEAT, Puff.DROP, Puff.TEAR -> 0xFF7CCBEA.toInt()
+            Puff.KNOCK -> 0xFFFFF7E6.toInt()
             Puff.DUST, Puff.STEAM -> 0xFFE9E2D6.toInt()
             Puff.BANG -> 0xFFE8574A.toInt(); Puff.ASK -> 0xFFFFF1D6.toInt(); Puff.ANGER -> 0xFFE8574A.toInt()
             Puff.CRUMB -> 0xFFB9804D.toInt()
@@ -124,7 +128,7 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             Puff.LEAF -> 0xFF7DB55A.toInt()
             Puff.GEAR -> 0xFFB9C3C6.toInt()
         }
-        val line = if (p.kind == Puff.ZZZ || p.kind == Puff.WAVE || p.kind == Puff.PLANE || p.kind == Puff.ASK || p.kind == Puff.NOTE) DARK_LINE else Hue.ink(main)
+        val line = if (p.kind == Puff.ZZZ || p.kind == Puff.WAVE || p.kind == Puff.PLANE || p.kind == Puff.ASK || p.kind == Puff.NOTE || p.kind == Puff.KNOCK) DARK_LINE else Hue.ink(main)
         val flip = p.side < 0 && (p.kind == Puff.WAVE || p.kind == Puff.NOTE || p.kind == Puff.LEAF || p.kind == Puff.PLANE)
         for (sy in 0 until art.h) for (sx in 0 until art.w) {
             val ch = art.cells[sy * art.w + if (flip) art.w - 1 - sx else sx]
@@ -334,6 +338,31 @@ class FxLayer(private val dice: Dice, size: Int = 64) {
             ....#hh#..
             ....#h#...
             ....##....
+            """)
+        /** Rings on the glass where a fist has just knocked. */
+        private val knockS = shaded(
+            """
+            ..hhh..
+            .h...h.
+            h.....h
+            h.....h
+            h.....h
+            .h...h.
+            ..hhh..
+            """)
+        private val knock = shaded(
+            """
+            ...hhhhh...
+            .hh.....hh.
+            .h.......h.
+            h.........h
+            h.........h
+            h.........h
+            h.........h
+            h.........h
+            .h.......h.
+            .hh.....hh.
+            ...hhhhh...
             """)
         private val gear = Stamp(
             """

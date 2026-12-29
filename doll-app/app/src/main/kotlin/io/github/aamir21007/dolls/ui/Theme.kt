@@ -30,8 +30,8 @@ class Tones(val night: Float) {
     val soft = mix(0xFF47615B, 0xFFB4C9C2)
     val faint = mix(0xFF7C938C, 0xFF7F9A95)
     /** Milk in the glass. */
-    val glass = mix(0x9EFBFDF6, 0x8A15323A)
-    val glassHigh = mix(0xBCFFFFFA, 0xB01C3F47)
+    val glass = mix(0x73F8FCF2, 0x6E12303A)
+    val glassHigh = mix(0x8CFBFEF7, 0x8A17383F)
     val sunk = mix(0x1A17302C, 0x24000000)
     val line = mix(0x1F17302C, 0x1FF3EFE0)
     val rim = mix(0xF2FFFFFF, 0x66E5F5EC)

@@ -13,6 +13,8 @@ class MindTest {
         val sounds = HashMap<Sound, Int>(); val topics = HashMap<Topic, Int>()
         override fun sound(doll: Critter, sound: Sound) { sounds.merge(sound, 1, Int::plus) }
         override fun say(doll: Critter, topic: Topic, to: Critter?) { topics.merge(topic, 1, Int::plus) }
+        var stormedOff = 0
+        override fun fedUp(doll: Critter) { stormedOff++ }
     }
 
     private fun check(c: Critter, w: World, note: String) {
@@ -40,8 +42,8 @@ class MindTest {
 
     @Test fun `survives an hour of rough play`() {
         for (seed in 1L..6L) {
-            val w = World(250f, 520f); val h = Habits(roam = Roam.entries[(seed % 3).toInt()], gravity = seed % 2 == 0L); val dice = Dice(seed)
-            val c = Critter(Cast.all[(seed * 3 % 10).toInt()], Look(), w, h, Senses(night = seed % 2 == 0L, music = seed == 3L), Log(), seed)
+            val w = World(250f, 520f); val h = Habits(roam = Roam.entries[(seed % 3).toInt()], physics = seed % 2 == 0L); val dice = Dice(seed)
+            val c = Critter(Cast.all[(seed * 3 % Cast.all.size).toInt()], Look(), w, h, Senses(night = seed % 2 == 0L, music = seed == 3L), Log(), seed)
             var held = 0f
             for (i in 0 until 3600 * 30) {
                 if (c.state == Critter.State.HELD) {
@@ -62,8 +64,103 @@ class MindTest {
         }
     }
 
-    @Test fun `a gentle drop lands on the floor and a flick bounces off the wall`() {
-        val w = World(); val c = Critter(Cast.pom, Look(), w, Habits(), Senses(), seed = 5)
+    /** Lifts a doll by its middle to a spot and lets go of it there. */
+    private fun Critter.carry(toX: Float, toY: Float) { grab(x, y + 20f); repeat(50) { dragTo(toX, toY + 20f); update(1 / 60f) }; drop() }
+
+    @Test fun `without physics a doll stays on exactly the spot where it was put`() {
+        for ((n, m) in Cast.all.withIndex()) {
+            val w = World(); val h = Habits(roam = Roam.ZOOM, napAfter = 30f); val c = Critter(m, Look(), w, h, Senses(), Log(), n + 1L)
+            val o = Critter(Cast.all[(n + 1) % Cast.all.size], Look(), w, h, Senses(), Log(), n + 40L); val t = Troupe(w, n.toLong()); t.dolls += c; t.dolls += o
+            c.carry(60f + n * 12f, 90f + n * 33f); val x = c.x; val y = c.y
+            assertEquals(60f + n * 12f, x, 0.01f, m.id); assertEquals(90f + n * 33f, y, 0.01f, m.id); assertTrue(c.pinned)
+            val seen = HashSet<Clip>(); val dice = Dice(n + 9L)
+            for (i in 0 until 30 * 60 * 15) {
+                when (dice.int(1500)) { 0 -> c.poke(); 1 -> c.listen(); 2 -> c.succeed(); 3 -> c.release(); 4 -> c.sleepNow(); 5 -> c.perform(Trick.entries[dice.int(Trick.entries.size)]); 6 -> repeat(12) { c.poke() }; 7 -> w.tidy = !w.tidy; 8 -> c.react(Clip.CLAP); 9 -> c.wakeUp(); 10 -> c.fail() }
+                if (c.state == Critter.State.SERVING && dice.int(200) == 0) c.release()
+                t.update(1 / 30f); seen += c.puppet.clip
+                assertTrue(kotlin.math.abs(c.x - x) < 0.001f && kotlin.math.abs(c.y - y) < 0.001f, "${m.id} moved from $x, $y to ${c.x}, ${c.y} (${c.state} ${c.puppet.clip})")
+            }
+            assertTrue(seen.size > 30, "${m.id} only used ${seen.size} clips on its spot")
+        }
+    }
+
+    @Test fun `a quick flick without physics is not a throw`() {
+        val w = World(); val c = Critter(Cast.quip, Look(), w, Habits(), Senses(), seed = 4)
+        c.grab(c.x, c.y + 20f); var fx = c.x; repeat(8) { fx += 14f; c.dragTo(fx, 300f); c.update(1 / 60f) }; c.drop()
+        repeat(600) { c.update(1 / 60f) }; assertEquals(fx, c.x, 0.01f); assertEquals(280f, c.y, 0.01f)
+    }
+
+    @Test fun `it only steps up while the keyboard is open, and comes back to the same spot`() {
+        val w = World(); val c = Critter(Cast.boba, Look(), w, Habits(), Senses(), seed = 4); c.carry(80f, 40f)
+        repeat(120) { c.update(1 / 60f) }; w.floor = 170f; repeat(120) { c.update(1 / 60f) }; assertEquals(170f, c.y, 0.5f); assertEquals(80f, c.x, 0.01f)
+        w.floor = 0f; repeat(180) { c.update(1 / 60f) }; assertEquals(40f, c.y, 0.01f); assertEquals(80f, c.x, 0.01f)
+        // Turning the phone keeps it in the same corner of the screen.
+        val at = c.x / w.w; val up = c.y / w.h; w.w = 560f; w.h = 270f; repeat(60) { c.update(1 / 60f) }; assertEquals(at, c.x / w.w, 0.001f); assertEquals(up, c.y / w.h, 0.002f)
+        w.w = 270f; w.h = 560f; repeat(120) { c.update(1 / 60f) }; assertEquals(80f, c.x, 0.01f); assertEquals(40f, c.y, 0.01f)
+    }
+
+    @Test fun `told to walk about, or when the physics come on, a placed doll floats down unharmed`() {
+        for (told in listOf(true, false)) {
+            val log = Log(); val h = Habits(); val c = Critter(Cast.lolo, Look(), World(), h, Senses(), log, 3); c.carry(130f, 400f); repeat(200) { c.update(1 / 60f) }
+            if (told) c.roam() else h.physics = true
+            repeat(60 * 14) { c.update(1 / 60f); assertTrue(!c.crying) }; assertTrue(!c.pinned && c.y < 60f, "still at ${c.y}")
+        }
+    }
+
+    @Test fun `told to stay it stays on the ground, with or without physics`() {
+        for (physics in listOf(false, true)) {
+            val w = World(270f, 560f); val c = Critter(Cast.pom, Look(), w, Habits(physics = physics), Senses(), Log(), 8); val x = c.x
+            c.stay(); assertTrue(c.pinned, "physics $physics")
+            repeat(60 * 90) { c.tick(1 / 60f); c.update(1 / 60f); assertEquals(x, c.x, 0.01f, "physics $physics"); assertEquals(0f, c.y, 0.01f) }
+            w.floor = 90f; repeat(120) { c.update(1 / 60f) }; assertEquals(90f, c.y, 0.5f)
+            w.floor = 0f; repeat(120) { c.update(1 / 60f) }; assertEquals(0f, c.y, 0.5f)
+            c.roam(); assertTrue(!c.pinned); var far = 0f; repeat(60 * 60) { c.tick(1 / 60f); c.update(1 / 60f); far = maxOf(far, kotlin.math.abs(c.x - x)) }; assertTrue(far > 15f, "walks again")
+        }
+        // In mid-air there is nothing to stand on once the physics are on.
+        val h = Habits(physics = true); val c = Critter(Cast.pom, Look(), World(270f, 560f), h, Senses(), Log(), 8); c.stay(100f, 300f); assertTrue(!c.pinned)
+    }
+
+    @Test fun `with physics a fall hurts, makes it cry, and a pat helps`() {
+        for (m in Cast.all) {
+            val log = Log(); val w = World(); val c = Critter(m, Look(), w, Habits(physics = true), Senses(), log, 8)
+            c.carry(140f, 330f); assertEquals(Critter.State.AIR, c.state)
+            var t = 0f; while (!c.crying && t < 6f) { c.update(1 / 60f); t += 1 / 60f }
+            assertTrue(c.crying, "${m.id} did not cry"); assertEquals(0f, c.y, 0.5f); assertTrue(c.puppet.sore && (log.sounds[Sound.OUCH] ?: 0) == 1 && (log.sounds[Sound.SOB] ?: 0) == 1 && log.topics[Topic.HURT] == 1)
+            val before = c.temper; repeat(40) { c.update(1 / 60f) }; c.poke(); assertTrue(!c.crying && c.temper < before)
+            repeat(60 * 8) { c.update(1 / 60f) }; assertEquals(1, log.topics[Topic.COMFORTED]); assertTrue(c.state != Critter.State.HURT)
+            repeat(60 * 200) { c.update(1 / 60f) }; assertTrue(!c.puppet.sore && c.temper < 0.05f, "${m.id} bears a grudge: ${c.temper}")
+        }
+    }
+
+    @Test fun `a hop off a finger does not hurt`() {
+        val log = Log(); val c = Critter(Cast.dot, Look(), World(), Habits(physics = true), Senses(), log, 8); c.carry(140f, 28f)
+        repeat(60 * 6) { c.update(1 / 60f); assertTrue(!c.crying) }; assertEquals(null, log.sounds[Sound.OUCH])
+    }
+
+    @Test fun `dropped again and again it has had enough, but not after one accident`() {
+        for (m in Cast.all) {
+            val log = Log(); val c = Critter(m, Look(), World(), Habits(physics = true), Senses(), log, 8); var falls = 0
+            while (log.stormedOff == 0 && falls < 9) { c.carry(140f, 300f); falls++; var t = 0f; while (t < 5f && log.stormedOff == 0) { c.update(1 / 60f); t += 1 / 60f } }
+            assertTrue(falls in 3..5, "${m.id} stormed off after $falls falls"); var gone = false; c.leave { gone = true }; repeat(60 * 4) { c.update(1 / 60f) }; assertTrue(gone)
+        }
+        val taps = Log(); val c = Critter(Cast.miso, Look(), World(), Habits(physics = true), Senses(), taps, 8); var n = 0
+        while (taps.stormedOff == 0 && n < 60) { c.poke(); n++; repeat(20) { c.update(1 / 60f) } }; assertTrue(n in 12..22, "after $n taps")
+        val calm = Log(); val d = Critter(Cast.miso, Look(), World(), Habits(), Senses(), calm, 8); repeat(200) { d.poke(); repeat(20) { d.update(1 / 60f) } }; assertEquals(0, calm.stormedOff)
+    }
+
+    @Test fun `somebody comes over when a friend cries`() {
+        var helped = 0
+        for (seed in 1L..12L) {
+            val w = World(); val log = Log(); val h = Habits(physics = true); val t = Troupe(w, seed)
+            val a = Critter(Cast.pom, Look(), w, h, Senses(), log, seed); val b = Critter(Cast.boba, Look(), w, h, Senses(), log, seed + 20); a.x = 70f; b.x = 210f; t.dolls += a; t.dolls += b
+            repeat(60 * 7) { t.update(1 / 60f) }; a.grab(a.x, a.y + 20f); repeat(50) { a.dragTo(80f, 420f); t.update(1 / 60f) }; a.drop(); repeat(60 * 15) { t.update(1 / 60f) }
+            if ((log.topics[Topic.COMFORT] ?: 0) > 0) { helped++; assertEquals(1, log.topics[Topic.COMFORTED]) }
+        }
+        assertTrue(helped >= 5, "helped $helped times out of 12")
+    }
+
+    @Test fun `with physics a gentle drop lands on the floor and a flick bounces off the wall`() {
+        val w = World(); val c = Critter(Cast.pom, Look(), w, Habits(physics = true), Senses(), seed = 5)
         repeat(30) { c.update(1 / 60f) }
         c.grab(c.x, c.y + 30f); repeat(60) { c.dragTo(140f, 330f); c.update(1 / 60f) }; repeat(20) { c.update(1 / 60f) }; c.drop()
         repeat(60 * 14) { c.update(1 / 60f) }; assertEquals(0f, c.y, 40f)
@@ -132,5 +229,28 @@ class MindTest {
         c.enter(0.3f); repeat(60 * 4) { c.update(1 / 60f) }
         c.leave { gone = true }; repeat(60 * 5) { c.update(1 / 60f) }
         assertTrue(gone && c.y < -60f)
+    }
+
+    @Test fun `somebody else takes over for five minutes`() {
+        val all = Cast.all.map { it.id }; val a = all[0]; val b = all[1]; val c = all[2]; val d = all[3]; val t = 1_000_000L
+        val start = Rota(setOf(a, b)); assertEquals(all - a - b, start.free(all))
+        val one = start.swap(a, c, t); assertEquals(setOf(b, c), one.out); assertEquals(listOf(Shift(a, c, t + 300_000)), one.shifts)
+        assertTrue(a !in one.free(all) && c !in one.free(all), "whoever has a break does not have to stand in")
+        assertEquals(one, one.turn(t + 299_999)); assertEquals(start, one.turn(t + 300_000))
+        // The stand-in has enough as well: the next one does the rest of the same shift.
+        val two = one.swap(c, d, t + 100_000); assertEquals(setOf(b, d), two.out); assertEquals(listOf(Shift(a, d, t + 300_000)), two.shifts); assertEquals(start, two.turn(t + 300_000))
+        // Two breaks at once end one after the other.
+        val both = one.swap(b, d, t + 60_000); assertEquals(setOf(c, d), both.out); assertEquals(setOf(a, d), both.turn(t + 300_000).out); assertEquals(setOf(a, b), both.turn(t + 400_000).out)
+        // Nonsense changes nothing.
+        assertEquals(start, start.swap(c, d, t)); assertEquals(start, start.swap(a, b, t)); assertEquals(start, start.swap(a, a, t))
+    }
+
+    @Test fun `a person can end a break by hand`() {
+        val all = Cast.all.map { it.id }; val a = all[0]; val b = all[1]; val c = all[2]; val r = Rota(setOf(a, b)).swap(a, c, 0)
+        assertEquals(r, r.tidy())
+        // Called back early: the stand-in goes home.
+        assertEquals(Rota(setOf(a, b)), r.copy(out = r.out + a).tidy())
+        // Stand-in sent home: the place stays empty until the break is over.
+        val empty = r.copy(out = r.out - c).tidy(); assertEquals(Rota(setOf(b), listOf(Shift(a, "", 300_000))), empty); assertEquals(empty, empty.tidy()); assertEquals(Rota(setOf(a, b)), empty.turn(300_000))
     }
 }

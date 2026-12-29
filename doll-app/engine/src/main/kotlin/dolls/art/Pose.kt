@@ -34,7 +34,7 @@ class Pose {
 
     private fun swap(a: Int, b: Int) { val t = v[a]; v[a] = v[b]; v[b] = t }
 
-    companion object { const val COUNT = 33 }
+    companion object { const val COUNT = 34 }
 }
 
 /** Sideways shift, in art pixels. */
@@ -79,3 +79,5 @@ var Pose.gazeY: Float get() = v[30]; set(f) { v[30] = f }
 var Pose.spin: Float get() = v[31]; set(f) { v[31] = f }
 /** 0 = standing, 1 = sitting on the ground with legs out. */
 var Pose.sit: Float get() = v[32]; set(f) { v[32] = f }
+/** Coming closer to the glass: 0.1 = a tenth bigger. */
+var Pose.near: Float get() = v[33]; set(f) { v[33] = f }

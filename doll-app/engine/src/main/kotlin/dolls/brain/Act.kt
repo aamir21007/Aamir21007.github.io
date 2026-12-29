@@ -33,11 +33,13 @@ enum class Level { SET, UP, DOWN, MAX, MIN, MUTE, UNMUTE }
 
 /** One thing to do. */
 sealed interface Act {
-    /** Needs a moment to change your mind before it happens. */
+    /** Reaches another person. Happens at once like everything else, unless a pause is switched on in the settings. */
     val careful: Boolean get() = false
 
     data class Open(val app: App) : Act
     data class Search(val what: String, val where: Where, val app: App? = null) : Act
+    /** A question for the internet: the doll finds out and says the answer itself. */
+    data class Look(val what: String) : Act
     data class Go(val place: String, val near: Boolean = false) : Act
     data class Play(val what: String, val app: App? = null) : Act
     data class Media(val key: Key) : Act
@@ -90,6 +92,10 @@ sealed interface Act {
     data class Doll(val id: String, val on: Boolean) : Act
     data class AllDolls(val on: Boolean) : Act
     data class Nap(val on: Boolean) : Act
+    /** Stay on this very spot, or walk about freely again. */
+    data class Stay(val on: Boolean) : Act
+    /** The doll physics switch: falling, getting hurt, losing its temper. */
+    data class Physics(val on: Boolean) : Act
     data class Hide(val minutes: Int = 10) : Act
     /** Makes a noise until it is found. */
     data object Ring : Act

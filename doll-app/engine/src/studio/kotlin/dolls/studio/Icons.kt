@@ -20,6 +20,7 @@ val ICONS = listOf(
     IconArt("quip", "quip", 0xFFD45E, 0xF29A38, Eyes.OPEN, Mouth.GRIN, turn = 0.22f, tilt = 0.09f, dy = -4f),
     IconArt("coral", "coral", 0x8EDCD6, 0x2FA7AE, Eyes.WINK, Mouth.GRIN, turn = -0.2f, tilt = -0.09f, dy = -7f),
     IconArt("dune", "dune", 0xFFC58A, 0xF2745F, Eyes.OPEN, Mouth.SMILE, turn = 0.14f, tilt = 0.05f, dy = -9f),
+    IconArt("rumpus", "rumpus", 0xBFE3C4, 0x5FAE9C, Eyes.WINK, Mouth.GRIN, turn = -0.18f, tilt = -0.10f, dy = -5f),
     IconArt("night", "pom", 0x2C5563, 0x12303C, Eyes.SHUT, Mouth.SMILE, turn = 0.12f, tilt = 0.12f, dy = -4f, look = Look(hat = Hat.NIGHTCAP)),
 )
 

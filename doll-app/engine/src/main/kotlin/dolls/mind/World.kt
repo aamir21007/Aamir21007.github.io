@@ -24,8 +24,11 @@ class Habits(
     /** Seconds without company before a nap becomes likely. */
     var napAfter: Float = 75f,
     var climbs: Boolean = true,
-    /** Off = dolls stay wherever they are dropped. */
-    var gravity: Boolean = true,
+    /**
+     * Doll physics. On: whoever is let go falls, gets hurt, cries, and loses its temper if that goes on.
+     * Off: a doll stays exactly where it was put, until it is told to walk about again.
+     */
+    var physics: Boolean = false,
     /** Now and then a doll shares a thought without being asked. */
     var thinksAloud: Boolean = true,
 )
@@ -40,13 +43,17 @@ class Senses(
 
 /** Mumbles and little noises. */
 enum class Sound {
-    CHAT, HUH, YES, NO, HMM, GIGGLE, WHEE, OOF, YAWN, SNORE, HUM, SNEEZE, GASP, MUNCH, TADA, GRUMBLE, AWW, POP, BELL, LISTEN, DING, NOPE, SENT;
+    CHAT, HUH, YES, NO, HMM, GIGGLE, WHEE, OOF, YAWN, SNORE, HUM, SNEEZE, GASP, MUNCH, TADA, GRUMBLE, AWW, OUCH, SOB, SNIFF, POP, BELL, LISTEN, DING, NOPE, SENT;
     /** Comes out of the mouth, so the mouth moves along. */
     val moves get() = this < POP
 }
 
 /** Why a doll wants to say something; the text itself comes from the line library. */
-enum class Topic { TAP, THOUGHT, WAKE, SLEEPY, DIZZY, GRUMPY, SHY, CHARGING, LOW, FULL, MUSIC, NIGHT, MORNING, HELLO, MEET, REPLY, THROWN, DROPPED, HELD, HIDING }
+enum class Topic { TAP, THOUGHT, WAKE, SLEEPY, DIZZY, GRUMPY, SHY, CHARGING, LOW, FULL, MUSIC, NIGHT, MORNING, HELLO, MEET, REPLY, THROWN, DROPPED, HELD, HIDING,
+    /** Put somewhere by hand, and staying there. */
+    PUT,
+    /** Doll physics: a hard knock, being comforted, running out of patience. */
+    HURT, COMFORTED, COMFORT, FED_UP, STAND_IN, SHIFT_OVER, BACK }
 
 /** Things a doll asks its surroundings to do. */
 interface Stage {
@@ -54,6 +61,8 @@ interface Stage {
     /** Show a line about [topic]; [to] is the doll it is talking to, if any. */
     fun say(doll: Critter, topic: Topic, to: Critter? = null) {}
     fun haptic(doll: Critter, strength: Float) {}
+    /** Has been knocked about once too often. Somebody else has to take its place for a while; it is about to storm off. */
+    fun fedUp(doll: Critter) {}
 
     object Empty : Stage
 }

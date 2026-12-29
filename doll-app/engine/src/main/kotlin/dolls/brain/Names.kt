@@ -6,6 +6,7 @@ object Names {
     private val alike = mapOf(
         "pom" to "palm pam bomb bom pum pump pawn pong poem paul", "miso" to "me_so mi_so misso mizo meeso missile nieso", "lolo" to "low_low lo_lo lola rolo lulu hello_hello", "boba" to "bubba bobba bo_ba bobo baba boba's",
         "puddle" to "puddles poodle paddle pudel huddle", "ember" to "amber embers umber member emba", "dot" to "dots dott dort dorothy", "quip" to "quick equip whip quips crib grip", "coral" to "choral carol corral quarrel cora", "dune" to "june doon dunes doom tune",
+        "rumpus" to "rumpas ruckus rumpuss rompus rump_us romper_us campus grumpus",
     ).mapValues { (_, v) -> v.split(' ').map { it.replace('_', ' ').replace("'", "") } }
     private val greeting = setOf("hey", "hi", "hello", "ok", "okay", "yo", "um", "uh", "so", "dear", "and")
 

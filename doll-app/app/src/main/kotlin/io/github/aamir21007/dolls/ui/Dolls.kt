@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -28,7 +29,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -79,7 +82,8 @@ fun Dolls() {
             Pane(Modifier.fillMaxWidth().padding(horizontal = 18.dp), 30.dp, PaddingValues(18.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Txt(d.name, Type.TITLE); Txt(d.model.blurb, Type.NOTE, t.soft) }
+                        val break_ = store.shifts.firstOrNull { it.away == d.id }; val cover = store.shifts.firstOrNull { it.cover == d.id }
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Txt(d.name, Type.TITLE); Txt(when { break_ != null -> "Has had enough. Back in ${left(break_.until)}"; cover != null -> "Standing in for ${store.doll(cover.away).name}, ${left(cover.until)} to go"; else -> d.model.blurb }, Type.NOTE, if (break_ != null) t.berry else t.soft) }
                         Toggle(d.out, "${d.name} on your screen", big = true) { v -> if (v && store.out.size >= 5) { feel(0.8f); return@Toggle }; d.out = v; scenery.starDo(if (v) Clip.JOY else Clip.WAVE); o.mumble(d.id, if (v) Sound.YES else Sound.AWW); if (v && !store.on && store.welcomed && o.access.overlay) o.send(true) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -95,12 +99,21 @@ fun Dolls() {
     }
 }
 
+/** What is left of somebody's break, counting down. */
+@Composable
+private fun left(until: Long): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(until) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000 - now % 1000 + 5) } }
+    val s = ((until - now + 999) / 1000).coerceAtLeast(0); return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+}
+
 @Composable
 private fun Tile(d: Doll, on: Boolean, go: () -> Unit) {
     val t = LocalTones.current; val k by animateFloatAsState(if (on) 1f else 0f, spring(0.6f, 420f))
     Box(Modifier.press(d.name, give = 0.9f, onTap = go).size(68.dp).graphicsLayer { scaleX = 0.93f + 0.07f * k; scaleY = scaleX }.glass(21.dp, high = on, shadow = false, lit = k * 0.4f)) {
         Portrait(d.model, d.look, 68.dp, Modifier.align(Alignment.BottomCenter).graphicsLayer { clip = true; shape = Smooth(21.dp) })
         if (k > 0.01f) Box(Modifier.fillMaxSize().drawBehind { drawPath(smooth(size, 21.dp.toPx(), 1.2.dp.toPx()), t.moss.copy(alpha = k.coerceIn(0f, 1f)), style = Stroke(2.6.dp.toPx())) })
+        val until = LocalStore.current.shifts.firstOrNull { it.away == d.id }?.until
+        if (until != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).filled(t.persimmon, 8.dp).padding(horizontal = 6.dp, vertical = 1.dp)) { Txt(left(until), Type.TINY, Color.White) }
         if (d.out) Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(11.dp).drawBehind { drawCircle(Color.White); drawCircle(t.moss, size.width * 0.36f) })
     }
 }
@@ -260,9 +273,9 @@ private fun VoiceAndName(d: Doll) {
 }
 
 @Composable
-fun Field(value: String, hint: String, modifier: Modifier = Modifier, single: Boolean = true, change: (String) -> Unit) {
+fun Field(value: String, hint: String, modifier: Modifier = Modifier, single: Boolean = true, /** For keys and the like: no capitals and no suggestions. */ plain: Boolean = false, done: (() -> Unit)? = null, change: (String) -> Unit) {
     val t = LocalTones.current; val f = LocalFaces.current
-    BasicTextField(value, change, modifier.fillMaxWidth(), textStyle = TextStyle(color = t.ink, fontFamily = f.app, fontSize = Type.BODY.size, fontWeight = FontWeight.Medium, lineHeight = Type.BODY.high), singleLine = single, cursorBrush = SolidColor(t.persimmon), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) { inner -> Box(Modifier.fillMaxWidth().heightIn(min = 50.dp).drawBehind { drawPath(smooth(size, 18.dp.toPx()), t.sunk) }.padding(horizontal = 16.dp, vertical = 13.dp), Alignment.CenterStart) { if (value.isEmpty()) Txt(hint, Type.BODY, t.faint); inner() } }
+    BasicTextField(value, change, modifier.fillMaxWidth(), textStyle = TextStyle(color = t.ink, fontFamily = f.app, fontSize = Type.BODY.size, fontWeight = FontWeight.Medium, lineHeight = Type.BODY.high), singleLine = single, cursorBrush = SolidColor(t.persimmon), keyboardOptions = KeyboardOptions(capitalization = if (plain) KeyboardCapitalization.None else KeyboardCapitalization.Sentences, keyboardType = if (plain) KeyboardType.Password else KeyboardType.Text, imeAction = if (done != null) ImeAction.Done else ImeAction.Default), keyboardActions = KeyboardActions(onDone = { done?.invoke() })) { inner -> Box(Modifier.fillMaxWidth().heightIn(min = 50.dp).drawBehind { drawPath(smooth(size, 18.dp.toPx()), t.sunk) }.padding(horizontal = 16.dp, vertical = 13.dp), Alignment.CenterStart) { if (value.isEmpty()) Txt(hint, Type.BODY, t.faint); inner() } }
 }
 
 private fun surprise(m: DollModel): Look {

@@ -24,6 +24,8 @@ enum class Clip(val length: Float, val loop: Boolean = false) {
     // Feelings
     WAVE(1.9f), GIGGLE(1.5f), JOY(1.25f), LOVE(1.9f), SHRUG(1.5f), NOD(0.95f), NOPE(1.1f), THINK(3f, true), OOPS(1.8f),
     GRUMPY(1.9f), SCARED(1.1f), PROUD(1.6f), CLAP(1.5f), BOW(1.6f), SALUTE(1.3f), FACEPALM(1.6f), WINK(1.2f), SNEEZE(1.7f), DIZZY(1.8f, true),
+    // Hard knocks
+    OUCH(1.15f), CRY(2.6f, true), SNIFF(2.3f), HUFF(2.7f),
     // Showing off
     SPIN(1.1f), FLIP(1.25f), DANCE_BOUNCE(1f, true), DANCE_SIDE(2f, true), DANCE_ROBOT(4f, true), DANCE_TWIRL(2.4f, true),
     JACKS(1f, true), JUGGLE(2f, true), MAGIC(2.8f), GUM(3.8f), STRUM(1.6f, true), SELFIE(2.8f), LIFT(2.2f, true), FANFARE(1.8f),
@@ -32,7 +34,7 @@ enum class Clip(val length: Float, val loop: Boolean = false) {
     // Sleep
     YAWN(2.5f), DOZE_OFF(2.6f), SLEEP(3.6f, true), WAKE(1.9f),
     // Working for you
-    LISTEN(2f, true), WORK(1.2f, true), SEARCH(2.6f, true), DONE(1.4f), POINT(1.5f), RING(1.2f, true), HOLD_SIGN(2f, true), SEND(1.4f),
+    LISTEN(2f, true), HEARD(0.85f), WORK(1.2f, true), SEARCH(2.6f, true), DONE(1.4f), POINT(1.5f), RING(1.2f, true), HOLD_SIGN(2f, true), SEND(1.4f),
     // Travel (the stage moves the doll; these move its body)
     WALK(1f, true), RUN(1f, true), CLIMB(1f, true), HANG(3f, true), FLOAT(3.4f, true), GLIDE(2.6f, true), RIDE(1.6f, true), CRUISE(1.2f, true),
     CROUCH(0.3f), LEAP(0.5f, true), FALL(0.6f, true), LAND(0.45f), DANGLE(1f, true), PEEK(4f, true),
@@ -71,6 +73,8 @@ class Actor(val model: DollModel, val gait: Gait, val dice: Dice) {
     var tall = model.height.toFloat()
     /** Microphone level 0..1 while listening. */
     var level = 0f
+    /** Seconds since the clip began, also while it loops. */
+    var since = 0f
     var prop = Prop.NONE
     var propArg = 0f
     /** Particle requests, taken by the animator. */
@@ -78,6 +82,8 @@ class Actor(val model: DollModel, val gait: Gait, val dice: Dice) {
     var clock = 0f
 
     fun once(at: Float) = t >= at && t - dt < at
+    /** Like [once], but only in the first round of a loop. */
+    fun once2(at: Float) = since >= at && since - dt < at
     fun every(gap: Float, offset: Float = 0f) = floor((clock + offset) / gap) != floor((clock + offset - dt) / gap)
     fun puff(kind: Puff, where: Where = Where.HEAD, dx: Float = 0f, dy: Float = 0f, n: Int = 1, side: Float = 0f, tint: Int = 0) {
         repeat(n) { puffs.add(PuffAsk(kind, where, dx, dy, side, tint)) }
@@ -99,6 +105,7 @@ internal fun key(t: Float, vararg k: Float): Float {
 }
 
 private fun osc(t: Float, hz: Float, phase: Float = 0f) = sin((t * hz + phase) * TAU)
+private fun clampSide(v: Float) = dolls.core.clamp(v, -1f, 1f)
 
 internal object Clips {
     fun play(clip: Clip, a: Actor) = with(a) {
@@ -261,6 +268,45 @@ internal object Clips {
                 m.eyes = Eyes.DIZZY; m.mouth = Mouth.WOBBLE; if (every(0.34f)) puff(Puff.STAR, dy = 3f)
             }
 
+            // ---- Hard knocks -----------------------------------------------------------------------
+            Clip.OUCH -> {
+                // Flat as a pancake, back up like a spring, and then it starts to hurt.
+                p.stretch = key(t, 0f, -0.38f, 0.10f, -0.34f, 0.26f, 0.20f, 0.40f, -0.09f, 0.54f, 0.04f, 0.7f, 0f); p.lift = if (t in 0.14f..0.42f) Ease.hump((t - 0.14f) / 0.28f) * 6f else 0f
+                p.sway = osc(t, 1.9f) * 0.12f * (1f - u); p.tilt = osc(t, 1.9f, 0.2f) * 0.16f * (1f - u)
+                val up = key(t, 0f, 0.8f, 0.3f, 0.6f, 0.55f, 2.5f, 1.15f, 2.4f); p.armL = up; p.armR = up; val r = key(t, 0.3f, 0.2f, 0.6f, 0.95f); p.reachL = r; p.reachR = r
+                p.earL = 0.35f; p.earR = 0.35f; p.nod = key(t, 0.5f, 0f, 1.1f, 0.12f)
+                m.eyes = if (t < 0.32f) Eyes.SQUINT else if (t < 0.72f) Eyes.DIZZY else Eyes.SAD; m.mouth = if (t < 0.6f) Mouth.BIG_O else Mouth.WOBBLE; m.brows = Brows.WORRY
+                if (once(0.03f)) { puff(Puff.STAR, n = 4); puff(Puff.DUST, Where.FEET, side = -1f, n = 2); puff(Puff.DUST, Where.FEET, side = 1f, n = 2) }; if (once(0.85f)) puff(Puff.TEAR, Where.FACE, side = -1f, dx = -7f, dy = 6f)
+            }
+            Clip.CRY -> {
+                // Plumps down, wails at the sky, then rubs its eyes and draws breath for the next one.
+                val down = Ease.inOut(since / 0.35f); val wail = t < 1.65f; val sob = osc(t, 6.5f)
+                p.sit = down; p.stretch = sob * 0.028f + if (wail) Ease.hump(t / 1.65f) * 0.07f else 0f
+                p.nod = key(t, 0f, 0.10f, 0.3f, -0.26f, 1.45f, -0.22f, 1.8f, 0.20f, 2.4f, 0.16f, 2.6f, 0.10f); p.sway = osc(t, 0.77f) * 0.06f; p.tilt = -p.sway * 1.5f
+                val rub = key(t, 1.5f, 0f, 1.85f, 1f, 2.4f, 1f, 2.6f, 0f)
+                p.armL = 0.75f + rub * (1.12f + osc(t, 4.5f) * 0.07f); p.reachL = 0.5f + rub * 1.05f; p.longL = rub * 3f; p.armR = 0.75f + rub * (1.12f - osc(t, 4.5f) * 0.07f); p.reachR = 0.5f + rub * 1.05f; p.longR = rub * 3f
+                p.legL = max(0f, osc(t, 2.2f)) * (if (wail) 0.3f else 0f); p.legR = max(0f, -osc(t, 2.2f)) * (if (wail) 0.3f else 0f); p.earL = 0.45f; p.earR = 0.45f; p.wag = 0f; p.tailUp = -0.4f
+                m.eyes = Eyes.CRY; m.mouth = if (wail && t > 0.2f) Mouth.BIG_O else Mouth.WOBBLE; m.brows = Brows.WORRY; m.blush = 1f
+                if (wail && t > 0.25f && every(0.17f)) { puff(Puff.TEAR, Where.FACE, side = -1f, dx = -8f, dy = 7f); puff(Puff.TEAR, Where.FACE, side = 1f, dx = 8f, dy = 7f) }
+            }
+            Clip.SNIFF -> {
+                // The last tear, two sniffs, back on its feet.
+                p.sit = key(t, 0f, 1f, 1.5f, 1f, 1.9f, 0f); val s = Ease.hump((t - 0.35f) / 0.22f) + Ease.hump((t - 0.75f) / 0.22f)
+                p.headUp = s * 1.8f; p.nod = 0.12f - s * 0.16f - key(t, 1.4f, 0f, 1.9f, 0.12f); p.stretch = s * 0.05f + key(t, 1.5f, 0f, 1.72f, -0.10f, 1.95f, 0.08f, 2.2f, 0f)
+                val wipe = key(t, 0.9f, 0f, 1.1f, 1f, 1.4f, 1f, 1.65f, 0f); p.armR = wipe * (1.78f + osc(t, 3.5f) * 0.10f); p.reachR = 1.55f; p.longR = wipe * 3f; p.armL = 0.3f
+                m.eyes = if (wipe > 0.4f) Eyes.SHUT else if (t > 1.9f) Eyes.OPEN else Eyes.SAD; m.mouth = if (t > 1.9f) Mouth.FLAT else Mouth.WOBBLE; m.brows = if (t > 1.9f) Brows.NONE else Brows.WORRY; m.blush = 0.9f
+                if (once(0.12f)) puff(Puff.TEAR, Where.FACE, side = 1f, dx = 8f, dy = 6f)
+            }
+            Clip.HUFF -> {
+                // Has had it: both feet, both arms, steam, and then the cold shoulder.
+                val rage = 1f - Ease.inOut((t - 1.25f) / 0.3f); val s = osc(t, 3.2f)
+                p.legL = max(0f, s) * 0.55f * rage; p.stepL = max(0f, s) * 2.6f * rage; p.legR = max(0f, -s) * 0.55f * rage; p.stepR = max(0f, -s) * 2.6f * rage; p.stretch = abs(s) * -0.05f * rage; p.lift = abs(s) * 1.6f * rage
+                p.armL = 0.95f + rage * (1.35f + s * 0.35f); p.armR = 0.95f + rage * (1.35f - s * 0.35f); p.reachL = 2.05f - rage * 1.7f; p.reachR = 2.05f - rage * 1.7f
+                p.turn = (1f - rage) * 0.75f; p.look = (1f - rage) * 0.25f; p.nod = (1f - rage) * -0.2f + rage * 0.05f
+                m.eyes = if (rage > 0.5f) Eyes.SQUINT else Eyes.SHUT; m.mouth = if (rage > 0.5f) (if (s > 0) Mouth.BIG_O else Mouth.FROWN) else Mouth.FROWN; m.brows = Brows.CROSS; m.blush = 1f
+                if (rage > 0.5f && every(0.26f)) { puff(Puff.STEAM, side = 1f, dx = 12f); puff(Puff.STEAM, side = -1f, dx = -12f); puff(Puff.DUST, Where.FEET, side = if (s > 0) 1f else -1f) }; if (once(0.15f)) puff(Puff.ANGER, dx = 13f); if (once(0.8f)) puff(Puff.ANGER, dx = -13f)
+            }
+
             // ---- Showing off -----------------------------------------------------------------------
             Clip.SPIN -> {
                 p.turn = Ease.inOut(t / 0.85f) * TAU; p.lift = Ease.hump(t / 0.85f) * 9f
@@ -413,11 +459,27 @@ internal object Clips {
 
             // ---- Working for you -------------------------------------------------------------------
             Clip.LISTEN -> {
-                val l = level
-                p.armR = 2.35f; p.reachR = 0.35f; p.longR = 0.4f + l; p.tilt = 0.15f + osc(clock, 0.5f) * 0.03f; p.bend = 0.05f; p.lift = l * 2.6f; p.stretch = l * 0.06f
-                p.earL = -0.18f - l * 0.2f; p.earR = -0.18f - l * 0.2f
-                m.eyes = Eyes.SPARK; m.mouth = if (l > 0.45f) Mouth.SMALL_O else Mouth.SMILE; m.brows = Brows.UP
-                if (every(0.42f)) { puff(Puff.WAVE, side = 1f, dx = 22f, dy = -14f) ; if (l > 0.2f) puff(Puff.WAVE, side = -1f, dx = -22f, dy = -14f) }
+                // Pricks up its ears, then leans right in towards you. The louder you speak, the closer it comes,
+                // and every now and then it turns the other ear.
+                val l = level; val perk = Ease.hump(clamp01(since / 0.34f)); val inn = Ease.back((since - 0.16f) / 0.46f, 1.3f)
+                val ear = clampSide(osc(clock, 0.16f) * 4f)
+                p.near = inn * (0.15f + l * 0.07f); p.bend = inn * (0.30f + l * 0.12f); p.nod = inn * (-0.12f - l * 0.05f) + max(0f, osc(clock, 0.9f)) * l * 0.10f
+                p.headUp = inn * (0.6f + l * 1.6f); p.stretch = perk * 0.16f + l * 0.05f; p.lift = perk * 3f
+                p.tilt = inn * 0.17f * ear; p.sway = inn * 0.05f * ear; p.x = inn * 1.4f * ear; p.look = inn * -0.16f * ear; p.gazeX = -p.look * 6f
+                p.armR = inn * 2.35f; p.reachR = 0.35f; p.longR = inn * (0.6f + l * 1.2f)
+                p.armL = inn * 0.62f; p.reachL = 1.42f; p.wag = osc(clock, 0.8f + l) * 0.3f
+                p.earL = -0.18f - l * 0.24f; p.earR = -0.18f - l * 0.24f
+                m.eyes = if (since < 0.26f) Eyes.WIDE else Eyes.SPARK; m.mouth = if (since < 0.26f || l > 0.45f) Mouth.SMALL_O else Mouth.SMILE; m.brows = Brows.UP; m.blush = 0.8f
+                if (once2(0.05f)) puff(Puff.BANG, dy = 3f)
+                if (since > 0.6f && every(0.42f)) { puff(Puff.WAVE, side = 1f, dx = 24f, dy = -14f); if (l > 0.2f) puff(Puff.WAVE, side = -1f, dx = -24f, dy = -14f) }
+            }
+            Clip.HEARD -> {
+                // "Got it": leans back out with one firm nod.
+                val out = 1f - Ease.inOut(t / 0.34f)
+                p.near = out * 0.15f; p.bend = out * 0.30f; p.nod = key(t, 0f, -0.16f, 0.16f, -0.22f, 0.34f, 0.30f, 0.52f, -0.04f, 0.7f, 0f); p.headUp = -p.nod * 3f
+                p.stretch = key(t, 0f, 0f, 0.2f, 0.07f, 0.36f, -0.08f, 0.55f, 0.03f, 0.8f, 0f)
+                p.armR = key(t, 0f, 2.3f, 0.3f, 1.5f, 0.6f, 1.45f, 0.85f, 0f); p.reachR = 0.9f; p.armL = out * 0.6f; p.reachL = 1.4f
+                m.eyes = if (t < 0.18f) Eyes.SPARK else Eyes.HAPPY; m.mouth = Mouth.GRIN; m.brows = Brows.UP; if (once(0.34f)) puff(Puff.SPARKLE, dx = 13f, side = 1f)
             }
             Clip.WORK -> {
                 prop = Prop.LAPTOP
@@ -597,6 +659,14 @@ internal object Clips {
                 val shot = if (t > 1.0f && t < 2.2f) max(0f, osc(t, 1.9f)) else 0f; val on = key(t, 0.1f, 0f, 0.5f, 1f, 2.5f, 1f, 2.9f, 0f)
                 p.turn = (1 - Ease.inOut(t / 0.5f)) * TAU; p.armL = on * (1.35f + shot * 0.5f); p.reachL = 1.25f; p.armR = on * (1.35f + shot * 0.5f); p.reachR = 1.25f; p.tilt = on * 0.14f; p.lift = Ease.hump(t / 0.5f) * 6f
                 m.eyes = if (t > 1.3f) Eyes.WINK else Eyes.OPEN; m.mouth = Mouth.GRIN; if (once(1.05f) || once(1.6f)) { puff(Puff.STAR, Where.HAND_L, side = -1f); puff(Puff.STAR, Where.HAND_R, side = 1f) }
+            }
+            "rumpus" -> { // Marches up to the glass, knocks, and peers out at you.
+                val close = key(t, 0f, 0f, 0.45f, 1f, 2.45f, 1f, 2.85f, 0f); val knock = if (t in 0.6f..1.35f) max(0f, osc(t - 0.6f, 4f)) else 0f; val peer = key(t, 1.4f, 0f, 1.65f, 1f, 2.4f, 1f, 2.6f, 0f)
+                p.near = close * 0.16f; p.bend = close * 0.14f + peer * 0.12f; p.nod = close * -0.08f - peer * 0.08f; p.headUp = close
+                p.armR = close * (1.62f + knock * 0.34f) + peer * 0.75f; p.reachR = 1.50f - peer * 0.45f; p.longR = close * 2.5f - peer; p.armL = close * 0.5f + peer * 1.86f; p.reachL = 1.4f - peer * 0.35f
+                p.tilt = peer * osc(t, 0.7f) * 0.18f; p.look = peer * osc(t, 0.7f, 0.2f) * 0.3f; p.gazeX = peer * osc(t, 0.7f, 0.2f) * 2f; p.wag = osc(t, 1.4f) * 0.4f
+                m.eyes = if (peer > 0.5f) Eyes.WIDE else if (t > 2.6f) Eyes.WINK else Eyes.OPEN; m.brows = if (peer > 0.5f) Brows.ONE_UP else Brows.UP; m.mouth = if (peer > 0.5f) Mouth.SMALL_O else Mouth.SMIRK
+                if (once(0.66f) || once(0.91f) || once(1.16f)) puff(Puff.KNOCK, Where.HAND_R)
             }
             "coral" -> { // Pirouette on skates.
                 p.turn = Ease.inOut((t - 0.3f) / 2f) * TAU * 3; val up = Ease.hump((t - 0.2f) / 2.2f); p.armL = up * 2.8f; p.armR = up * 2.8f; p.legL = up * 0.5f; p.stepL = up * 2.5f; p.stretch = up * 0.08f; p.lift = up * 2f

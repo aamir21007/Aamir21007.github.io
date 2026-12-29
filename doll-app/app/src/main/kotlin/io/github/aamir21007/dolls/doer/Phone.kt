@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -49,6 +51,8 @@ object Phone {
         else true
     }.getOrDefault(true)
 
+    /** There is a way out into the internet, and it is not a hotel's login page. */
+    fun online(c: Context): Boolean = runCatching { val m = c.sys<ConnectivityManager>(); val n = m.getNetworkCapabilities(m.activeNetwork); n != null && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !n.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }.getOrDefault(false)
     fun battery(c: Context): Int = c.sys<BatteryManager>().getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 
     /** Everything a command can refer to, freshly read. Slow; keep it off the main thread. */

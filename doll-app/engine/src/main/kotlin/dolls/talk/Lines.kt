@@ -54,7 +54,7 @@ object Lines {
 
     /** Shown now and then, so people find out what they can do. */
     val tips = listOf(
-        "_Psst._| Hold me down| and tell me what to do.", "You can *throw* me.| I pretend not to like it.", "Drop me on the edge of the screen| and I'll stay out of your way.", "Double-tap me for the *quick menu*.", "Say *'show numbers'*| and I'll label every button for you.", "Say *'remind me in 20 minutes'*.| I'll bring a bell.",
+        "_Psst._| Hold me down| and tell me what to do.", "Not in the mood to talk?| *Type* it on the Home page.", "Put me anywhere you like.| I'll stay *right there.*", "Turn on *Doll physics*| and I'll fall when you let go.| _Please don't._", "Say *'walk around'*| and I'll go exploring.", "Drop me on the edge of the screen| and I'll stay out of your way.", "Double-tap me for the *quick menu*.", "Say *'show numbers'*| and I'll label every button for you.", "Say *'remind me in 20 minutes'*.| I'll bring a bell.",
         "You can teach me a phrase of your own.| Look under *Tricks*.", "Tell me *'silent mode'* and I'll work without a sound.", "Try *'turn on the torch and open maps'*.| I can hold two thoughts.", "You can change my colours, my hat,| even my *name*.", "Bring out another doll.| We get up to things.",
     )
 
@@ -68,6 +68,8 @@ object Lines {
         "dot" to listOf("Compliment received.| Battery at *101 percent*.", "Beep.| That was a joke.| In beep it's very funny.", "I ran the numbers.| They ran back.", "Emotion detected.| It is…| *fond*.", "I have scheduled a spontaneous moment| for 4 o'clock.", "My warranty covers *hugs*.", "Searching for grumpiness…| None found.", "I dreamt in squares.| It was relaxing.", "I am fluent in *toaster*.", "Current task: standing here.| Progress: *excellent*.", "I tried to whistle.| A printer answered.", "Step one: be cute.| Step two: see step one."),
         "quip" to listOf("Nobody saw me trip.| *Nobody.*| Cut that bit out.", "The mask is for mystery.| And one very stubborn spot.", "I'd fight crime,| but most of it happens in other apps.", "I've got a catchphrase.| I'm saving it.| It's *too good*.", "Plot twist:| I'm the one tapping *you*.", "My superpower is showing up.| Dramatically.| And slightly late.", "Hang on, I'm narrating.| 'The hero stood there.| *Gorgeous.*'", "I'm hiring a sidekick.| The pay is crumbs.| Literal crumbs.", "People say I talk too much.| At least I think they did.| I was talking.", "Someone wrote this line for me.| I've asked for a *better* one.", "Fear not, citizen!| Unless it's spiders.| Then we *both* run.", "I land like this every time.| Don't check the replay."),
         "coral" to listOf("Skates on.| Worries *off*.", "I don't brake.| I find *new directions*.", "Race you to the edge.| You're already losing.", "Bubble gum,| big plans,| no map.", "Sunset's at my place.| Bring snacks.", "I put a sticker in your settings.| You'll find it.", "If it's got wheels,| I'm in.", "The secret to a good spin?| *Commit.*", "I ran out of road once.| So I kept going.", "My hair does that on purpose.", "Scraped knee,| great story.", "Dune says slow down.| I said *catch up*."),
+        "rumpus" to listOf("_Psst._| You.| Yes, you, with the *thumb*.", "I knocked on the glass.| You didn't open.| *Rude.*", "This is where I say something clever.| …Anyone got the script?", "I can see your ceiling from here.| Solid ceiling.", "They gave me a dozen lines.| I'm making up the *rest*.", "Blink twice| if you're enjoying this.",
+            "I'd climb out and say hi,| but I've seen what new screens *cost*.", "Don't look now,| but somebody is holding your phone.| It's *you*.", "The mask stays on.| I drew the face under it myself| and it's *not finished*.", "If this were a film,| they'd cut to a goat now.", "You've got something on your face.| It's *my attention*.", "I read ahead.| You tap me again on page two.", "My lawyer says I shouldn't say that.| My lawyer is a *sock*.", "Rule one:| no rules.| Rule two:| *snacks*."),
         "dune" to listOf("No rush.| The tide does the schedule.", "I'm not late.| I'm on *beach time*.", "Packed a towel,| a ukulele,| and one sock.| Perfect.", "I listened to the waves.| They said ~shhh~.| Good advice.", "The hat stays on.| We've been through a lot.", "Ever just look at a wall?| Good wall, this one.", "Sand gets everywhere.| So do I, eventually.", "Coral's probably upside down somewhere.", "I wrote a song.| It's one chord.| It's a *good* chord.", "You look like you need a hammock.", "It's bright in here.| Oh.| It's *you*.", "I had a plan.| It drifted off.| Good for it."),
     )
 
@@ -87,6 +89,14 @@ object Lines {
         Topic.HELD to listOf("Whoa!| Careful with the goods!", "*Wheee!*", "I can see my house from here!", "Up we go!"),
         Topic.DROPPED to listOf("Nailed it.", "Soft landing.| Thanks.", "Oh, I like this spot."),
         Topic.THROWN to listOf("*AGAIN!*| …After a short rest.", "I meant to do that.", "Did you see me *fly*?!", "Ten out of ten.| Would bounce again.", "My tummy's still up there.", "Is my face still on the front?"),
+        Topic.PUT to listOf("Right here?| *Right here.*", "Comfy.| I'm not moving an *inch*.", "Ooh, nice view.| I'll stay.", "This spot is *mine* now.", "Parked!"),
+        Topic.HURT to listOf("^Ow!^| My *everything!*", "Owww.| Why does the floor| have to be so *hard?*", "My bottom!| It's my *favourite* bottom!", "That *hurt!*| _Waaah…_", "You let *go!*| I trusted that finger!", "Ow ow ow.| I saw *stars*.| They looked worried."),
+        Topic.COMFORTED to listOf("_Sniff._| Okay.| That helps.", "Thank you.| It only hurts| when I *think* about it.", "You're nice.| _Mostly._", "Can I keep the plaster?| It makes me look *tough*.", "All better.| _Nearly._"),
+        Topic.COMFORT to listOf("There, there.", "Let me see.| Oh, that's only a *little* bump.", "I've got you!", "Deep breath.| The floor is very sorry."),
+        Topic.FED_UP to listOf("That's *it!*| {other}, you do it.| I need *five minutes*.", "I quit!| For five minutes.| {other}!| You're *up!*", "No more!| I'm having a sit-down.| {other} can deal with you."),
+        Topic.STAND_IN to listOf("Hi!| {other} needs five minutes.| I'm *covering*.", "A five-minute shift?| I ~love~ shifts!", "So…| what did you *do* to {other}?", "I'm the replacement.| Please be *gentle*."),
+        Topic.SHIFT_OVER to listOf("That's my five minutes!| Bye!", "Shift's over.| I'll send the *bill*.", "{other} is back!| Be *nice* this time."),
+        Topic.BACK to listOf("I'm back.| We'll say no more about it.", "Five minutes.| I feel like a *new doll*.", "Okay.| I forgive you.| _Mostly._", "Did you miss me?| Answer *carefully*."),
         Topic.HIDING to listOf("_You can't see me._", "I'm a *wall* now.", "_Shh. I'm not here._", "Just resting my face on the edge."),
     )
 
@@ -104,12 +114,15 @@ object Lines {
         setOf("miso", "pom") to listOf(listOf("You look like something I'd bat across the floor.", "…Thank you?"), listOf("Hold still.| I'm going to sit on you.", "I *am* very soft.")),
         setOf("boba", "puddle") to listOf(listOf("Tea?", "What is tea,| but a leaf's *second chance*?", "…So, yes?", "Two sugars.")),
         setOf("lolo", "miso") to listOf(listOf("You're so *FLUFFY*!", "I know.| Lower your voice.")),
+        setOf("rumpus", "quip") to listOf(listOf("Nice mask.", "*Yours* is a tea towel.", "It's a very *heroic* tea towel."), listOf("There's a person out there.", "Where?", "Behind the *glass*.", "…You need a nap.")),
+        setOf("rumpus", "miso") to listOf(listOf("I moved your sunny spot.", "Move it back.", "It was *two pixels*.", "Move.| It.| *Back.*")),
+        setOf("rumpus", "boba") to listOf(listOf("Is that straw *load-bearing?*", "Please don't pull it.", "I wasn't going to.| _I was._")),
         setOf("ember", "quip") to listOf(listOf("My entrance was better.", "Mine had a *roll* in it.", "Mine had *lighting*.")),
     )
 
     val who: Map<String, String> = mapOf(
         "pom" to "I'm {name}!| A pom-pom that learned to *walk*.", "miso" to "{name}.| I own this phone.", "lolo" to "I'm {name}!| And you're *you*!| Isn't that great?", "boba" to "I'm {name}.| Small bear.| Large tea.", "puddle" to "I am {name}.| Or perhaps {name} is *me*.",
-        "ember" to "{name}.| Fox.| Genius.| Scarf enthusiast.", "dot" to "Unit {name}.| Function: *friend*.", "quip" to "I'm {name}!| Hero, heart-throb, part-time *narrator*.", "coral" to "{name}!| Wheels first, questions later.", "dune" to "I'm {name}.| I just sort of *washed up* here.",
+        "ember" to "{name}.| Fox.| Genius.| Scarf enthusiast.", "dot" to "Unit {name}.| Function: *friend*.", "quip" to "I'm {name}!| Hero, heart-throb, part-time *narrator*.", "coral" to "{name}!| Wheels first, questions later.", "dune" to "I'm {name}.| I just sort of *washed up* here.", "rumpus" to "{name}!| Trouble,| but *polite* trouble.| Hello, person!",
     )
     val how = listOf("I'm *great*!| I found a good spot to stand.", "A bit peckish.| Otherwise perfect.", "Better now you're here.", "Eight out of ten.| Would be nine with a *cookie*.", "Springy!| How are *you*?", "All pixels present.")
     val thanks = listOf("Any time!", "It was *nothing*.| It was quite hard, actually.", "You're welcome!", "Aww.| I'd do it again.", "That's what I'm here for.| That and naps.")
@@ -132,7 +145,7 @@ object Lines {
         "FOOD" to listOf("Cookies!| The ones websites keep offering me.", "Crumbs.| You'd be surprised| what falls into a phone.", "Noodles.| They're scarves you can *eat.*"),
         "SONG" to listOf("Anything with a *boing* in it.", "The one my tummy plays| just before lunch.", "I only know one song.| _But I know it so well._"),
         "THING" to listOf("When you pick up the phone.| Best part of my day.", "Hiding.| No wait,| *being found.*", "The bit where I fall over| and pretend I meant to."),
-        "FRIENDS" to listOf("You!| And nine others.| One of them owes me a *hat.*", "Everybody on the *Dolls* page.| Come and meet them!", "You were first on the list.| _It's a short list._"),
+        "FRIENDS" to listOf("You!| And ten others.| One of them owes me a *hat.*", "Everybody on the *Dolls* page.| Come and meet them!", "You were first on the list.| _It's a short list._"),
         "MAKER" to listOf("Somebody very patient,| with a lot of *tiny cubes.*", "I came with the app.| Best part of it,| if you ask me."),
         "RUDE" to listOf("Ouch.| That went straight to my *pixels.*", "I'll pretend| that was a typo.", "^Hmph.^| I'm telling the others."),
         "SAD" to listOf("Come here.| Smallest hug in the world:| *squeeze.*", "That sounds heavy.| I'll sit with you for a bit.", "You've had bad days before,| and you beat *every single one.*", "Want a joke,| or just some *company?*"),

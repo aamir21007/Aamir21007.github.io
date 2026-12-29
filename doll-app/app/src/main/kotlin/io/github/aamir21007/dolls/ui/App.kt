@@ -13,14 +13,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,6 +34,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -72,9 +81,25 @@ class Way {
     /** How far the scenery is pushed up by scrolling. */
     fun slide(): Float { val p = page.value; var s = 0f; for (i in 2..3) { val k = 1f - abs(p - i); if (k > 0f) s -= k * scrolls[i]() }; return s }
 
-    suspend fun go(i: Int) { tab = i; page.animateTo(i.toFloat(), spring(0.86f, 190f)) }
+    /** What is being typed on the first page, and how often somebody asked to write there. */
+    var draft by mutableStateOf(TextFieldValue(""))
+    var write by mutableIntStateOf(0)
+
+    /** A step over several pages: only its two ends are shown, while the landscape travels all the way. */
+    var jump by mutableStateOf<Pair<Int, Int>?>(null); private set
+    suspend fun go(i: Int) {
+        tab = i; val from = page.value; val near = from.roundToInt(); jump = if (abs(i - from) > 1.01f && abs(from - near) < 0.02f) near to i else null
+        try { page.animateTo(i.toFloat(), spring(0.88f, 230f)) } finally { if (tab == i) jump = null }
+    }
     fun at(i: Int) { tab = i }
-    fun follow(route: String, launch: (suspend () -> Unit) -> Unit) { when { route.startsWith("dress/") -> { star = route.substringAfter('/'); dressing = star; launch { go(1) } }; route == "settings" || route.startsWith("allow") -> launch { go(3) }; route == "name" -> { naming = true; launch { go(3) } }; route == "tricks" -> launch { go(2) }; route == "dolls" -> launch { go(1) }; route == "home" -> launch { go(0) } } }
+    /** How far page [i] is from the middle of the screen: 0 is here, 1 is one screen to the right. */
+    fun far(i: Int): Float { val p = page.value; val (a, b) = jump ?: return i - p; val k = (p - a) / (b - a); val s = if (b > a) 1f else -1f; return when (i) { a -> -k * s; b -> (1f - k) * s; else -> 9f } }
+
+    fun follow(route: String, launch: (suspend () -> Unit) -> Unit) { when { route.startsWith("dress/") -> { star = route.substringAfter('/'); dressing = star; launch { go(1) } }; route == "settings" || route.startsWith("allow") -> launch { go(3) }; route == "name" -> { naming = true; launch { go(3) } }; route == "tricks" -> launch { go(2) }; route == "dolls" -> launch { go(1) }; route == "home" -> launch { go(0) }
+        // Words to put right, on the bar of the first page; the key for Gemini; the town the weather is for.
+        route.startsWith("type/") -> { val x = route.substringAfter('/'); draft = TextFieldValue(x, TextRange(x.length)); write++; launch { go(0) } }
+        route == "key" -> { sheet = { KeySheet() }; launch { go(3) } }; route == "town" -> { sheet = { TownSheet() }; launch { go(3) } }
+    } }
 }
 val LocalWay = staticCompositionLocalOf<Way> { error("no way") }
 
@@ -110,7 +135,9 @@ fun Everything(store: Store, outside: Outside, edges: Edges, systemDark: Boolean
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalStore provides store, LocalOutside provides outside, LocalTones provides tones, LocalBackdrop provides scenery.backdrop, LocalScenery provides scenery, LocalEdges provides edges, LocalHour provides hour, LocalFeel provides { if (store.buzz) feel(it) }, LocalWay provides way) {
         SceneryView(scenery, store, live = live)
         if (!store.welcomed) Welcome() else {
-            Pages(way, wide)
+            val lift by animateFloatAsState(if (way.sheet != null) 1f else 0f, spring(0.9f, 260f))
+            // The page steps back a little while a sheet lies in front of it.
+            Box(Modifier.fillMaxSize().graphicsLayer { val k = lift.coerceIn(0f, 1f); scaleX = 1f - 0.055f * k; scaleY = scaleX; translationY = -9.dp.toPx() * k }) { Pages(way, wide) }
             // Leaving the dressing room or the name picker goes back a step, not out of the app.
             OnBack(way.sheet != null || way.dressing != null || way.naming || way.tab != 0) { when { way.sheet != null -> way.sheet = null; way.naming -> way.naming = false; way.dressing != null -> way.dressing = null; else -> scope.launch { way.go(0) } } }
             val hidden = way.dressing != null || way.naming; val down by animateFloatAsState(if (hidden) 1f else 0f, spring(0.9f, 260f))
@@ -133,18 +160,27 @@ private fun Follow(way: Way, s: Scenery, wide: Float, high: Float, header: Float
         fun edge(i: Int): Float { val e = if (i == 1 && way.dressing != null && way.over > 0f) way.over else way.stage[i]; return if (e > 0f) e else high * (if (i < 2) 0.58f else 0.30f) }
         fun zoom(i: Int) = if (i == 1) ((edge(1) - head) / (117 * b)).coerceIn(1f, 1.75f) else 1f
         fun row(i: Int) = if (i == 1) { val z = zoom(1) * b; maxOf(edge(1) - 21 * z, head + 92 * z) } else edge(i) - 22 * b
-        snapshotFlow { val p = way.page.value.coerceIn(0f, 3f); val a = floor(p).toInt(); val c = (a + 1).coerceAtMost(3); val u = (p - a).let { it * it * (3 - 2 * it) }; Triple(p, lerp(zoom(a), zoom(c), u), lerp(row(a), row(c), u)) }
+        snapshotFlow { val p = way.page.value.coerceIn(0f, 3f); val j = way.jump; val a = j?.first ?: floor(p).toInt(); val c = j?.second ?: (a + 1).coerceAtMost(3); val u = (if (a == c) 0f else ((p - a) / (c - a)).coerceIn(0f, 1f)).let { it * it * (3 - 2 * it) }; Triple(p, lerp(zoom(a), zoom(c), u), lerp(row(a), row(c), u)) }
             .collect { (p, z, r) -> s.place = p; s.close = z; s.row = r / (high / s.seen); if (first && way.stage[p.roundToInt()] > 0f) { first = false; s.settle() } }
     }
 }
 
+/** How far the page something belongs to is away from the middle of the screen. Read it while drawing. */
+val LocalFar = staticCompositionLocalOf<() -> Float> { { 0f } }
+/** Lets something lag behind its page (or run ahead, below 0) while pages change, as if it lay deeper in the glass. */
+fun Modifier.drift(by: Float): Modifier = composed { val far = LocalFar.current; graphicsLayer { translationX = far().coerceIn(-1f, 1f) * by * 380.dp.toPx() } }
+
 @Composable
 private fun BoxScope.Pages(way: Way, wide: Float) {
     val scope = rememberCoroutineScope(); val busy = way.dressing != null || way.naming; val fade by animateFloatAsState(if (busy) 0f else 1f, spring(1f, 320f))
-    Box(Modifier.fillMaxSize().draggable(rememberDraggableState { delta -> scope.launch { way.page.snapTo((way.page.value - delta / wide).coerceIn(-0.08f, 3.08f)) } }, Orientation.Horizontal, enabled = !busy, onDragStopped = { v -> val now = way.page.value; val to = (if (v < -900) floor(now).toInt() + 1 else if (v > 900) kotlin.math.ceil(now).toInt() - 1 else now.roundToInt()).coerceIn(0, 3); way.go(to) })) {
-        for (i in 0..3) {
-            val near by remember { derivedStateOf { abs(way.page.value - i) < 0.999f } }
-            if (near) key(i) { Box(Modifier.fillMaxSize().graphicsLayer { val u = i - way.page.value; translationX = u * wide; alpha = (1f - abs(u) * 1.15f).coerceIn(0f, 1f) * fade.coerceIn(0f, 1f) }) { if (!busy || fade > 0.02f) when (i) { 0 -> Home(); 1 -> Dolls(); 2 -> Tricks(); else -> Settings() } } }
+    // The other pages are built while nobody is waiting for them, so that changing to one never has to stop and think.
+    var ready by remember { mutableIntStateOf(1 shl way.tab) }; LaunchedEffect(Unit) { delay(900); for (i in listOf(0, 1, 2, 3)) if (ready shr i and 1 == 0) { ready = ready or (1 shl i); delay(260) } }
+    Box(Modifier.fillMaxSize().draggable(rememberDraggableState { delta -> if (way.jump == null) scope.launch { way.page.snapTo((way.page.value - delta / wide).coerceIn(-0.08f, 3.08f)) } }, Orientation.Horizontal, enabled = !busy, onDragStopped = { v -> val now = way.page.value; val to = (if (v < -900) floor(now).toInt() + 1 else if (v > 900) kotlin.math.ceil(now).toInt() - 1 else now.roundToInt()).coerceIn(0, 3); way.go(to) })) {
+        for (i in 0..3) key(i) {
+            val near by remember { derivedStateOf { abs(way.far(i)) < 0.999f } }; val far = remember { { way.far(i) } }
+            if (near || ready shr i and 1 == 1) CompositionLocalProvider(LocalFar provides far) {
+                Box(Modifier.fillMaxSize().layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (near) p.placeWithLayer(0, 0) { val u = way.far(i); val k = abs(u).coerceAtMost(1f); translationX = u * wide; val z = 1f - 0.075f * k; scaleX = z; scaleY = z; alpha = (1f - k * 1.25f).coerceIn(0f, 1f).let { it * (2f - it) } * fade.coerceIn(0f, 1f) } } }) { if (!busy || fade > 0.02f) when (i) { 0 -> Home(); 1 -> Dolls(); 2 -> Tricks(); else -> Settings() } }
+            }
         }
     }
 }
@@ -158,7 +194,7 @@ fun Page(i: Int, title: String, content: @Composable ColumnScope.() -> Unit) = B
     val e = LocalEdges.current; val way = LocalWay.current; val scroll = rememberScrollState(); val d = LocalDensity.current
     val window = maxOf(maxHeight * 0.29f, e.top + 206.dp); val rim = with(d) { window.roundToPx() }
     SideEffect { way.scrolls[i] = { scroll.value.toFloat() }; if (way.stage[i] != rim.toFloat()) way.stage[i] = rim.toFloat() }
-    Txt(title, Type.HUGE, modifier = Modifier.offset { IntOffset(0, -scroll.value) }.padding(start = 24.dp, end = 24.dp, top = e.top + 14.dp))
+    Txt(title, Type.HUGE, modifier = Modifier.drift(0.35f).offset { IntOffset(0, -scroll.value) }.padding(start = 24.dp, end = 24.dp, top = e.top + 14.dp))
     // A little wider than the screen, so that only its top edge shows.
     Box(Modifier.layoutWider(3.dp, 110.dp).offset { IntOffset(0, (rim - scroll.value).coerceAtLeast(-60.dp.roundToPx())) }.glass(34.dp))
     Column(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
@@ -177,24 +213,42 @@ private fun Modifier.layoutBy(by: Dp, below: Dp) = layout { m, c -> val x = by.r
 /** A titled group of lines on the sheet. */
 @Composable fun Section(title: String?, note: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val t = LocalTones.current
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(9.dp)) { if (title != null) Txt(title, Type.HEAD, modifier = Modifier.padding(start = 12.dp)); Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 5.dp), content = content); if (note != null) Txt(note, Type.NOTE, t.soft, Modifier.padding(horizontal = 12.dp)) }
+    Column(Modifier.fillMaxWidth().drift(0.07f), Arrangement.spacedBy(9.dp)) { if (title != null) Txt(title, Type.HEAD, modifier = Modifier.padding(start = 12.dp)); Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 5.dp), content = content); if (note != null) Txt(note, Type.NOTE, t.soft, Modifier.padding(horizontal = 12.dp)) }
 }
 
+/**
+ * The four places. Under the current one lies a drop of clear glass that magnifies what is below it. It stretches on its
+ * way to another place, swells under a finger, and can be pulled along the bar.
+ */
 @Composable
 private fun TabBar(way: Way, modifier: Modifier) {
-    val t = LocalTones.current; val scope = rememberCoroutineScope(); val e = LocalEdges.current
-    Box(modifier.padding(start = 18.dp, end = 18.dp, bottom = e.bottom + 12.dp).widthIn(max = 420.dp).fillMaxWidth().height(66.dp).glass(33.dp, high = true)) {
-        Box(Modifier.fillMaxSize().drawBehind {
-            // The bead under the current place stretches while it is on its way, like a drop of water.
-            val p = 5.dp.toPx(); val w = (size.width - p * 2) / 4; val at = way.page.value; val away = abs(at - at.roundToInt()); val ww = w * (1f + 0.42f * away * 2 * (1f - away * 0.5f)); val hh = (size.height - p * 2) * (1f - 0.14f * away * 2)
-            val s = smooth(Size(ww, hh), hh / 2)
-            withTransform({ translate(p + w * at + (w - ww) / 2, (size.height - hh) / 2) }) { drawPath(s, if (t.dark) Color(0x30E9FFF4) else Color(0x9CFFFFFF)); drawPath(s, Brush.verticalGradient(listOf(t.rim, t.rim.copy(alpha = 0.08f), t.rim.copy(alpha = 0.3f)), endY = hh), style = Stroke(1.dp.toPx())) }
-        })
-        Row(Modifier.fillMaxSize().padding(5.dp)) {
-            for ((i, tab) in TABS.withIndex()) Column(Modifier.weight(1f).fillMaxHeight().press(tab.second, give = 0.9f) { scope.launch { way.go(i) } }, Arrangement.Center, Alignment.CenterHorizontally) {
-                val on = (1f - abs(way.page.value - i)).coerceIn(0f, 1f); val ink = androidx.compose.ui.graphics.lerp(t.soft, t.ink, on)
-                Glyph(tab.first, 24.dp, ink, androidx.compose.ui.graphics.lerp(ink.copy(alpha = 0.16f), t.moss.copy(alpha = 0.85f), on), Modifier.graphicsLayer { translationY = -1.5f * on * density }); Spacer(Modifier.height(3.dp)); Txt(tab.second, Type.TINY, ink)
-            }
+    val t = LocalTones.current; val scope = rememberCoroutineScope(); val e = LocalEdges.current; val feel = LocalFeel.current; var held by remember { mutableStateOf(false) }; val swell by animateFloatAsState(if (held) 1f else 0f, spring(0.62f, 420f))
+    // The drop runs a little ahead of the page and settles with a tiny wobble.
+    val drop = remember { Animatable(way.page.value) }
+    LaunchedEffect(way.tab) { if (abs(way.page.value - way.tab) > 0.01f) drop.animateTo(way.tab.toFloat(), spring(0.70f, 300f)) }
+    LaunchedEffect(Unit) { snapshotFlow { way.page.value }.collect { p -> if (!drop.isRunning && way.jump == null && (held || !way.page.isRunning)) drop.snapTo(p) } }
+    val last = remember { intArrayOf(way.tab) }; fun rush() = (abs(drop.velocity) / 9f).coerceAtMost(1f)
+    @Composable fun row(on: Boolean) = Row(Modifier.fillMaxSize().padding(5.dp).then(if (on) Modifier.clearAndSetSemantics { } else Modifier)) {
+        for ((i, tab) in TABS.withIndex()) Column(Modifier.weight(1f).fillMaxHeight().then(if (on) Modifier else Modifier.press(tab.second, give = 0.92f, onPress = { held = it }) { scope.launch { way.go(i) } }), Arrangement.Center, Alignment.CenterHorizontally) {
+            Glyph(tab.first, 24.dp, if (on) t.ink else t.soft, if (on) t.moss.copy(alpha = 0.9f) else t.soft.copy(alpha = 0.16f)); Spacer(Modifier.height(3.dp)); Txt(tab.second, Type.TINY, if (on) t.ink else t.soft, lines = 1)
+        }
+    }
+    BoxWithConstraints(modifier.padding(start = 18.dp, end = 18.dp, bottom = e.bottom + 12.dp).widthIn(max = 420.dp).fillMaxWidth().height(66.dp).glass(33.dp, high = true)) {
+        val step = (constraints.maxWidth - with(LocalDensity.current) { 10.dp.toPx() }) / 4
+        Box(Modifier.fillMaxSize().draggable(rememberDraggableState { dx -> scope.launch { val x = (way.page.value + dx / step).coerceIn(0f, 3f); way.page.snapTo(x); drop.snapTo(x); val n = x.roundToInt(); if (n != last[0]) { last[0] = n; feel(0.25f) } } }, Orientation.Horizontal, onDragStarted = { held = true }, onDragStopped = { v -> held = false; way.go((way.page.value + (v / step * 0.12f).coerceIn(-0.6f, 0.6f)).roundToInt().coerceIn(0, 3)) })) {
+            /** Where the drop is right now: its corner and its size. */
+            fun DrawScope.drop(): Pair<Offset, Size> { val p = 5.dp.toPx(); val w = (size.width - p * 2) / 4; val at = drop.value; val rush = rush(); val away = abs(at - at.roundToInt()) * 2; val ww = w * (1f + 0.20f * rush + 0.16f * away + 0.14f * swell); val hh = (size.height - p * 2) * (1f - 0.13f * rush + 0.17f * swell); return Offset(p + w * at + (w - ww) / 2, (size.height - hh) / 2) to Size(ww, hh) }
+            Box(Modifier.fillMaxSize().drawWithContent { val (at, s) = drop(); clipPath(Path().apply { addPath(smooth(s, s.height / 2), at) }, ClipOp.Difference) { this@drawWithContent.drawContent() } }) { row(false) }
+            Box(Modifier.fillMaxSize().drawWithContent {
+                val (at, big) = drop(); val s = smooth(big, big.height / 2); val line = 1.2.dp.toPx(); val low = 2.dp.toPx(); val grow = 1.05f + 0.07f * swell + 0.04f * rush()
+                withTransform({ translate(at.x, at.y) }) {
+                    clipPath(s, ClipOp.Difference) { withTransform({ translate(0f, low) }) { drawPath(s, t.shade.copy(alpha = t.shade.alpha * (0.45f + 0.3f * swell))) } }
+                    drawPath(s, Brush.verticalGradient(if (t.dark) listOf(Color(0x3DE9FFF4), Color(0x24E9FFF4), Color(0x33E9FFF4)) else listOf(Color(0xB8FFFFFF), Color(0x73FFFFFF), Color(0xA6FFFFFF)), endY = big.height))
+                }
+                // Inside the drop everything is a bit larger, and in colour.
+                clipPath(Path().apply { addPath(s, at) }) { withTransform({ scale(grow, grow, Offset(at.x + big.width / 2, size.height / 2)) }) { this@drawWithContent.drawContent() } }
+                withTransform({ translate(at.x, at.y) }) { drawPath(smooth(big, big.height / 2, line / 2), Brush.linearGradient(0f to t.rim, 0.35f to t.rim.copy(alpha = t.rim.alpha * 0.18f), 0.7f to t.rim.copy(alpha = t.rim.alpha * 0.12f), 1f to t.rim.copy(alpha = t.rim.alpha * 0.75f), start = Offset.Zero, end = Offset(big.width, big.height)), style = Stroke(line)) }
+            }) { row(true) }
         }
     }
 }

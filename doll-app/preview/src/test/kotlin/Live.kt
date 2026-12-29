@@ -1,0 +1,15 @@
+import io.github.aamir21007.dolls.core.Finder
+import io.github.aamir21007.dolls.core.Net
+import kotlinx.coroutines.runBlocking
+import java.time.LocalDateTime
+
+/** Asks the real services. Shows at a glance whether one of them has changed or gone away. */
+fun main() = runBlocking {
+    val net = Net(); var bad = 0
+    val f = Finder({ u -> val r = runCatching { net.get(u) }.getOrElse { println("   ! ${it.javaClass.simpleName} ${it.message} for $u"); null }; if (r != null && !r.ok) println("   ! ${r.code} for $u"); r?.takeIf { it.ok }?.text }, object : Finder.Here { override val town = ""; override val guess = "Karachi"; override val land = "PK"; override val now: LocalDateTime = LocalDateTime.now() })
+    for (q in listOf("what's the weather like", "will it rain in London tomorrow", "weather in New York on Saturday", "when is sunset in Lahore", "how much is 100 dollars in rupees", "what's the news", "news about cricket", "translate good morning to Urdu", "what does serendipity mean", "how tall is the Eiffel Tower", "how old is the universe", "what is the capital of Australia", "who invented the telephone", "how far is the moon", "what is photosynthesis", "population of Pakistan", "who wrote Hamlet", "how fast is a cheetah", "when was the Great Wall of China built", "what language do they speak in Brazil")) {
+        val a = f.find(q); if (a == null) bad++
+        println("$q\n   → ${a?.say ?: "(nothing: this would go to the browser)"}${a?.lines?.take(3)?.joinToString("") { "\n     · $it" }.orEmpty()}${a?.source?.takeIf { it.isNotEmpty() }?.let { "   [$it] ${a.link}" }.orEmpty()}")
+    }
+    println("$bad of 20 without an answer"); if (bad > 7) throw IllegalStateException("Too many services do not answer")
+}

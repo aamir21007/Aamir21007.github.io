@@ -94,6 +94,17 @@ def doll():
         if w: return max(w, key=lambda b: b[1])
         time.sleep(0.4)
     return None
+def feet(b): return (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
+def carry(b, x, y, ms=600):
+    """Picks a doll up and lets go of it somewhere else."""
+    sh("input", "swipe", *(str(int(v)) for v in (*feet(b), x, y, ms)))
+def until(ok, seconds=12, step=0.7):
+    """Waits for something to become true, for as long as it is allowed to take."""
+    end = time.time() + seconds
+    while True:
+        if ok(): return True
+        if time.time() > end: return False
+        time.sleep(step)
 def running(): return "DollService" in sh("dumpsys", "activity", "services", PKG)
 def ordering(text): return f"am start-foreground-service -n {PKG}/.stage.DollService -a say --ez seen true --es text '{text}'"
 def order(text): return sh(ordering(text))
@@ -157,15 +168,26 @@ sh("input", "keyevent", "3"); time.sleep(2.5); shot("out-1"); say("windows", win
 b = doll()
 if check(b is not None, "a doll is standing on the home screen"):
     strip("tap", 6, 0.35, first=f"input tap {int((b[0] + b[2]) / 2)} {int(b[3] - (b[3] - b[1]) * 0.3)}"); say("windows", windows()); time.sleep(5)
-    b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
-    strip("thrown", 6, 0.35, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 500", lead=0.75); time.sleep(3); shot("after-throw")
+    # Put down in mid-air, it stays exactly there.
+    b = doll() or b; x, y = feet(b); strip("put", 5, 0.4, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.35)} 700", lead=0.9); time.sleep(1.5); a = doll()
+    if check(a is not None and a[3] < H * 0.55, "it is where the finger let go"):
+        time.sleep(9); c = doll(); say("put down at", a, "and later at", c); check(c is not None and abs(c[0] - a[0]) < 25 and abs(c[3] - a[3]) < 25, "it stays exactly where it was put"); shot("after-put")
+    # With doll physics it falls, gets hurt and cries; bothered too often, somebody else takes over.
+    order("doll physics on"); time.sleep(3.5); b = doll() or b; x, y = feet(b)
+    strip("fall", 7, 0.45, first=f"input swipe {int(x)} {int(y)} {int(W * 0.5)} {int(H * 0.25)} 500", lead=0.75); time.sleep(1.5); a = doll(); check(a is not None and a[3] > H * 0.75, "with physics it falls to the ground"); shot("after-fall")
+    for k in range(7):
+        b = doll()
+        if b is None: break
+        carry(b, W * (0.35 + 0.3 * (k % 2)), H * 0.3, 400); time.sleep(1.6)
+    shot("fed-up"); time.sleep(5); shot("stand-in"); order("doll physics off"); time.sleep(3)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh(f"input tap {int(x)} {int(y)} & sleep 0.09; input tap {int(x)} {int(y)}; wait"); time.sleep(2.0); shot("menu"); say("windows", windows()); sh("input", "tap", str(W // 2), str(int(H * 0.3))); time.sleep(1)
     b = doll() or b; x, y = (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
     sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(y)), "700"); time.sleep(0.7); shot("listening"); time.sleep(6); shot("listening-after")
 
 # ---- Commands --------------------------------------------------------------------------------------------
-for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4), ("how old are you", 1.4), ("start a stopwatch", 2.2), ("rock paper scissors", 1.6), ("rock", 2.8), ("take milk off my list", 1.4), ("find my phone", 1.5), ("stop", 1.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6)]):
+for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("tell me a joke", 1.4), ("add milk and eggs to my list", 1.4), ("wear a party hat", 1.4), ("how old are you", 1.4), ("start a stopwatch", 2.2), ("rock paper scissors", 1.6), ("rock", 2.8), ("take milk off my list", 1.4), ("find my phone", 1.5), ("stop", 1.0), ("count down from 20", 3.0), ("stop", 1.0),
+        ("what's the weather in Paris", 5.0), ("how much is 20 dollars in euros", 4.0), ("who was Ada Lovelace", 5.0), ("what's in the news", 5.0), ("please help me plan a small birthday party", 5.0)] if not BRIEF else [("dance", 1.5), ("set a timer for 8 seconds", 1.6), ("what's the weather in Paris", 5.0)]):
     r = order(what)
     if "Error" in r or "Exception" in r: say(r.strip()[-300:])
     time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); time.sleep(3.5 if "timer" not in what else 7); 
@@ -179,14 +201,13 @@ if not BRIEF:
     order("show numbers"); time.sleep(2.2); shot("hands-numbers"); strip("hands-tap", 6, 0.6, first=ordering("tap display")); time.sleep(4); shot("hands-tapped"); check(find("Brightness level") is not None, "“tap display” opens the display page")
     order("go back"); time.sleep(2); order("show numbers"); time.sleep(1.5); order("scroll down"); time.sleep(2); shot("hands-scrolled"); order("go home"); time.sleep(2.5); shot("hands-home")
     check("launcher" in sh("dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300].lower(), "“go home” goes home")
-    # A message from start to finish: shown first, then written, then sent by pressing the button.
+    # A message from start to finish, without a single question: written, and sent by pressing the button.
     sh("input", "keyevent", "3"); time.sleep(1.5); strip("hands-text", 6, 1.0, first=ordering("text 5551234 I am running late")); strip("hands-text-sent", 6, 1.0)
     check("messaging" in front(), "the message went to the messages app")
-    # The same once more, but stopped in time.
-    sh("input", "keyevent", "3"); time.sleep(2); b = doll(); order("text 5551234 do not send this"); time.sleep(1.0); order("stop"); time.sleep(5); shot("careful-stopped"); check("messaging" not in front(), "a message can still be stopped")
-    # And once by simply picking the doll up.
-    sh("input", "keyevent", "3"); time.sleep(2); order("text 5551234 do not send this either"); time.sleep(1.0); b = doll() or b
-    sh("input", "swipe", str((b[0] + b[2]) // 2), str(int(b[3] - (b[3] - b[1]) * 0.3)), str(W // 2), str(int(H * 0.4)), "500"); time.sleep(0.6); shot("careful-grabbed"); time.sleep(4.5); check("messaging" not in front(), "picking the doll up stops a message")
+    say("messages on the phone:", sh("content", "query", "--uri", "content://sms", "--projection", "address:type:body").strip()[-400:])
+    # Several things in one breath, and a word to stop halfway.
+    sh("input", "keyevent", "3"); time.sleep(2); order("open the clock and then go home"); time.sleep(9); shot("two-steps"); check("launcher" in front(), "“… and then go home” does both")
+    order("count down from 20 and then open settings"); time.sleep(4); order("stop"); time.sleep(4); shot("stopped"); check("settings" not in front(), "“stop” ends everything that was still to come")
     # Dolls step out of the picture for a screenshot.
     order("take a screenshot"); time.sleep(4.5); f = sh("ls -t /sdcard/Pictures/Screenshots/* /sdcard/DCIM/Screenshots/* 2>/dev/null | head -1").strip()
     if check(f.startswith("/sdcard"), "a screenshot was taken"):
@@ -207,13 +228,13 @@ if not BRIEF:
     time.sleep(1.5); sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.SilentTile"); time.sleep(2); check(said("Silent Mode:"), "the tile switches Silent Mode on")
     sh("cmd", "statusbar", "expand-notifications"); shot("shade", 1.5); sh("cmd", "statusbar", "expand-settings"); shot("shade-tiles", 1.5); sh("cmd", "statusbar", "collapse"); time.sleep(1)
     order("what time is it"); time.sleep(1.6); shot("silent-answer"); time.sleep(3); order("dance"); time.sleep(1.5); shot("silent-dance"); time.sleep(4)
-    sh("am", "start", "-n", f"{PKG}/.stage.Blink", "-a", "quiet"); time.sleep(2.5); check(not said("Silent Mode:"), "the shortcut switches it off again")
+    sh("am", "start", "-n", f"{PKG}/.stage.Blink", "-a", "quiet"); check(until(lambda: not said("Silent Mode:")), "the shortcut switches it off again")
     def flick():
         """Taps the tile while the panel is open, because Android only connects tiles to their apps then."""
         sh("cmd", "statusbar", "expand-settings"); time.sleep(2.5); sh("cmd", "statusbar", "click-tile", f"{PKG}/.stage.OutTile"); time.sleep(1.5); sh("cmd", "statusbar", "collapse"); time.sleep(4)
-    flick(); check(not running(), "the tile sends everyone home"); flick(); check(running(), "the tile calls them out again"); shot("back-out")
-    sh("am", "startservice", "-n", f"{PKG}/.stage.DollService", "-a", "stop"); time.sleep(5); check(not running(), "the button in the notification sends everyone home")
-    sh("am", "start", "-n", f"{PKG}/.stage.Blink"); time.sleep(4); check(running(), "the shortcut calls them out")
+    flick(); check(until(lambda: not running()), "the tile sends everyone home"); flick(); check(until(running), "the tile calls them out again"); shot("back-out")
+    sh("am", "startservice", "-n", f"{PKG}/.stage.DollService", "-a", "stop"); time.sleep(3); check(until(lambda: not running()), "the button in the notification sends everyone home")
+    sh("am", "start", "-n", f"{PKG}/.stage.Blink"); time.sleep(2); check(until(running), "the shortcut calls them out"); time.sleep(2)
 
 # ---- A party, naps and wandering -------------------------------------------------------------------------
 sh("input", "keyevent", "3"); time.sleep(1.5); order("everyone come out"); time.sleep(4); shot("party"); cpu("four dolls"); say("memory kB", rest()); strip("party-moves", 6, 0.5)
@@ -225,6 +246,13 @@ if not BRIEF:
 
 # ---- The app's pages -------------------------------------------------------------------------------------
 sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(3); shot("app-home")
+# Commands can be typed as well.
+if press("Type a command", wait=1.8):
+    shot("typing"); sh("input", "text", "open%ssettings"); time.sleep(1.2); shot("typed"); press("Send", exact=True, wait=4); shot("typed-done"); check("settings" in front(), "a typed command is carried out")
+    sh("am", "start", "-n", f"{PKG}/.Look_dollop_pom"); time.sleep(2.5)
+# The way from the first page to the last, and the drop of glass that travels along.
+b = find("Settings", exact=True)
+if b: strip("change-page", 7, 0.13, first=f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}", lead=0.05); press("Home", exact=True, wait=1.6)
 for name in ("Dolls", "Tricks", "Settings"):
     press(name, exact=True, wait=1.6); shot("app-" + name.lower()); cpu("page " + name, 3)
     if name != "Dolls": scroll("the page " + name); shot(f"app-{name.lower()}-2")
@@ -237,6 +265,8 @@ for name in ("Dolls", "Tricks", "Settings"):
         shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
 if not BRIEF:
     press("Home", exact=True, wait=1.5); other = "night" if find("Switch to night") else "day"; press("Switch to " + other, wait=2.5); shot("app-" + other); press("Dress up", wait=2); shot("app-dress"); press("Hats", must=False, wait=1); shot("app-hats"); sh("input", "keyevent", "4"); time.sleep(1.5)
+    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "key"); time.sleep(3); check(find("Smarter with Gemini") is not None, "the page for the key opens"); shot("app-key"); sh("input", "keyevent", "4"); time.sleep(1.5)
+    sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "type/wear\\ a\\ crown"); time.sleep(3); check(find("wear a crown") is not None, "words that were not understood come back to be corrected"); shot("app-correct"); sh("input", "keyevent", "4"); sh("input", "keyevent", "4"); time.sleep(1.5)
     sh("am", "start", "-n", f"{PKG}/.MainActivity", "--es", "go", "name"); time.sleep(3)
     if check(find("Poppet") is not None, "the page for name and icon opens"):
         shot("app-naming"); press("Poppet"); shot("app-naming-2"); press("Use this one", wait=1.5); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)

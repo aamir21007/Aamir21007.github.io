@@ -88,6 +88,12 @@ object Mumble {
             Sound.TADA -> listOf(Syl(0.12f, V.A, V.A, 0f, 0f, 0f, On.T, gap = 0.04f), Syl(0.46f, V.A, V.A, 7f, 7.4f, 7f, On.B, air = 0.08f))
             Sound.GRUMBLE -> listOf(Syl(0.18f, V.R, V.M, -3f, -4f, -5f, creak = 0.8f), Syl(0.12f, V.M, V.UH, -2f, -3f, -4f, creak = 0.7f, nasal = 0.6f), Syl(0.34f, V.UH, V.M, -4f, -6f, -9f, creak = 0.9f, nasal = 0.6f))
             Sound.AWW -> listOf(Syl(0.62f, V.A, V.O, 3f, 5f * l, -2f, air = 0.12f))
+            Sound.OUCH -> listOf(Syl(0.09f, V.A, V.A, 6f, 9f, 9f, On.H, air = 0.35f, gap = 0.02f), Syl(r(0.32f, 0.42f), V.A, V.U, 10f, 5f, -3f, air = 0.15f, creak = 0.2f, turn = 0.5f))
+            // A long wail that wobbles, then little hiccups for air.
+            Sound.SOB -> { val top = r(5f, 8f)
+                List(3) { i -> Syl(0.22f, V.UH, V.A, top - i * 0.6f, top + 2.2f - i, top - 1f - i, if (i == 0) On.H else On.SOFT, loud = 1f - i * 0.08f, gap = 0.012f, air = 0.22f, nasal = 0.35f, turn = 0.2f) } +
+                    List(3) { i -> Syl(0.085f, V.E, V.UH, top + 1f - i, top + 2f - i, top - 1f - i, On.H, loud = 0.62f - i * 0.10f, gap = 0.075f, air = 0.95f, voiced = 0.55f, nasal = 0.4f) } }
+            Sound.SNIFF -> listOf(Syl(0.17f, V.N, V.N, 0f, 1f, 3f, On.H, air = 2.2f, voiced = 0.04f, gap = 0.13f), Syl(0.15f, V.N, V.N, 1f, 2f, 4f, On.H, air = 2.2f, voiced = 0.04f, gap = 0.10f), Syl(0.26f, V.M, V.M, 3f, 1f, -2f, loud = 0.7f, nasal = 0.6f))
             Sound.HUM -> {
                 // A small tune of its own, wandering over five notes.
                 val scale = floatArrayOf(-5f, -3f, 0f, 2f, 4f, 7f, 9f); var at = 2 + d.int(2); val beat = r(0.20f, 0.27f)

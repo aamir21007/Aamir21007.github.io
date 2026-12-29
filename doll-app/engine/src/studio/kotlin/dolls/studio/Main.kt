@@ -74,11 +74,12 @@ fun save(img: BufferedImage, path: String) {
 fun cast(path: String) {
     val k = 4
     val turns = floatArrayOf(0f, 0.55f, 1.1f, 3.1416f)
-    val img = BufferedImage(CW * k * Cast.all.size / 2, CH * k * 4, BufferedImage.TYPE_INT_ARGB)
+    val cols = (Cast.all.size + 1) / 2
+    val img = BufferedImage(CW * k * cols, CH * k * 4, BufferedImage.TYPE_INT_ARGB)
     val g = img.createGraphics()
     val c = Canvas(CW, CH, CW / 2, CH - 8)
     Cast.all.forEachIndexed { i, m ->
-        val col = i % 5; val row = i / 5
+        val col = i % cols; val row = i / cols
         val painter = DollPainter(m)
         for (t in 0 until 2) {
             val x = col * CW * k; val y = (row * 2 + t) * CH * k
@@ -91,18 +92,18 @@ fun cast(path: String) {
     save(img, path)
 }
 
-/** Film strip: one row per clip, ten evenly spaced moments. */
+/** Film strip: one row per clip, ten evenly spaced moments. [who] is a doll, "mix", or "each" for one row per doll. */
 fun clips(path: String, who: String, names: List<String>) {
     val k = 2
     val cols = 12
-    val list = if (names.isEmpty()) dolls.motion.Clip.entries else names.map { dolls.motion.Clip.valueOf(it) }
+    val list = if (names.isEmpty()) dolls.motion.Clip.entries else if (who == "each") Cast.all.map { dolls.motion.Clip.valueOf(names[0]) } else names.map { dolls.motion.Clip.valueOf(it) }
     val w = 104; val h = 112
     val perRow = if (list.size > 12) 2 else 1
     val rows = (list.size + perRow - 1) / perRow
     val img = BufferedImage(w * k * cols * perRow, h * k * rows, BufferedImage.TYPE_INT_ARGB)
     val g = img.createGraphics()
     list.forEachIndexed { i, clip ->
-        val m = if (who == "mix") Cast.all[i % Cast.all.size] else Cast.byId(who)
+        val m = if (who == "mix" || who == "each") Cast.all[i % Cast.all.size] else Cast.byId(who)
         val soul = dolls.motion.Souls.of(m.id)
         val pup = dolls.motion.Puppet(m, gait = soul.gait, seed = 7)
         val c = Canvas(w, h, w / 2, h - 14)
@@ -116,6 +117,8 @@ fun clips(path: String, who: String, names: List<String>) {
             val until = total * (col + 0.6f) / cols
             while (t < until) {
                 if (clip == dolls.motion.Clip.WALK || clip == dolls.motion.Clip.RUN || clip == dolls.motion.Clip.CLIMB) { pup.stride = fine * soul.pace / soul.stride; pup.speed = soul.pace / soul.stride }
+                // A pretend voice, so that listening looks alive.
+                if (clip == dolls.motion.Clip.LISTEN) pup.level = if (t > total * 0.4f) 0.5f + 0.5f * kotlin.math.sin(t * 9f) else 0f
                 pup.update(fine); t += fine
             }
             pup.draw(c)
@@ -136,7 +139,7 @@ fun wear(path: String) {
         Look(hat = Hat.NONE, neck = Neckwear.BOWTIE, glasses = Glasses.ROUND), Look(hat = Hat.NIGHTCAP, back = Backwear.CAPE), Look(neck = Neckwear.MEDAL, back = Backwear.BACKPACK), Look(hat = Hat.NONE, neck = Neckwear.NONE, glasses = Glasses.NONE),
     )
     val w = 92; val h = 100
-    val img = BufferedImage(w * k * looks.size * 2, h * k * Cast.all.size / 2, BufferedImage.TYPE_INT_ARGB)
+    val img = BufferedImage(w * k * looks.size * 2, h * k * ((Cast.all.size + 1) / 2), BufferedImage.TYPE_INT_ARGB)
     val g = img.createGraphics()
     val c = Canvas(w, h, w / 2, h - 10)
     Cast.all.forEachIndexed { r, m -> looks.forEachIndexed { i, l ->

@@ -31,6 +31,7 @@ object Souls {
         "quip" to Soul(Gait.DASH, 42f, 16f, 0.92f, mapOf(Clip.FLIP to 4f, Clip.SIGNATURE to 3f, Clip.JUGGLE to 2f, Clip.SALUTE to 2f), pitch = 226f, mouth = 1.13f, lilt = 1.4f),
         "coral" to Soul(Gait.SKATE, 38f, 30f, 0.86f, mapOf(Clip.SIGNATURE to 3f, Clip.SELFIE to 2.5f, Clip.DANCE_SIDE to 3f, Clip.GUM to 2f), pitch = 276f, mouth = 1.24f, lilt = 1.2f),
         "dune" to Soul(Gait.STRUT, 19f, 15f, 0.38f, mapOf(Clip.STRUM to 4f, Clip.SIT to 2f, Clip.DRINK to 2f, Clip.SIGNATURE to 2f), pitch = 184f, mouth = 1.05f, breath = 0.18f, lilt = 0.8f),
+        "rumpus" to Soul(Gait.DASH, 34f, 15f, 0.90f, mapOf(Clip.SIGNATURE to 4f, Clip.JUGGLE to 2f, Clip.WINK to 2f, Clip.MAGIC to 2f, Clip.GIGGLE to 2f), pitch = 214f, mouth = 1.16f, breath = 0.22f, buzz = 0.18f, lilt = 1.5f),
     )
     private val plain = Soul(Gait.WALK, 24f, 14f, 0.5f, pitch = 260f, mouth = 1.2f)
     fun of(id: String) = map[id] ?: plain

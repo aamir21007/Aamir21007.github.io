@@ -43,6 +43,10 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
     /** -1 = facing left, 1 = facing right; mirrors one-sided clips such as walking. */
     var facing = 1f
     var sleepy = false
+    /** Out of temper: whatever it does, it does with a frown. */
+    var cross = false
+    /** Wears a plaster on its head. */
+    var sore: Boolean get() = painter.sore; set(v) { painter.sore = v }
 
     /** What the doll is holding when no clip says otherwise. */
     var carrying = Prop.NONE
@@ -97,7 +101,7 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
         val a = actor
         a.p.reset(); a.m.eyes = Eyes.OPEN; a.m.mouth = Mouth.SMILE; a.m.brows = Brows.NONE; a.m.blush = 0.55f
         a.prop = Prop.NONE; a.propArg = 0f; a.puffs.clear()
-        a.t = if (clip.loop) clipTime % clip.length else clipTime.coerceAtMost(clip.length)
+        a.t = if (clip.loop) clipTime % clip.length else clipTime.coerceAtMost(clip.length); a.since = clipTime
         a.dt = if (over) 0f else dt
         a.u = a.t / clip.length
         a.clock = clock; a.tall = painter.standing(); a.stride += stride; a.speed = speed; a.level = level
@@ -112,6 +116,7 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
         prop = if (a.prop != Prop.NONE) a.prop else carrying
         propArg = a.propArg
         mood.set(a.m)
+        if (cross && clip in MOODY) { mood.brows = Brows.CROSS; mood.mouth = Mouth.FROWN; if (mood.eyes == Eyes.HAPPY) mood.eyes = Eyes.HALF }
 
         // Breathing never stops, it only gets slower.
         val breath = kotlin.math.sin(clock * TAU * (if (sleepy) 0.26f else 0.36f))
@@ -172,6 +177,8 @@ class Puppet(val model: DollModel, look: Look = Look(), gait: Gait = Gait.WALK, 
         }
         fx.add(kind, x + dx, y - dy, s, tint)
     }
+
+    private companion object { val MOODY = setOf(Clip.STAND, Clip.WALK, Clip.RUN, Clip.SIT, Clip.DANGLE, Clip.LAND, Clip.LOOK_AROUND, Clip.TAP_FOOT) }
 
     private var drawnOn: Canvas? = null
 

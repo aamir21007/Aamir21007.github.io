@@ -21,12 +21,17 @@ import dolls.mind.Critter
 import dolls.mind.Sound
 import dolls.motion.Souls
 import io.github.aamir21007.dolls.doer.Hands
+import io.github.aamir21007.dolls.core.Gemini
 import io.github.aamir21007.dolls.doer.Laters
+import io.github.aamir21007.dolls.doer.Mind
 import io.github.aamir21007.dolls.doer.Phone
+import io.github.aamir21007.dolls.doer.Secret
 import io.github.aamir21007.dolls.stage.Buzz
 import io.github.aamir21007.dolls.stage.DollService
+import io.github.aamir21007.dolls.stage.Ear
 import io.github.aamir21007.dolls.stage.Voice
 import io.github.aamir21007.dolls.ui.Access
+import io.github.aamir21007.dolls.ui.Ears
 import io.github.aamir21007.dolls.ui.Need
 import io.github.aamir21007.dolls.ui.Outside
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +63,7 @@ class Real(private val a: MainActivity) : Outside {
         val was = access; access = look(); val t = then
         if (t != null && given(t.first)) { then = null; t.second() }
         if (access.people && !was.people) book = null
+        Ear.support(a) { ears = it }
         // Newly allowed things only reach dolls that are already out when they are told.
         if (access != was) DollService.show?.news()
     }
@@ -132,6 +138,14 @@ class Real(private val a: MainActivity) : Outside {
     override suspend fun understands(text: String): Boolean = withContext(Dispatchers.Default) { val b = book ?: Phone.book(a, store).also { book = it }; runCatching { Brain(b).understand(listOf(text)) }.getOrNull() != null }
 
     override fun copy(text: String) { a.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Details", text)); if (Build.VERSION.SDK_INT < 33) Toast.makeText(a, "Copied", Toast.LENGTH_SHORT).show() }
+    override val keyed get() = Secret.key.isNotEmpty()
+    override val sulk get() = when (Mind.trouble) { null -> null; Gemini.Why.KEY -> "Google doesn’t accept this key any more"; Gemini.Why.LIMIT -> "The free amount is used up for now. It fills up again by itself"; Gemini.Why.OFFLINE -> "No internet the last time"; else -> "Google didn’t answer the last time" }
+    override suspend fun key(text: String) = Mind.check(text).also { if (it == null) Mind.trouble = null }
+    override fun forgetKey() { Secret.forget(); Mind.trouble = null }
+    override fun pasted() = runCatching { a.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(a)?.toString() }.getOrNull().orEmpty().trim()
+    override var ears by mutableStateOf(Ears.UNSURE); private set
+    override fun fetchEars() { Ear.fetch(a); ears = Ears.COMING; main.postDelayed({ Ear.support(a) { ears = it } }, 20_000) }
+    override val guess get() = ZoneId.systemDefault().id.let { if ('/' !in it || it.startsWith("Etc")) "" else it.substringAfterLast('/').replace('_', ' ') }
     override fun forgetTrouble() { DollApp.trouble.edit().clear().apply(); trouble = null }
     override fun open(link: String) { Phone.open(a, Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
     override fun clock(at: Long): String { val t = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()); return Times.day(t.toLocalDate(), LocalDate.now()).replaceFirstChar { it.uppercase() } + " at " + Times.clock(t.toLocalTime(), DateFormat.is24HourFormat(a)) }

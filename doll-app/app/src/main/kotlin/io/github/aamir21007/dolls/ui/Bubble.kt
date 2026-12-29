@@ -7,6 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,8 @@ import io.github.aamir21007.dolls.core.Chip
 import io.github.aamir21007.dolls.core.Speech
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** What one bubble shows, and where its tail points. */
@@ -57,7 +61,7 @@ class BubbleState {
 
 private val paperDay = listOf(Color(0xFFFFFFFB), Color(0xFFF6F4E9)); private val paperNight = listOf(Color(0xFF25484F), Color(0xFF17343B))
 
-/** The bubble itself: milky glass with a little tail that points at whoever is talking. */
+/** The bubble itself: thick paper glass with a little tail that points at whoever is talking. Thoughts get a cloud. */
 @Composable
 fun SpeechBubble(state: BubbleState, pixelType: Boolean, onTap: () -> Unit, gone: () -> Unit) {
     val s = state.speech; var last by remember { mutableStateOf<Speech?>(null) }; if (s != null) last = s
@@ -66,22 +70,27 @@ fun SpeechBubble(state: BubbleState, pixelType: Boolean, onTap: () -> Unit, gone
     // Every new line gives the bubble a small bounce.
     val hop = remember { Animatable(1f) }
     LaunchedEffect(s) { if (s != null && open.value > 0.9f) { hop.snapTo(0.93f); hop.animateTo(1f, spring(0.4f, 600f)) } }
-    val t = remember(state.dark) { Tones(if (state.dark) 1f else 0f) }; val show = last ?: return
+    val t = remember(state.dark) { Tones(if (state.dark) 1f else 0f) }; val show = last ?: return; val cloud = show is Speech.Thought
     CompositionLocalProvider(LocalTones provides t) {
         Box(Modifier.graphicsLayer { val k = (0.35f + 0.65f * open.value) * hop.value; scaleX = k; scaleY = k; alpha = (open.value * 1.6f).coerceIn(0f, 1f); transformOrigin = TransformOrigin(state.tail, if (state.below) 0f else 1f) }
             .padding(6.dp).drawWithCache {
-                val foot = 10.dp.toPx(); val r = 20.dp.toPx(); val body = smooth(Size(size.width, size.height - foot), r)
+                val foot = (if (cloud) 17.dp else 10.dp).toPx(); val r = 20.dp.toPx(); val body = if (cloud) puffs(Size(size.width, size.height - foot), 9.dp.toPx()) else smooth(Size(size.width, size.height - foot), r)
                 onDrawBehind {
                     val top = if (state.below) foot else 0f; val side = minOf(r * 0.9f, size.width / 2); val x = (size.width * state.tail).coerceIn(side, size.width - side)
                     val shape = Path().apply { addPath(body, Offset(0f, top)) }
                     val tail = Path().apply { val w = 9.dp.toPx(); val lean = (size.width / 2 - x) * 0.05f
+                        if (cloud) {
+                            // Two small bubbles on their way up from the head.
+                            fun dot(dx: Float, far: Float, d: Float) { val y = if (state.below) foot - far else size.height - foot + far; addOval(androidx.compose.ui.geometry.Rect(Offset(x + dx, y), d / 2)) }
+                            dot(lean * 0.8f + 2.dp.toPx(), 5.5.dp.toPx(), 9.dp.toPx()); dot(lean * 1.5f - 1.dp.toPx(), 13.5.dp.toPx(), 5.5.dp.toPx()); return@apply
+                        }
                         if (state.below) { moveTo(x - w, foot + 1f); quadraticBezierTo(x - w * 0.25f, foot * 0.9f, x + lean, 0f); quadraticBezierTo(x + w * 0.35f, foot * 0.9f, x + w, foot + 1f) }
                         else { val b = size.height - foot - 1f; moveTo(x - w, b); quadraticBezierTo(x - w * 0.25f, b + foot * 0.2f, x + lean, size.height); quadraticBezierTo(x + w * 0.35f, b + foot * 0.2f, x + w, b) }; close() }
                     val all = Path().apply { op(shape, tail, PathOperation.Union) }
                     val drop = 1.1.dp.toPx(); for (i in 1..3) withTransform({ translate(0f, i * drop) }) { drawPath(all, Color(0x14102820)) }
                     drawPath(all, Brush.verticalGradient(if (state.dark) paperNight else paperDay)); drawPath(all, if (state.dark) Color(0x55BFE3D6) else Color(0x33284A44), style = Stroke(1.dp.toPx()))
                 }
-            }.press(give = 0.98f, onTap = onTap).padding(start = 15.dp, end = 15.dp, top = if (state.below) 21.dp else 11.dp, bottom = if (state.below) 11.dp else 21.dp)) { Inside(show, state, pixelType) }
+            }.press(give = 0.98f, onTap = onTap).padding(horizontal = if (cloud) 20.dp else 15.dp).padding(top = (if (cloud) 16.dp else 11.dp) + (if (state.below) (if (cloud) 17.dp else 10.dp) else 0.dp), bottom = (if (cloud) 16.dp else 11.dp) + (if (state.below) 0.dp else (if (cloud) 17.dp else 10.dp)))) { Inside(show, state, pixelType) }
     }
 }
 
@@ -93,19 +102,25 @@ private fun Inside(s: Speech, state: BubbleState, pixel: Boolean) {
             Script(s.text, pixel, 250.dp) { state.murmur = it }
             if (s.chips.isNotEmpty()) Chips(s.chips)
         }
-        is Speech.Hearing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Waves(s.level); Column(Modifier.widthIn(max = 220.dp)) { if (s.words.isEmpty()) Txt("Listening…", Type.BODY, t.soft, pixel = pixel) else Txt(s.words, Type.BODY, pixel = pixel); Txt(if (s.held) "let go when you’re done" else "tap me to finish", Type.TINY, t.faint) }
-        }
-        is Speech.Busy -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Txt(s.what, Type.BODY, pixel = pixel, lines = 2, modifier = Modifier.widthIn(max = 210.dp)); Dots() }
+        is Speech.Thought -> Thinking(s, pixel)
         is Speech.Careful -> Careful(s, pixel)
         is Speech.Watch -> Column(Modifier.widthIn(min = 116.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             var now by remember(s) { mutableStateOf(s.text) }
             LaunchedEffect(s, s.going) { now = s.text; while (s.going) { kotlinx.coroutines.delay(if (s.until == null) 100 else 250); now = s.text } }
             if (s.title.isNotBlank()) Txt(s.title, Type.NOTE, t.soft, lines = 1); Txt(now, Type.TITLE, pixel = pixel, lines = 1); Chips(s.chips(s))
         }
-        is Speech.Paper -> Column(Modifier.width(220.dp), Arrangement.spacedBy(4.dp)) {
-            Txt(s.title, Type.HEAD, pixel = pixel); for (l in s.lines.take(8)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.size(5.dp).drawBehind { drawRect(t.persimmon) }); Txt(l, Type.BODY, lines = 1, pixel = pixel) }
-            if (s.lines.size > 8) Txt("and ${s.lines.size - 8} more", Type.NOTE, t.soft); Chips(s.chips)
+        is Speech.Paper -> {
+            // Short things look like a shopping list; recipes and headlines get a wider sheet that scrolls.
+            val long = s.lines.any { it.length > 26 }; val scroll = rememberScrollState()
+            Column(Modifier.width(if (long) 268.dp else 220.dp), Arrangement.spacedBy(6.dp)) {
+                Txt(s.title, Type.HEAD, pixel = pixel, lines = 3)
+                Column(Modifier.heightIn(max = 250.dp).fadeEnd(scroll).verticalScroll(scroll), Arrangement.spacedBy(if (long) 8.dp else 4.dp)) {
+                    for ((i, l) in s.lines.withIndex()) Row(Modifier.fillMaxWidth().then(s.tap?.let { go -> Modifier.press(l, give = 0.98f) { go(i) } } ?: Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.padding(top = if (long) 7.dp else 9.dp).size(5.dp).drawBehind { drawRect(t.persimmon) }); Txt(l, if (long) Type.NOTE else Type.BODY, lines = 5, pixel = pixel && !long)
+                    }
+                }
+                Chips(s.chips)
+            }
         }
     }
 }
@@ -119,6 +134,49 @@ private fun Chips(chips: List<Chip>) {
     }
 }
 
+/**
+ * The words appear while they are being said, so that everybody can see what has been understood: dark is certain,
+ * light may still change. Afterwards they stay on top, and below them stands what is being done about it.
+ */
+@Composable private fun Thinking(s: Speech.Thought, pixel: Boolean) {
+    val t = LocalTones.current; val stop = s.stop
+    Row(Modifier.widthIn(max = 290.dp), Arrangement.spacedBy(11.dp), if (s.heard) Alignment.Top else Alignment.CenterVertically) {
+        if (!s.heard) Waves(s.level)
+        Column(Modifier.weight(1f, fill = false), Arrangement.spacedBy(if (s.heard) 6.dp else 2.dp)) {
+            if (s.words.isNotEmpty()) Heard(s, pixel) else if (!s.heard) Txt("Listening…", Type.BODY, t.soft, pixel = pixel)
+            if (!s.heard) Txt(if (s.held) "let go when you’re done" else "tap me to finish", Type.TINY, t.faint)
+            else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (p in s.past) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Glyph("check", 13.dp, t.moss); Txt(p, Type.NOTE, t.soft, lines = 1) }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) { if (s.doing.isNotBlank()) Txt(s.doing, Type.NOTE, if (t.dark) t.moss else t.moss, Modifier.weight(1f, fill = false), lines = 2, weight = androidx.compose.ui.text.font.FontWeight.SemiBold); Dots() }
+                if (s.next.isNotBlank()) Txt("then ${s.next}", Type.TINY, t.faint, lines = 2)
+            }
+        }
+        if (stop != null) Box(Modifier.press(if (s.heard) "Stop" else "Forget that", give = 0.84f, onTap = stop).size(30.dp).drawBehind { drawCircle(t.sunk) }, Alignment.Center) { Glyph("cross", 13.dp, t.soft) }
+    }
+}
+@Composable private fun Heard(s: Speech.Thought, pixel: Boolean) {
+    val t = LocalTones.current; val f = LocalFaces.current; val words = s.words; val sure = s.loose.coerceIn(0, words.length); val count = words.count { it == ' ' }
+    // The newest word fades in instead of jumping.
+    val fresh = remember { Animatable(1f) }; LaunchedEffect(count) { if (!s.heard) { fresh.snapTo(0f); fresh.animateTo(1f, tween(180)) } }
+    val last = words.trimEnd().lastIndexOf(' ') + 1; val light = t.soft.copy(alpha = 0.78f)
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        append("“$words" + if (s.heard) "”" else "")
+        if (!s.heard) { if (sure < words.length) addStyle(androidx.compose.ui.text.SpanStyle(color = light), 1 + sure, 1 + words.length); if (fresh.value < 1f && last < words.length) addStyle(androidx.compose.ui.text.SpanStyle(color = light.copy(alpha = light.alpha * fresh.value)), 1 + last, 1 + words.length) }
+    }
+    androidx.compose.foundation.text.BasicText(text, style = TextStyle(color = t.ink, fontFamily = if (pixel) f.pixel else f.app, fontSize = if (pixel) 21.sp else 16.sp, lineHeight = if (pixel) 23.sp else 21.sp, fontWeight = if (pixel) androidx.compose.ui.text.font.FontWeight.Normal else androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 7, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+}
+
+/** A cloud: a soft body with a row of puffs all around it, each a little different from the next. */
+private fun puffs(size: Size, deep: Float): Path {
+    val w = size.width; val h = size.height; if (w < deep * 4 || h < deep * 4) return smooth(Size(maxOf(w, 0f), maxOf(h, 0f)), deep)
+    var all = Path().apply { addPath(smooth(Size(w - deep * 2, h - deep * 2), min(w, h) * 0.3f), Offset(deep, deep)) }
+    fun puff(x: Float, y: Float, r: Float) { val o = Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(x, y), r)) }; all = Path().also { it.op(all, o, PathOperation.Union) } }
+    // Bigger clouds have more puffs, not bigger ones.
+    val across = maxOf(3, (w / (deep * 4.1f)).roundToInt()); val stepX = (w - deep * 2.4f) / across; val down = maxOf(1, ((h - deep * 2) / (deep * 3.6f)).roundToInt()); val stepY = (h - deep * 2) / down
+    for (i in 0 until across) { val a = 0.94f + 0.12f * dolls.core.hash(i, 3); val b = 0.94f + 0.12f * dolls.core.hash(i, 8); val r = stepX * 0.60f; val x = deep * 1.2f + stepX * (i + 0.5f); val edge = if (i == 0 || i == across - 1) deep * 0.45f else 0f; puff(x, edge + r * a, r * a); puff(x, h - edge - r * b, r * b) }
+    for (i in 0 until down) { val r = stepY * 0.58f; val y = deep + stepY * (i + 0.5f); puff(r.coerceAtMost(w / 2), y, r); puff(w - r.coerceAtMost(w / 2), y, r) }
+    return all
+}
 @Composable private fun Careful(s: Speech.Careful, pixel: Boolean) {
     val t = LocalTones.current; val left = remember(s) { Animatable(1f) }; LaunchedEffect(s) { left.animateTo(0f, tween((s.seconds * 1000).toInt(), easing = LinearEasing)) }
     Column(Modifier.widthIn(max = 250.dp), Arrangement.spacedBy(3.dp)) {
