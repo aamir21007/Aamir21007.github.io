@@ -109,7 +109,7 @@ class Critter(
     private var lofty = false
 
     private fun run(to: State, body: suspend Flow.() -> Unit) {
-        state = to; lofty = false; bound = Float.NaN
+        state = to; lofty = false; bound = Float.NaN; arriving = false
         puppet.stride = 0f; puppet.speed = 0f; puppet.sleepy = false; puppet.carrying = dolls.art.Prop.NONE; puppet.watch = 0f
         if (to != State.AIR) puppet.tumble = 0f
         if (to != State.ASLEEP) undress()
@@ -119,12 +119,14 @@ class Critter(
     // ---- Personal space ------------------------------------------------------------------------------
 
     private var bound = Float.NaN
+    /** On its way out of the floor; whoever comes after it picks another spot. */
+    private var arriving = false
     /** Where it is, or where it is walking to. */
     val place get() = if (bound.isNaN()) x else bound
     /** From [at] to the nearest other doll on the ground. */
     private fun room(at: Float): Float {
         var r = 999f; val all = world.crowd
-        for (i in all.indices) { val o = all.getOrNull(i) ?: continue; if (o !== this && o.state != State.LEAVING && o.y < world.floor + 50f) r = min(r, abs(o.place - at)) }
+        for (i in all.indices) { val o = all.getOrNull(i) ?: continue; if (o !== this && (o.state != State.LEAVING || o.arriving) && o.y < world.floor + 50f) r = min(r, abs(o.place - at)) }
         return r
     }
     /** The free spot closest to [want]: nobody likes to stand in front of somebody else. */
@@ -600,9 +602,10 @@ class Critter(
         x = free(at * world.w); y = floorY - 70f; home = clamp01(x / world.w)
         run(State.LEAVING) {
             lofty = true; val x0 = x
-            leap(x0, floorY, 46f, land = false); lofty = false; touchDown(); state = State.FREE
+            leap(x0, floorY, 46f, land = false); lofty = false; touchDown(); state = State.FREE; arriving = false
             stage.sound(this@Critter, Sound.YES); act(Clip.LAND, 0.35f); act(Clip.WAVE); act(Clip.STAND, 1f)
         }
+        arriving = true
     }
 
     /** Waves goodbye and jumps out of the bottom of the screen; [gone] runs once it is out of sight. */

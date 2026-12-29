@@ -113,6 +113,14 @@ class MindTest {
         return hidden / all.toFloat()
     }
 
+    @Test fun `dolls that come out together land side by side`() {
+        for (seed in 1L..12L) {
+            val w = World(); val t = Troupe(w, seed); for (m in Cast.all.shuffled(java.util.Random(seed)).take(5)) { val c = Critter(m, Look(), w, Habits(), Senses(), seed = seed); t.dolls += c; c.enter(0.5f) }
+            repeat(30) { t.update(1 / 30f) }
+            val at = t.dolls.map { it.x }.sorted(); assertTrue(at.zipWithNext().all { (a, b) -> b - a >= 36f }, "$at")
+        }
+    }
+
     @Test fun `dolls make room for each other`() {
         val wide = (1..4).map { crowding(270f, 5, it * 77L, 5) }.average(); val home = (1..4).map { crowding(270f, 4, it * 31L, 5, true) }.average(); val narrow = (1..4).map { crowding(190f, 4, it * 13L, 5) }.average()
         println("standing in front of each other: five dolls %.0f %%, in the app %.0f %%, small screen %.0f %%".format(wide * 100, home * 100, narrow * 100))
