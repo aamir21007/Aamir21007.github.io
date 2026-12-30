@@ -64,17 +64,23 @@ def find(text, exact=False):
                 if area > 0 and (best is None or area < best[1]): best = (b, area)
     return best[0] if best else None
 def tap(x, y): sh("input", "tap", str(int(x)), str(int(y)))
-def beside(y):
-    """A place across the screen where a finger at this height touches no doll."""
-    return next((x for x in (W * 0.5, W * 0.3, W * 0.7, W * 0.12, W * 0.88) if not any(b[0] - 60 < x < b[2] + 60 and b[1] - 60 < y < b[3] for b in windows())), W * 0.5)
-def pull(x, a, b):
-    """Pulls the page under a finger from one height to another. The phone's own command waits after every step until the app has dealt with it, and
-    lifts the finger when the time is up. With less time than a slow emulator needs for one picture nothing would move at all; a real finger never waits."""
-    sh("input", "swipe", *(str(int(v)) for v in (x, a, x, b)), "1500"); time.sleep(1)
+def beside(a, b):
+    """The place across the screen that is furthest away from everybody who could get in the way of a finger on its way up from a to b."""
+    near = [w for w in windows() if w[2] - w[0] > 60 and w[1] - 200 < a and w[3] + 60 > b]
+    return max((W * k for k in (0.5, 0.3, 0.7, 0.12, 0.88)), key=lambda x: min((max(w[0] - x, x - w[2]) for w in near), default=0))
+def pull(a, b):
+    """Pulls the page up under a finger, from one height to another.
+    The phone's own command waits after every step until the app has dealt with it, and lifts the finger when the time is up. With less time than a
+    slow emulator needs for one picture nothing would move at all; a real finger never waits. And whoever walks into the finger is picked up and
+    stays where the finger lets go, as it should be. The page has not been touched then, so it is its turn again."""
+    for _ in range(4):
+        x = beside(a, b); there = lambda: sum(d[0] <= x <= d[2] and d[1] <= b <= d[3] for d in dolls()); before = there()
+        sh("input", "swipe", *(str(int(v)) for v in (x, a, x, b)), "1500"); time.sleep(1)
+        if there() <= before: return
+        say("a doll walked into the finger")
 def scroll(what):
     """Swipes up beside the dolls and checks that the page followed."""
-    y = H * 0.72; x = beside(y)
-    a = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; pull(x, y, H * 0.3)
+    a = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; pull(H * 0.72, H * 0.3)
     b = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; both = [k for k in a if k in b]
     check(any(a[k] - b[k] > 40 for k in both) or not both, what + " scrolls")
 def press(text, must=True, wait=0.8, exact=False):
@@ -82,7 +88,13 @@ def press(text, must=True, wait=0.8, exact=False):
     if b is None:
         if must: check(False, f"find “{text}”"); say("on screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")][:60])
         return False
-    tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(wait); return True
+    # A doll or its bubble in front of it would take the tap. Then there is room beside it, or in a moment.
+    y = (b[1] + b[3]) / 2; free = []
+    for _ in range(8):
+        w = windows(); free = [x for x in (b[0] + (b[2] - b[0]) * k for k in (0.5, 0.25, 0.75)) if not any(o[0] <= x <= o[2] and o[1] <= y <= o[3] for o in w)]
+        if free: break
+        time.sleep(0.7)
+    tap(free[0] if free else (b[0] + b[2]) / 2, y); time.sleep(wait); return True
 
 def windows():
     """Frames of our floating windows: {(left, top, right, bottom)}."""
@@ -92,26 +104,34 @@ def windows():
         m = re.search(r"(?:\sframe=|mFrame=)\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
         if m: out.append(tuple(map(int, m.groups())))
     return out
-def doll(seen=None):
-    """The window of a doll: portrait-shaped and not tiny. Looks a few times, or only among the windows that have been seen already."""
+def dolls(seen=None):
+    """The windows of the dolls: portrait-shaped and not tiny. Looks a few times, or only among the windows that have been seen already."""
     for _ in range(6 if seen is None else 1):
         w = [b for b in (windows() if seen is None else seen) if b[2] - b[0] > 60 and 1.0 < (b[3] - b[1]) / max(1, b[2] - b[0]) < 1.6 and b[2] - b[0] < W * 0.6]
-        if w: return max(w, key=lambda b: b[1])
-        if seen is None: time.sleep(0.4)
-    return None
+        if w or seen is not None: return w
+        time.sleep(0.4)
+    return []
+def doll(seen=None):
+    """The one that stands lowest."""
+    return max(dolls(seen), key=lambda b: b[1], default=None)
 def spot(b):
     """Where the feet are, to the pixel. A window is 64 by 88 dots with the feet at 78, or 112 by 124 with the feet at 108 while the doll swings something big."""
     big = abs((b[2] - b[0]) / (b[3] - b[1]) - 112 / 124) < 0.01; return round((b[0] + b[2]) / 2), round(b[3] - (16 / 112 if big else 10 / 64) * (b[2] - b[0]))
+HEAD = 40
 def gap():
     """How far the lowest bubble keeps above the feet of the doll that says it, in dots of the doll. Its window is 64 by 88 of them, with the feet at 78.
-    All of it comes from one look at the screen. When there were two, a doll that began to hop in between was taken for its own bubble."""
-    for _ in range(6):
+    Everything comes from one look at the screen: when there were two, a doll that began to hop in between was taken for its own bubble. While a doll
+    drops, its bubble is one picture ahead of it, and here a picture takes a while. So a bubble only counts as too low if it stays there."""
+    g = None
+    for k in range(4):
+        if k: time.sleep(0.5)
         seen = windows(); d = doll(seen)
-        if d: break
-        time.sleep(0.4)
-    if not d or abs((d[2] - d[0]) / (d[3] - d[1]) - 64 / 88) > 0.01: return None
-    k = (d[3] - d[1]) / 88; b = [w[3] for w in seen if (round((w[2] - w[0]) / k), round((w[3] - w[1]) / k)) not in ((64, 88), (112, 124)) and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
-    return round((d[3] - 10 * k - max(b)) / k, 1) if b else None
+        if not d: continue
+        if abs((d[2] - d[0]) / (d[3] - d[1]) - 64 / 88) > 0.01: return None
+        k = (d[3] - d[1]) / 88; b = [w[3] for w in seen if (round((w[2] - w[0]) / k), round((w[3] - w[1]) / k)) not in ((64, 88), (112, 124)) and w[2] - w[0] > 60 and w[0] < d[2] and w[2] > d[0] and w[3] <= d[3]]
+        g = round((d[3] - 10 * k - max(b)) / k, 1) if b else None
+        if g is None or g >= HEAD: return g
+    return g
 def feet(b): return (b[0] + b[2]) / 2, b[3] - (b[3] - b[1]) * 0.3
 def still():
     """A doll that has come to rest, so that a finger can hit it."""
@@ -240,7 +260,7 @@ for i, (what, wait) in enumerate([("dance", 1.5), ("set a timer for 8 seconds", 
     if "Error" in r or "Exception" in r: say(r.strip()[-300:])
     time.sleep(wait); shot("do-" + re.sub(r"\W+", "-", what)); gaps.append(gap()); time.sleep(3.5 if "timer" not in what else 7); 
     if "timer" in what: shot("timer-rings"); sh("input", "tap", *map(str, (lambda b: (int((b[0] + b[2]) / 2), int(b[3] - (b[3] - b[1]) * 0.3)))(doll() or (0, 0, W, H)))); time.sleep(1.5)
-say("bubbles above the feet, in dots:", gaps); check(all(g is None or g >= 40 for g in gaps), "bubbles leave the doll's head free")
+say("bubbles above the feet, in dots:", gaps); check(all(g is None or g >= HEAD for g in gaps), "bubbles leave the doll's head free")
 check(free(90), "everything has been worked off"); order("open settings"); time.sleep(4); shot("do-open-settings"); check(until(lambda: "settings" in front(), 15), "“open settings” opens the settings"); free()
 
 # Something it does not know: it asks, takes the answer, does it, and knows it the next time.
@@ -420,11 +440,11 @@ for name in ("Dolls", "Tricks", "Settings"):
         # How far down it is depends on what stands above it.
         for _ in range(4):
             if find("Mumbling"): break
-            y = H * 0.7; pull(beside(y), y, H * 0.4)
+            pull(H * 0.7, H * 0.4)
         m = find("Mumbling"); percent = lambda: [n.get("text") for n in nodes() if re.fullmatch(r"\d+%", n.get("text", ""))]
         if check(m is not None, "the mumbling slider is in sight"):
             # A swipe that starts on the slider itself scrolls the page and leaves the volume alone.
-            was = percent(); y = m[3] + 60; pull(beside(y), y, y - 500)
+            was = percent(); pull(m[3] + 60, m[3] - 440)
             after = find("Mumbling"); check(after is None or after[1] < m[1] - 40, "a swipe from a slider scrolls"); check(percent() in (was, []), "scrolling over a slider leaves it alone")
         shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
 if not BRIEF:
@@ -435,7 +455,7 @@ if not BRIEF:
         shot("app-naming"); press("Poppet"); shot("app-naming-2"); press("Use this one", wait=1.5); sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "3"); time.sleep(3.5)
         on = [l for l in sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER").split() if PKG in l]; say("launcher entries", on)
         check(len(on) == 1 and "poppet" in on[0], "the new name reached the home screen"); check(running(), "the dolls survived the new name")
-        x = str(int(beside(H * 0.6))); sh("input", "swipe", x, str(int(H * 0.6)), x, str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
+        x = str(int(beside(H * 0.6, H * 0.2))); sh("input", "swipe", x, str(int(H * 0.6)), x, str(int(H * 0.2)), "200"); shot("app-drawer", 2); sh("input", "keyevent", "3")
 
     # ---- After a restart ---------------------------------------------------------------------------------
     before = crashes(); adb("reboot"); time.sleep(10); adb("wait-for-device", t=200)
