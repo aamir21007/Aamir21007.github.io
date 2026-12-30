@@ -67,10 +67,14 @@ def tap(x, y): sh("input", "tap", str(int(x)), str(int(y)))
 def beside(y):
     """A place across the screen where a finger at this height touches no doll."""
     return next((x for x in (W * 0.5, W * 0.3, W * 0.7, W * 0.12, W * 0.88) if not any(b[0] - 60 < x < b[2] + 60 and b[1] - 60 < y < b[3] for b in windows())), W * 0.5)
+def pull(x, a, b):
+    """Pulls the page under a finger from one height to another. The phone's own command waits after every step until the app has dealt with it, and
+    lifts the finger when the time is up. With less time than a slow emulator needs for one picture nothing would move at all; a real finger never waits."""
+    sh("input", "swipe", *(str(int(v)) for v in (x, a, x, b)), "1500"); time.sleep(1)
 def scroll(what):
     """Swipes up beside the dolls and checks that the page followed."""
     y = H * 0.72; x = beside(y)
-    a = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; sh("input", "swipe", str(int(x)), str(int(y)), str(int(x)), str(int(H * 0.3)), "400"); time.sleep(1)
+    a = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; pull(x, y, H * 0.3)
     b = {n.get("text"): box(n)[1] for n in nodes() if n.get("text")}; both = [k for k in a if k in b]
     check(any(a[k] - b[k] > 40 for k in both) or not both, what + " scrolls")
 def press(text, must=True, wait=0.8, exact=False):
@@ -416,11 +420,11 @@ for name in ("Dolls", "Tricks", "Settings"):
         # How far down it is depends on what stands above it.
         for _ in range(4):
             if find("Mumbling"): break
-            y = H * 0.7; x = str(int(beside(y))); sh("input", "swipe", x, str(int(y)), x, str(int(H * 0.4)), "400"); time.sleep(1)
+            y = H * 0.7; pull(beside(y), y, H * 0.4)
         m = find("Mumbling"); percent = lambda: [n.get("text") for n in nodes() if re.fullmatch(r"\d+%", n.get("text", ""))]
         if check(m is not None, "the mumbling slider is in sight"):
             # A swipe that starts on the slider itself scrolls the page and leaves the volume alone.
-            was = percent(); y = m[3] + 60; x = str(int(beside(y))); sh("input", "swipe", x, str(y), x, str(y - 500), "400"); time.sleep(1)
+            was = percent(); y = m[3] + 60; pull(beside(y), y, y - 500)
             after = find("Mumbling"); check(after is None or after[1] < m[1] - 40, "a swipe from a slider scrolls"); check(percent() in (was, []), "scrolling over a slider leaves it alone")
         shot("app-settings-3"); scroll("the page Settings"); shot("app-settings-4")
 if not BRIEF:
