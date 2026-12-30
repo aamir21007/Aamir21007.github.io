@@ -1,0 +1,10 @@
+{
+  // How Cloudflare builds the website. It is plain files, served as they are; .assetsignore says what is no part of it.
+  // Three projects at Cloudflare build this repository, and each puts in its own name for this one.
+  "name": "aamir21007-github-io",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "assets": { "directory": "." },
+  // Every branch but main is built with "wrangler preview", and that stops with an error unless this is here.
+  "previews": {}
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="talk" android:enabled="true" android:icon="@drawable/short_mic" android:shortcutShortLabel="@string/short_talk" android:shortcutLongLabel="@string/short_talk_long">
+        <intent android:action="talk" android:targetPackage="io.github.aamir21007.dolls" android:targetClass="io.github.aamir21007.dolls.stage.Blink" />
+    </shortcut>
+    <shortcut android:shortcutId="silent" android:enabled="true" android:icon="@drawable/short_mute" android:shortcutShortLabel="@string/short_silent" android:shortcutLongLabel="@string/short_silent_long">
+        <intent android:action="quiet" android:targetPackage="io.github.aamir21007.dolls" android:targetClass="io.github.aamir21007.dolls.stage.Blink" />
+    </shortcut>
+    <shortcut android:shortcutId="dress" android:enabled="true" android:icon="@drawable/short_hanger" android:shortcutShortLabel="@string/short_dress" android:shortcutLongLabel="@string/short_dress_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.aamir21007.dolls" android:targetClass="io.github.aamir21007.dolls.MainActivity">
+            <extra android:name="go" android:value="dolls" />
+        </intent>
+    </shortcut>
+</shortcuts>

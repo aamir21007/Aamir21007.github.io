@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="short_talk">Talk</string>
+    <string name="short_talk_long">Talk to a doll</string>
+    <string name="short_silent">Silent Mode</string>
+    <string name="short_silent_long">Silent Mode on or off</string>
+    <string name="short_dress">Dress up</string>
+    <string name="short_dress_long">Dress up a doll</string>
+</resources>

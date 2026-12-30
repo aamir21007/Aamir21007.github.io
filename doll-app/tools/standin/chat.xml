@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only for the test phone, see build.sh. Has the address and the buttons of the messenger, and nothing else of it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.whatsapp" android:versionCode="1" android:versionName="pretend">
+    <application android:label="WhatsApp" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="standin.Chat" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="api.whatsapp.com" android:pathPrefix="/send" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

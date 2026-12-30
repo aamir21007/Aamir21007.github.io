@@ -1,0 +1,117 @@
+name: Doll app
+
+on:
+  push:
+    branches: ["claude/**", main]
+    paths: ["doll-app/**", ".github/workflows/doll-app.yml", "!doll-app/download/**", "!doll-app/**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces the run before it. A run that somebody starts again keeps to itself: it must not stop the newest one.
+concurrency:
+  group: doll-app-${{ github.ref }}-${{ github.run_attempt == 1 && 'latest' || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: 8.11.1 }
+      - name: Dolls, commands and moods
+        run: gradle -p doll-app/engine test --console=plain
+      - name: Looking things up, against pretend servers
+        run: gradle -p doll-app/preview test --console=plain
+      # Asks the real services a few questions and prints the answers. They belong to others, so a bad day there is no reason to stop here.
+      - name: The same questions to the real services
+        continue-on-error: true
+        run: gradle -p doll-app/preview live -q --console=plain
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: 8.11.1 }
+      # Ears and voice are too big for the repository. See tools/parts.py.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/dolls
+          key: dolls-parts-${{ hashFiles('doll-app/tools/parts.py') }}
+      - name: Fetch ears and voice
+        run: python3 doll-app/tools/parts.py doll-app/app ~/.cache/dolls all
+      - name: Build both editions
+        run: gradle -p doll-app :app:assembleFullRelease :app:assembleLiteRelease --console=plain --stacktrace
+      # Taken apart and put together again, as it happens to the ones that are given away, so that the test below notices if that goes wrong.
+      - name: Take them apart and put them together
+        run: |
+          for f in full lite; do
+            p=doll-app/app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk
+            python3 doll-app/tools/pack.py thin $p $f.apk && python3 doll-app/tools/pack.py whole $f.apk doll-app/app $p
+          done
+      - name: Sizes
+        run: find doll-app/app/build/outputs/apk -name '*.apk' -exec ls -l {} +
+      # A commit with [release] in its message prints both files, without ears and voice,
+      # so that they can be put together and signed elsewhere (tools/pack.py, tools/sign.py).
+      - name: Hand over for signing
+        if: contains(github.event.head_commit.message, '[release]')
+        run: for f in full lite; do echo "===APK $f"; base64 -w 8000 $f.apk; echo "===END"; done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: apks
+          path: doll-app/app/build/outputs/apk/**/*.apk
+          retention-days: 5
+
+  # Uses the app on real Android systems and puts pictures of every step into the log (see tools/phonetest.py).
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 36, arch: x86_64, mode: brief }
+          - { api: 35, arch: x86_64, mode: "" }
+          - { api: 30, arch: x86, mode: brief }
+          - { api: 26, arch: x86, mode: brief }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with: { name: apks, path: apks }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Sign with a throw-away key
+        run: |
+          pip install --quiet pillow
+          keytool -genkeypair -keystore test.jks -storepass testtest -keypass testtest -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=test
+          $(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner sign --ks test.jks --ks-pass pass:testtest --out app.apk $(find apks -name '*full*.apk')
+      - name: Pretend apps for the hands to find their way through
+        if: matrix.mode == ''
+        run: bash doll-app/tools/standin/build.sh .
+      - name: Use it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: ${{ matrix.arch }}
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          force-avd-creation: true
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          script: python3 doll-app/tools/phonetest.py app.apk ${{ matrix.mode }}

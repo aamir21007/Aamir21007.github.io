@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backups and moves to a new phone from Android 12 on: everything except what an older version kept secret. -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="sharedpref" path="secret.xml" /></cloud-backup>
+    <device-transfer><exclude domain="sharedpref" path="secret.xml" /></device-transfer>
+</data-extraction-rules>
